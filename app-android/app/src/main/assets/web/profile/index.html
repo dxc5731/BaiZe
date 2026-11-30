@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>白泽 · 识人卷</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #f5efe7; color: #4a3c31; font-family: system-ui, sans-serif; }
+    .wrap { max-width: 420px; margin: 24px auto; padding: 20px; background: #ffffffcc; border-radius: 20px; box-shadow: 0 8px 24px rgba(0,0,0,.06); }
+    h1 { font-size: 26px; margin: 0 0 12px; }
+    .chip { display: inline-block; padding: 6px 12px; border-radius: 20px; background: #e8e0d6; margin-right: 8px; font-size: 14px; }
+    .note { margin-top: 16px; opacity: .75; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>识人卷</h1>
+    <div>
+      <span class="chip">平和质</span>
+      <span class="chip">气郁质（兼夹）</span>
+      <span class="chip">思重</span>
+    </div>
+    <p class="note">WebView 特色页骨架：身心画像、体质雷达图与调理笺待补</p>
+    <script>
+      window.__baize_onNative = function (event, payload) {
+        console.log('native -> web', event, payload);
+      };
+    </script>
+  </div>
+</body>
+</html>

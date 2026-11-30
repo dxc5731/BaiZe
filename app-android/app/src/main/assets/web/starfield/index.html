@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>白泽 · 星野</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #0b1026; color: #e8e6f0; font-family: system-ui, sans-serif; }
+    .wrap { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; gap: 12px; }
+    .stars { font-size: 40px; letter-spacing: 8px; color: #ffd27a; }
+    .hint { opacity: .7; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="stars">✦ ✧ ✦</div>
+    <h2>星野 · 四象星图</h2>
+    <div class="hint">WebView 特色页骨架：后续接入 Kotlin 壳通过 BaiZeBridge 传入星数据</div>
+  </div>
+  <script>
+    window.__baize_onNative = function (event, payload) {
+      console.log('native -> web', event, payload);
+    };
+    // 原生可调用 window.BaiZeBridge.postMessage(JSON)
+  </script>
+</body>
+</html>

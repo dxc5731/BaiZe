@@ -1,0 +1,7 @@
+<resources>
+    <color name="primary">#6D4C41</color>
+    <color name="primary_container">#EFEBE9</color>
+    <color name="surface">#FAF8F6</color>
+    <color name="on_surface">#212121</color>
+    <color name="star_archived">#B0BEC5</color>
+</resources>

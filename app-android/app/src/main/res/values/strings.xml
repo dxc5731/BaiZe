@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">白泽</string>
+    <string name="title_spirit">灵境</string>
+    <string name="title_starfield">星野</string>
+    <string name="title_profile">识人卷</string>
+    <string name="title_settings">洞天</string>
+    <string name="send">发送</string>
+    <string name="hint_message">想跟白泽说点什么？</string>
+    <string name="offline_hint">桌搭未在线，可继续在手机对话</string>
+    <string name="mock_starfield">星野 3D 四象星图（WebView 特色页，细节待补）</string>
+    <string name="mock_profile">识人卷 / 身心画像（WebView 特色页，细节待补）</string>
+    <string name="mock_settings">设备绑定、人格模板、勿扰设置（细节待补）</string>
+</resources>
