@@ -13,8 +13,10 @@ from app.models import Base  # noqa: F401  确保模型已注册
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+    if settings.auto_create_tables:
+        # 仅本地开发临时兜底；正式流程使用 Alembic 迁移
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
     yield
     await engine.dispose()
 

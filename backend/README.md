@@ -25,6 +25,26 @@ cd backend
 docker compose up --build
 ```
 
+## 数据库迁移（Alembic）
+
+13 张核心表通过 Alembic 固化，不再依赖 `create_all`。
+
+```bash
+cd backend
+pip install -r requirements.txt
+
+# 生成新的迁移文件（模型变动后）
+python -m alembic revision --autogenerate -m "describe your change"
+
+# 应用迁移到本地数据库
+python -m alembic upgrade head
+
+# 查看当前迁移状态
+python -m alembic current
+```
+
+默认 `auto_create_tables = False`，启动前需要先运行 `python -m alembic upgrade head`。如需本地快速兜底，可将 `.env` 中 `AUTO_CREATE_TABLES=true`。
+
 ## 冒烟测试
 
 ```bash

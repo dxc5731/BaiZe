@@ -1,3 +1,31 @@
-from app.models.base import Base, ConversationSession, Message, Star, User
+from app.models.base import (
+    ActionCard,
+    ActionFeedback,
+    Base,
+    ConversationSession,
+    Device,
+    Memory,
+    Message,
+    Reminder,
+    Star,
+    StarReview,
+    User,
+    UserConfig,
+    UserDevice,
+)
 
-__all__ = ["Base", "User", "ConversationSession", "Message", "Star"]
+__all__ = [
+    "Base",
+    "User",
+    "Device",
+    "UserDevice",
+    "ConversationSession",
+    "Message",
+    "Star",
+    "StarReview",
+    "Memory",
+    "ActionCard",
+    "ActionFeedback",
+    "UserConfig",
+    "Reminder",
+]

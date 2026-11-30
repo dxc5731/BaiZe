@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     api_prefix: str = "/api/v1"
 
     database_url: str = "sqlite+aiosqlite:///./baize.db"
+    auto_create_tables: bool = False
 
     jwt_secret: str = "dev-secret-change-me"
     jwt_algorithm: str = "HS256"

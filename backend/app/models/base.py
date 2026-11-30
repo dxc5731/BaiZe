@@ -1,7 +1,8 @@
 import uuid
 from datetime import datetime, timezone
+from typing import Any
 
-from sqlalchemy import DateTime, ForeignKey, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -30,10 +31,40 @@ class User(Base, TimestampMixin):
     phone: Mapped[str] = mapped_column(String(32), unique=True, index=True, nullable=False)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     nickname: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    avatar_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     sessions: Mapped[list["ConversationSession"]] = relationship(back_populates="user")
     messages: Mapped[list["Message"]] = relationship(back_populates="user")
     stars: Mapped[list["Star"]] = relationship(back_populates="user")
+    memories: Mapped[list["Memory"]] = relationship(back_populates="user")
+    reminders: Mapped[list["Reminder"]] = relationship(back_populates="user")
+    user_devices: Mapped[list["UserDevice"]] = relationship(back_populates="user")
+    config: Mapped["UserConfig | None"] = relationship(back_populates="user", uselist=False)
+
+
+class Device(Base, TimestampMixin):
+    __tablename__ = "devices"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    device_id: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    name: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    online_status: Mapped[str] = mapped_column(String(16), default="offline", nullable=False)
+    default_user_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("users.id"), nullable=True)
+    firmware_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
+
+    user_devices: Mapped[list["UserDevice"]] = relationship(back_populates="device")
+
+
+class UserDevice(Base):
+    __tablename__ = "user_devices"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False, index=True)
+    device_id: Mapped[str] = mapped_column(String(36), ForeignKey("devices.id"), nullable=False, index=True)
+    bound_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    user: Mapped[User] = relationship(back_populates="user_devices")
+    device: Mapped[Device] = relationship(back_populates="user_devices")
 
 
 class ConversationSession(Base, TimestampMixin):
@@ -41,6 +72,7 @@ class ConversationSession(Base, TimestampMixin):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False, index=True)
+    device_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("devices.id"), nullable=True)
     source: Mapped[str] = mapped_column(String(16), default="app", nullable=False)
     status: Mapped[str] = mapped_column(String(16), default="active_draft", nullable=False)
     source_star_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
@@ -58,6 +90,8 @@ class Message(Base, TimestampMixin):
     user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False, index=True)
     role: Mapped[str] = mapped_column(String(16), nullable=False)  # user | assistant
     content: Mapped[str] = mapped_column(Text, nullable=False)
+    emotion_tag: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    attachments: Mapped[list[Any] | None] = mapped_column(JSON, nullable=True)
 
     session: Mapped[ConversationSession] = relationship(back_populates="messages")
     user: Mapped[User] = relationship(back_populates="messages")
@@ -76,7 +110,106 @@ class Star(Base, TimestampMixin):
     star_host: Mapped[str | None] = mapped_column(String(32), nullable=True)
     color: Mapped[str | None] = mapped_column(String(16), nullable=True)
     emotion_type: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    scene_tag: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    tags: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    source: Mapped[str] = mapped_column(String(16), default="user", nullable=False)
+    star_time: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    is_favorite: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    is_archived_to_sea: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     original_locked: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     user: Mapped[User] = relationship(back_populates="stars")
     session: Mapped[ConversationSession | None] = relationship()
+    reviews: Mapped[list["StarReview"]] = relationship(back_populates="star")
+
+
+class StarReview(Base):
+    __tablename__ = "star_reviews"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    star_id: Mapped[str] = mapped_column(String(36), ForeignKey("stars.id"), nullable=False, index=True)
+    new_color: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    new_emotion_type: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    new_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    reviewed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    star: Mapped[Star] = relationship(back_populates="reviews")
+
+
+class Memory(Base, TimestampMixin):
+    __tablename__ = "memories"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False, index=True)
+    type: Mapped[str] = mapped_column(String(32), nullable=False)  # repeated_event / ongoing_stress / preference / ongoing_goal
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    importance: Mapped[float] = mapped_column(Float, default=0.5, nullable=False)
+    evidence: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    status: Mapped[str] = mapped_column(String(16), default="active", nullable=False)
+
+    user: Mapped[User] = relationship(back_populates="memories")
+
+
+class ActionCard(Base, TimestampMixin):
+    __tablename__ = "action_cards"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    code: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    state_label: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    timing: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    duration: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    method: Mapped[str] = mapped_column(Text, nullable=False)
+    contraindication: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source_ref: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    category: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    risk_level: Mapped[str] = mapped_column(String(16), default="low", nullable=False)
+
+    feedbacks: Mapped[list["ActionFeedback"]] = relationship(back_populates="action_card")
+
+
+class ActionFeedback(Base, TimestampMixin):
+    __tablename__ = "action_feedbacks"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False, index=True)
+    action_card_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("action_cards.id"), nullable=True)
+    star_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("stars.id"), nullable=True)
+    result: Mapped[str] = mapped_column(String(16), nullable=False)  # helpful / no_effect / unwell / skipped
+
+    action_card: Mapped[ActionCard | None] = relationship(back_populates="feedbacks")
+
+
+class UserConfig(Base, TimestampMixin):
+    __tablename__ = "user_configs"
+
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), primary_key=True)
+    personality_tone: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    empathy_ratio: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    wake_word: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    ignore_foods: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    sensitive_topics: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    dnd_start: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    dnd_end: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    care_level: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    dark_avoid: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    vision_privacy: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    skin_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    voice_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+    user: Mapped[User] = relationship(back_populates="config")
+
+
+class Reminder(Base, TimestampMixin):
+    __tablename__ = "reminders"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False, index=True)
+    device_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("devices.id"), nullable=True)
+    type: Mapped[str] = mapped_column(String(32), nullable=False)
+    trigger_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="pending", nullable=False)
+    related_session_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+
+    user: Mapped[User] = relationship(back_populates="reminders")

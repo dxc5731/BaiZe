@@ -1,0 +1,29 @@
+from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class ReminderCreate(BaseModel):
+    type: str = Field(min_length=1, max_length=32)
+    trigger_time: datetime
+    text: str = Field(min_length=1)
+    device_id: str | None = None
+    related_session_id: str | None = None
+
+
+class ReminderStatusUpdate(BaseModel):
+    status: str
+
+
+class ReminderOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    user_id: str
+    device_id: str | None = None
+    type: str
+    trigger_time: datetime
+    text: str
+    status: str
+    related_session_id: str | None = None
+    created_at: datetime
