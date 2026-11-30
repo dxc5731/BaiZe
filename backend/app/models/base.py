@@ -20,6 +20,7 @@ class TimestampMixin:
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
     )
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class User(Base, TimestampMixin):
@@ -75,6 +76,7 @@ class Star(Base, TimestampMixin):
     star_host: Mapped[str | None] = mapped_column(String(32), nullable=True)
     color: Mapped[str | None] = mapped_column(String(16), nullable=True)
     emotion_type: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    original_locked: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     user: Mapped[User] = relationship(back_populates="stars")
     session: Mapped[ConversationSession | None] = relationship()

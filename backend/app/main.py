@@ -1,7 +1,9 @@
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.api.v1.router import router as api_router
 from app.core.config import settings
@@ -26,6 +28,22 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.exception_handler(HTTPException)
+async def http_exception_handler(_: Request, exc: Exception):
+    return JSONResponse(
+        status_code=getattr(exc, "status_code", 500),
+        content={"code": getattr(exc, "status_code", 500), "data": None, "msg": getattr(exc, "detail", str(exc))},
+    )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(_: Request, exc: RequestValidationError):
+    return JSONResponse(
+        status_code=422,
+        content={"code": 422, "data": None, "msg": f"请求参数错误：{exc.errors()}"},
+    )
 
 
 @app.get("/health")

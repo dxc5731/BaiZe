@@ -1,22 +1,23 @@
 package com.baize.app.navigation
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.BottomNavigation
-import androidx.compose.material3.BottomNavigationItem
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import com.baize.app.feature.profile.ProfileScreen
 import com.baize.app.feature.settings.SettingsScreen
 import com.baize.app.feature.spirit.SpiritScreen
 import com.baize.app.feature.starfield.StarfieldScreen
-import com.baize.app.ui.theme.BaiZeTheme
 
 @Composable
 fun AppNavigation() {
@@ -24,29 +25,29 @@ fun AppNavigation() {
 
     Scaffold(
         bottomBar = {
-            BottomNavigation {
-                BottomNavigationItem(
+            NavigationBar {
+                NavigationBarItem(
                     selected = route == "spirit",
                     onClick = { route = "spirit" },
-                    icon = {},
+                    icon = { Text("灵") },
                     label = { Text("灵境") },
                 )
-                BottomNavigationItem(
+                NavigationBarItem(
                     selected = route == "starfield",
                     onClick = { route = "starfield" },
-                    icon = {},
+                    icon = { Text("星") },
                     label = { Text("星野") },
                 )
-                BottomNavigationItem(
+                NavigationBarItem(
                     selected = route == "profile",
                     onClick = { route = "profile" },
-                    icon = {},
+                    icon = { Text("识") },
                     label = { Text("识人卷") },
                 )
-                BottomNavigationItem(
+                NavigationBarItem(
                     selected = route == "settings",
                     onClick = { route = "settings" },
-                    icon = {},
+                    icon = { Text("洞") },
                     label = { Text("洞天") },
                 )
             }
@@ -57,7 +58,12 @@ fun AppNavigation() {
             "starfield" -> StarfieldScreen(modifier = Modifier.padding(padding))
             "profile" -> ProfileScreen(modifier = Modifier.padding(padding))
             "settings" -> SettingsScreen(modifier = Modifier.padding(padding))
-            else -> Text("页面待构建", modifier = Modifier.align(Alignment.Center))
+            else -> Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("页面待构建")
+            }
         }
     }
 }

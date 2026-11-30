@@ -1,24 +1,23 @@
 package com.baize.app.data.model
 
+import com.google.gson.annotations.SerializedName
+
 data class MessageUi(
-    val id: String,
-    val sessionId: String,
-    val role: String,
-    val content: String,
-    val createdAt: Long
+    @SerializedName("id") val id: String,
+    @SerializedName("session_id") val sessionId: String,
+    @SerializedName("role") val role: String,
+    @SerializedName("content") val content: String,
+    @SerializedName("created_at") val createdAt: String
 )
 
-data class SendMessageRequest(val content: String)
-
-data class SendMessageResponse(
-    val sessionId: String,
-    val messageId: String
+data class SendMessageRequest(
+    @SerializedName("content") val content: String
 )
 
 data class StarUi(
-    val id: String,
-    val title: String,
-    val summary: String,
-    val color: String?,
-    val createdAt: Long
+    @SerializedName("id") val id: String,
+    @SerializedName("title") val title: String,
+    @SerializedName("summary") val summary: String,
+    @SerializedName("color") val color: String?,
+    @SerializedName("created_at") val createdAt: String
 )

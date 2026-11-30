@@ -1,33 +1,38 @@
 package com.baize.app.data.remote
 
+import com.baize.app.data.model.ApiResponse
+import com.baize.app.data.model.CloseResult
 import com.baize.app.data.model.MessageUi
 import com.baize.app.data.model.SendMessageRequest
-import com.baize.app.data.model.SendMessageResponse
+import com.baize.app.data.model.SessionDto
 import com.baize.app.data.model.StarUi
+import okhttp3.ResponseBody
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.POST
 import retrofit2.http.Path
+import retrofit2.http.Streaming
 
 interface ConversationApi {
-    @POST("api/v1/sessions/")
-    suspend fun createSession(): Map<String, Any>
+    @POST("sessions/")
+    suspend fun createSession(): ApiResponse<SessionDto>
 
-    @GET("api/v1/sessions/current")
-    suspend fun currentSession(): Map<String, Any>?
+    @GET("sessions/current")
+    suspend fun currentSession(): ApiResponse<SessionDto?>
 
-    @GET("api/v1/sessions/{sessionId}/messages")
-    suspend fun messages(@Path("sessionId") sessionId: String): List<MessageUi>
+    @GET("sessions/{sessionId}/messages")
+    suspend fun messages(@Path("sessionId") sessionId: String): ApiResponse<List<MessageUi>>
 
-    @POST("api/v1/sessions/{sessionId}/messages")
-    suspend fun sendMessage(
+    @Streaming
+    @POST("sessions/{sessionId}/messages")
+    suspend fun sendMessageStream(
         @Path("sessionId") sessionId: String,
         @Body body: SendMessageRequest
-    ): SendMessageResponse
+    ): ResponseBody
 
-    @POST("api/v1/sessions/{sessionId}/close")
-    suspend fun closeSession(@Path("sessionId") sessionId: String): Map<String, Any>
+    @POST("sessions/{sessionId}/close")
+    suspend fun closeSession(@Path("sessionId") sessionId: String): ApiResponse<CloseResult>
 
-    @GET("api/v1/stars")
-    suspend fun stars(): List<StarUi>
+    @GET("stars")
+    suspend fun stars(): ApiResponse<List<StarUi>>
 }

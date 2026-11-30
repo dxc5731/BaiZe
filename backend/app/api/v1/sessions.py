@@ -1,17 +1,19 @@
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_db
 from app.models.base import ConversationSession, Star
+from app.schemas.common import ApiResponse
 from app.schemas.session import SessionCreate, SessionOut
 
 router = APIRouter()
 
 
-@router.post("/", response_model=SessionOut)
+@router.post("/", response_model=ApiResponse[SessionOut])
 async def create_session(payload: SessionCreate, user=Depends(get_current_user), db: AsyncSession = Depends(get_db)):
-    # 保证同一用户同一时刻只有一个 active_draft
     existing = await db.scalar(
         select(ConversationSession).where(
             ConversationSession.user_id == user.id,
@@ -19,15 +21,15 @@ async def create_session(payload: SessionCreate, user=Depends(get_current_user),
         )
     )
     if existing:
-        return SessionOut.model_validate(existing)
+        return ApiResponse(data=SessionOut.model_validate(existing))
     session = ConversationSession(user_id=user.id, source=payload.source)
     db.add(session)
     await db.commit()
     await db.refresh(session)
-    return SessionOut.model_validate(session)
+    return ApiResponse(data=SessionOut.model_validate(session))
 
 
-@router.get("/current", response_model=SessionOut | None)
+@router.get("/current", response_model=ApiResponse[SessionOut | None])
 async def current_session(user=Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     session = await db.scalar(
         select(ConversationSession).where(
@@ -35,10 +37,10 @@ async def current_session(user=Depends(get_current_user), db: AsyncSession = Dep
             ConversationSession.status == "active_draft",
         )
     )
-    return SessionOut.model_validate(session) if session else None
+    return ApiResponse(data=SessionOut.model_validate(session) if session else None)
 
 
-@router.post("/{session_id}/close")
+@router.post("/{session_id}/close", response_model=ApiResponse[dict])
 async def close_session(
     session_id: str,
     user=Depends(get_current_user),
@@ -48,11 +50,9 @@ async def close_session(
     if session is None or session.user_id != user.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="会话不存在")
     if session.status == "closed":
-        return {"status": "already_closed"}
+        return ApiResponse(data={"status": "already_closed"})
 
     session.status = "closed"
-    from datetime import datetime, timezone
-
     session.closed_at = datetime.now(timezone.utc)
 
     # Mock 凝星：生成一颗星，后续接入工作流 2 后替换为真实摘要与四象
@@ -71,4 +71,4 @@ async def close_session(
     await db.commit()
     await db.refresh(star)
 
-    return {"status": "closed", "star_id": star.id}
+    return ApiResponse(data={"status": "closed", "star_id": star.id})
