@@ -4,8 +4,10 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.api.v1.router import router as api_router
+from app.api.v1.uploads import UPLOAD_ROOT
 from app.core.config import settings
 from app.infrastructure.database import AsyncSessionLocal, engine
 from app.models import Base  # noqa: F401  确保模型已注册
@@ -30,6 +32,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# 上传文件静态托管：GET /static/{kind}/{filename}
+app.mount("/static", StaticFiles(directory=UPLOAD_ROOT), name="static")
 
 
 @app.exception_handler(HTTPException)

@@ -34,5 +34,6 @@ class UserConfigOut(BaseModel):
     vision_privacy: bool
     skin_id: str | None = None
     voice_id: str | None = None
+    pending_star_id: str | None = None
     created_at: datetime
     updated_at: datetime

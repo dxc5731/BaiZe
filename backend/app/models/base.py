@@ -196,6 +196,8 @@ class UserConfig(Base, TimestampMixin):
     vision_privacy: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     skin_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     voice_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # 引星续谈：用户在星辰详情选择“留待桌面白泽续谈”时暂存，设备下次唤醒后消费清空
+    pending_star_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
 
     user: Mapped[User] = relationship(back_populates="config")
 

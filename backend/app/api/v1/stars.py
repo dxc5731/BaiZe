@@ -1,13 +1,31 @@
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_db
-from app.models.base import Star
+from app.models.base import ConversationSession, Star, StarReview, UserConfig
 from app.schemas.common import ApiResponse
-from app.schemas.star import StarOut, StarPatch
+from app.schemas.session import SessionOut
+from app.schemas.star import (
+    StarContinueRequest,
+    StarContinueResult,
+    StarOut,
+    StarPatch,
+    StarReviewCreate,
+    StarReviewOut,
+    StarReviewResult,
+)
 
 router = APIRouter()
+
+
+async def _get_owned_star(star_id: str, user_id: str, db: AsyncSession) -> Star:
+    star = await db.get(Star, star_id)
+    if star is None or star.user_id != user_id or star.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="星不存在")
+    return star
 
 
 @router.get("", response_model=ApiResponse[list[StarOut]])
@@ -17,7 +35,7 @@ async def list_stars(
     user=Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    stmt = select(Star).where(Star.user_id == user.id)
+    stmt = select(Star).where(Star.user_id == user.id, Star.deleted_at.is_(None))
     if four_symbol:
         stmt = stmt.where(Star.four_symbol == four_symbol)
     if color:
@@ -29,9 +47,7 @@ async def list_stars(
 
 @router.get("/{star_id}", response_model=ApiResponse[StarOut])
 async def get_star(star_id: str, user=Depends(get_current_user), db: AsyncSession = Depends(get_db)):
-    star = await db.get(Star, star_id)
-    if star is None or star.user_id != user.id:
-        raise HTTPException(status_code=404, detail="星不存在")
+    star = await _get_owned_star(star_id, user.id, db)
     return ApiResponse(data=StarOut.model_validate(star))
 
 
@@ -42,12 +58,94 @@ async def patch_star(
     user=Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    star = await db.get(Star, star_id)
-    if star is None or star.user_id != user.id:
-        raise HTTPException(status_code=404, detail="星不存在")
+    star = await _get_owned_star(star_id, user.id, db)
     data = payload.model_dump(exclude_unset=True)
+    archived_changed = "is_archived_to_sea" in data
     for field, value in data.items():
         setattr(star, field, value)
+    if archived_changed:
+        star.archived_at = datetime.now(timezone.utc) if star.is_archived_to_sea else None
     await db.commit()
     await db.refresh(star)
     return ApiResponse(data=StarOut.model_validate(star))
+
+
+@router.delete("/{star_id}", response_model=ApiResponse[dict])
+async def delete_star(star_id: str, user=Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    star = await _get_owned_star(star_id, user.id, db)
+    star.deleted_at = datetime.now(timezone.utc)
+    await db.commit()
+    return ApiResponse(data={"id": star_id, "status": "deleted"})
+
+
+@router.post("/{star_id}/reviews", response_model=ApiResponse[StarReviewResult])
+async def review_star(
+    star_id: str,
+    payload: StarReviewCreate,
+    user=Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    star = await _get_owned_star(star_id, user.id, db)
+
+    review = StarReview(
+        star_id=star.id,
+        new_color=payload.new_color,
+        new_emotion_type=payload.new_emotion_type,
+        new_note=payload.new_note,
+    )
+    db.add(review)
+
+    # 重评即改色：星当前色彩/五志跟随最近一次快照，original_locked 永不变更
+    if payload.new_color:
+        star.color = payload.new_color
+    if payload.new_emotion_type:
+        star.emotion_type = payload.new_emotion_type
+
+    await db.commit()
+    await db.refresh(review)
+    await db.refresh(star)
+    return ApiResponse(
+        data=StarReviewResult(review=StarReviewOut.model_validate(review), star=StarOut.model_validate(star))
+    )
+
+
+@router.post("/{star_id}/continue", response_model=ApiResponse[StarContinueResult])
+async def continue_from_star(
+    star_id: str,
+    payload: StarContinueRequest,
+    user=Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    star = await _get_owned_star(star_id, user.id, db)
+
+    if payload.channel == "device":
+        config = await db.get(UserConfig, user.id)
+        if config is None:
+            config = UserConfig(user_id=user.id)
+            db.add(config)
+        config.pending_star_id = star.id
+        await db.commit()
+        return ApiResponse(data=StarContinueResult(status="pending_device"))
+
+    existing = await db.scalar(
+        select(ConversationSession).where(
+            ConversationSession.user_id == user.id,
+            ConversationSession.status == "active_draft",
+            ConversationSession.source == "app",
+        )
+    )
+    if existing is not None and not payload.force:
+        return ApiResponse(
+            data=StarContinueResult(status="needs_confirm", existing_session_id=existing.id)
+        )
+
+    if existing is not None:
+        # 用户确认覆盖：旧暂存会话直接闭合，不归档
+        existing.status = "closed"
+        existing.closed_at = datetime.now(timezone.utc)
+
+    session = ConversationSession(user_id=user.id, source="app", source_star_id=star.id)
+    db.add(session)
+    await db.commit()
+    await db.refresh(session)
+    return ApiResponse(data=StarContinueResult(status="created", session=SessionOut.model_validate(session)))
