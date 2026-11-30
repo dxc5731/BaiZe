@@ -1,0 +1,39 @@
+# ---- 通用 ----
+.DS_Store
+Thumbs.db
+*.log
+*.bak.docx
+*.tmp
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.env
+.env.*
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# ---- Android / Gradle ----
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# ---- Node / Web ----
+node_modules/
+dist/
+.cache/
+npm-debug.log*
+yarn-error.log*
+
+# ---- 本地开发/临时脚本 ----
+*.local
+scripts/local_*
