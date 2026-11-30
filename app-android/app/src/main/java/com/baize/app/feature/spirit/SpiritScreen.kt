@@ -66,7 +66,7 @@ fun SpiritScreen(modifier: Modifier = Modifier) {
                             sessionId = "local",
                             role = "user",
                             content = text,
-                            createdAt = System.currentTimeMillis()
+                            createdAt = System.currentTimeMillis().toString()
                         )
                     )
                     val reply = "我听到了：$text。这些感觉很真实，你想再跟我说说看吗？"
@@ -76,7 +76,7 @@ fun SpiritScreen(modifier: Modifier = Modifier) {
                             sessionId = "local",
                             role = "assistant",
                             content = "",
-                            createdAt = System.currentTimeMillis()
+                            createdAt = System.currentTimeMillis().toString()
                         )
                     )
                     val assistantIndex = messages.lastIndex

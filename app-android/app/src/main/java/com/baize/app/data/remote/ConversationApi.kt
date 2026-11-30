@@ -2,6 +2,7 @@ package com.baize.app.data.remote
 
 import com.baize.app.data.model.ApiResponse
 import com.baize.app.data.model.CloseResult
+import com.baize.app.data.model.CreateSessionRequest
 import com.baize.app.data.model.MessageUi
 import com.baize.app.data.model.SendMessageRequest
 import com.baize.app.data.model.SessionDto
@@ -15,7 +16,7 @@ import retrofit2.http.Streaming
 
 interface ConversationApi {
     @POST("sessions/")
-    suspend fun createSession(): ApiResponse<SessionDto>
+    suspend fun createSession(@Body body: CreateSessionRequest = CreateSessionRequest()): ApiResponse<SessionDto>
 
     @GET("sessions/current")
     suspend fun currentSession(): ApiResponse<SessionDto?>

@@ -12,6 +12,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import okhttp3.ResponseBody
 
 /**
@@ -46,10 +48,9 @@ class ConversationRepository(private val api: ConversationApi = ApiClient.api) {
      * 真实后端 SSE 流：逐行读取 event/data，聚合成 SseEvent。
      * 需在后端接入统一响应包装与 SSE 后使用；当前 SpiritScreen 先用 streamMockReply。
      */
-    fun streamMessage(sessionId: String, content: String): Flow<SseEvent> = kotlinx.coroutines.flow.flow {
-        val call = api.sendMessageStream(sessionId, SendMessageRequest(content))
-        val body: ResponseBody? = call.body()
-        val source = body?.source() ?: return@flow
+    fun streamMessage(sessionId: String, content: String): Flow<SseEvent> = flow {
+        val body: ResponseBody = api.sendMessageStream(sessionId, SendMessageRequest(content))
+        val source = body.source()
         var currentEvent = ""
         val currentData = StringBuilder()
         try {

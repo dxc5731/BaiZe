@@ -8,6 +8,10 @@ data class ApiResponse<T>(
     @SerializedName("msg") val msg: String
 )
 
+data class CreateSessionRequest(
+    @SerializedName("source") val source: String = "app"
+)
+
 data class SessionDto(
     @SerializedName("id") val id: String,
     @SerializedName("user_id") val userId: String,
