@@ -1,13 +1,65 @@
-from fastapi import APIRouter, Depends, HTTPException
+import hashlib
+import hmac
+import os
+import secrets
+from datetime import datetime, timedelta, timezone
+
+from fastapi import APIRouter, Depends, Header, HTTPException
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_db
-from app.models.base import Device, UserDevice
+from app.core.config import settings
+from app.models.base import Device, User, UserDevice
 from app.schemas.common import ApiResponse
-from app.schemas.device import DeviceBindRequest, DeviceBindResult, DeviceOut
+from app.schemas.device import (
+    DeviceBindRequest,
+    DeviceBindResult,
+    DeviceBoundUser,
+    DeviceDetailOut,
+    DeviceOut,
+    DeviceProvisionRequest,
+    DeviceProvisionResult,
+)
+from app.schemas.user import RecognitionBaseEntry
+from app.services.device_gateway import device_gateway
 
 router = APIRouter()
+
+PAIR_CODE_TTL_MINUTES = 10
+
+
+def _hash_secret(value: str) -> str:
+    """配对码与设备密钥统一用 sha256 存哈希。"""
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _as_utc(value: datetime) -> datetime:
+    """SQLite 读出的 datetime 可能不带时区，统一按 UTC 处理。"""
+    return value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)
+
+
+async def _get_device(db: AsyncSession, device_id: str) -> Device | None:
+    return await db.scalar(select(Device).where(Device.device_id == device_id))
+
+
+async def _require_bound_device(db: AsyncSession, device_id: str, user_id: str) -> Device:
+    device = await _get_device(db, device_id)
+    if device is None:
+        raise HTTPException(status_code=404, detail="设备不存在")
+    bound = await db.scalar(
+        select(UserDevice.id).where(
+            UserDevice.user_id == user_id,
+            UserDevice.device_id == device.id,
+        )
+    )
+    if bound is None:
+        raise HTTPException(status_code=404, detail="设备不存在")
+    return device
 
 
 @router.get("", response_model=ApiResponse[list[DeviceOut]])
@@ -21,17 +73,49 @@ async def list_devices(user=Depends(get_current_user), db: AsyncSession = Depend
     return ApiResponse(data=[DeviceOut.model_validate(d) for d in result.scalars().all()])
 
 
+@router.post("/provision", response_model=ApiResponse[DeviceProvisionResult])
+async def provision_device(
+    payload: DeviceProvisionRequest,
+    x_provision_key: str | None = Header(default=None, alias="X-Provision-Key"),
+    db: AsyncSession = Depends(get_db),
+):
+    if not x_provision_key or not hmac.compare_digest(x_provision_key, settings.device_provision_key):
+        raise HTTPException(status_code=401, detail="provision key 无效")
+
+    device = await _get_device(db, payload.device_id)
+    if device is None:
+        device = Device(device_id=payload.device_id, name=payload.name)
+        db.add(device)
+    elif payload.name:
+        device.name = payload.name
+
+    pair_code = f"{secrets.randbelow(1_000_000):06d}"
+    expires_at = _utcnow() + timedelta(minutes=PAIR_CODE_TTL_MINUTES)
+    device.pair_code_hash = _hash_secret(pair_code)
+    device.pair_code_expires_at = expires_at
+
+    await db.commit()
+    return ApiResponse(
+        data=DeviceProvisionResult(device_id=device.device_id, pair_code=pair_code, expires_at=expires_at)
+    )
+
+
 @router.post("/bind", response_model=ApiResponse[DeviceBindResult])
 async def bind_device(
     payload: DeviceBindRequest,
     user=Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    device = await db.scalar(select(Device).where(Device.device_id == payload.device_id))
+    device = await _get_device(db, payload.device_id)
     if device is None:
-        device = Device(device_id=payload.device_id, name=payload.name)
-        db.add(device)
-        await db.flush()
+        raise HTTPException(status_code=404, detail="设备不存在")
+
+    if not device.pair_code_hash or device.pair_code_expires_at is None:
+        raise HTTPException(status_code=400, detail="配对码无效")
+    if _as_utc(device.pair_code_expires_at) < _utcnow():
+        raise HTTPException(status_code=400, detail="配对码已过期")
+    if not hmac.compare_digest(_hash_secret(payload.pair_code), device.pair_code_hash):
+        raise HTTPException(status_code=400, detail="配对码错误")
 
     existing = await db.scalar(
         select(UserDevice).where(
@@ -40,23 +124,116 @@ async def bind_device(
         )
     )
     if existing is not None:
-        return ApiResponse(data=DeviceBindResult(device=DeviceOut.model_validate(device), already_bound=True))
+        return ApiResponse(
+            data=DeviceBindResult(device=DeviceOut.model_validate(device), already_bound=True)
+        )
 
-    db.add(UserDevice(user_id=user.id, device_id=device.id))
+    device_key: str | None = None
+    if not device.device_key_hash:
+        device_key = secrets.token_hex(32)
+        device.device_key_hash = _hash_secret(device_key)
+
+    if payload.name and not device.name:
+        device.name = payload.name
     if device.default_user_id is None:
         device.default_user_id = user.id
+
+    db.add(UserDevice(user_id=user.id, device_id=device.id))
+    # 配对码一次性使用
+    device.pair_code_hash = None
+    device.pair_code_expires_at = None
     await db.commit()
     await db.refresh(device)
-    return ApiResponse(data=DeviceBindResult(device=DeviceOut.model_validate(device), already_bound=False))
+
+    return ApiResponse(
+        data=DeviceBindResult(
+            device=DeviceOut.model_validate(device), already_bound=False, device_key=device_key
+        )
+    )
 
 
-@router.post("/{device_db_id}/unbind", response_model=ApiResponse[dict])
-async def unbind_device(
-    device_db_id: str,
+@router.get("/{device_id}", response_model=ApiResponse[DeviceDetailOut])
+async def get_device(
+    device_id: str,
     user=Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    device = await db.get(Device, device_db_id)
+    device = await _require_bound_device(db, device_id, user.id)
+
+    rows = (
+        await db.execute(
+            select(UserDevice, User)
+            .join(User, User.id == UserDevice.user_id)
+            .where(UserDevice.device_id == device.id)
+            .order_by(UserDevice.bound_at)
+        )
+    ).all()
+    bound_users = [
+        DeviceBoundUser(
+            user_id=account.id,
+            phone=account.phone,
+            nickname=account.nickname,
+            bound_at=binding.bound_at,
+        )
+        for binding, account in rows
+    ]
+
+    return ApiResponse(
+        data=DeviceDetailOut(
+            device=DeviceOut.model_validate(device),
+            online=device_gateway.is_online(device.device_id),
+            bound_users=bound_users,
+        )
+    )
+
+
+@router.get("/{device_id}/recognition-base", response_model=ApiResponse[list[RecognitionBaseEntry]])
+async def get_recognition_base(
+    device_id: str,
+    x_device_key: str | None = Header(default=None, alias="X-Device-Key"),
+    db: AsyncSession = Depends(get_db),
+):
+    """设备拉取认主底库：设备鉴权，返回绑定用户中至少有一个样本的条目。"""
+    device = await _get_device(db, device_id)
+    if device is None:
+        raise HTTPException(status_code=404, detail="设备不存在")
+
+    if device.device_key_hash:
+        if not x_device_key or not hmac.compare_digest(_hash_secret(x_device_key), device.device_key_hash):
+            raise HTTPException(status_code=401, detail="设备密钥无效")
+    else:
+        # 未配置设备级密钥时回退 DEVICE_SERVICE_KEY，仅限本地开发
+        expected = os.getenv("DEVICE_SERVICE_KEY", "dev-device-key-change-me")
+        if not expected or not x_device_key or not hmac.compare_digest(x_device_key, expected):
+            raise HTTPException(status_code=401, detail="设备密钥无效")
+
+    rows = (
+        await db.execute(
+            select(UserDevice, User)
+            .join(User, User.id == UserDevice.user_id)
+            .where(UserDevice.device_id == device.id)
+            .order_by(UserDevice.bound_at)
+        )
+    ).all()
+    entries = [
+        RecognitionBaseEntry(
+            user_id=account.id,
+            face_image_url=account.face_image_url,
+            voiceprint_url=account.voiceprint_url,
+        )
+        for _, account in rows
+        if account.face_image_url or account.voiceprint_url
+    ]
+    return ApiResponse(data=entries)
+
+
+@router.post("/{device_id}/unbind", response_model=ApiResponse[dict])
+async def unbind_device(
+    device_id: str,
+    user=Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    device = await _get_device(db, device_id)
     if device is None:
         raise HTTPException(status_code=404, detail="设备不存在")
 

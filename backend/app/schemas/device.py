@@ -3,16 +3,26 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field
 
 
+class DeviceProvisionRequest(BaseModel):
+    device_id: str = Field(min_length=1, max_length=64)
+    name: str | None = Field(default=None, max_length=64)
+
+
+class DeviceProvisionResult(BaseModel):
+    device_id: str
+    pair_code: str
+    expires_at: datetime
+
+
 class DeviceBindRequest(BaseModel):
     device_id: str = Field(min_length=1, max_length=64)
-    name: str | None = None
-    pair_code: str | None = None
+    pair_code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
+    name: str | None = Field(default=None, max_length=64)
 
 
 class DeviceOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    id: str
     device_id: str
     name: str | None = None
     online_status: str
@@ -24,3 +34,17 @@ class DeviceOut(BaseModel):
 class DeviceBindResult(BaseModel):
     device: DeviceOut
     already_bound: bool = False
+    device_key: str | None = None
+
+
+class DeviceBoundUser(BaseModel):
+    user_id: str
+    phone: str
+    nickname: str | None = None
+    bound_at: datetime
+
+
+class DeviceDetailOut(BaseModel):
+    device: DeviceOut
+    online: bool
+    bound_users: list[DeviceBoundUser]

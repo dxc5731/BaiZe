@@ -18,6 +18,21 @@ class Settings(BaseSettings):
 
     cors_origins: str = "*"
 
+    # 提醒调度器
+    reminder_scheduler_enabled: bool = True
+    reminder_scan_interval_seconds: int = 30
+
+    # 设备配对：设备侧调用 /devices/provision 时通过 X-Provision-Key 校验
+    device_provision_key: str = "dev-provision-key-change-me"
+
+    # 硬件孤儿会话巡检
+    session_guard_enabled: bool = True
+    session_guard_interval_seconds: int = 60
+    device_session_timeout_minutes: int = 12
+
+    # 动作卡种子 JSON 目录（相对于仓库根）；启动时扫描 *.json 幂等 upsert
+    action_seed_dir: str = "ai-workflows/seeds/actions"
+
 
 @lru_cache
 def get_settings() -> Settings:

@@ -5,6 +5,7 @@ from app.api.deps import get_current_user, get_db
 from app.models.base import UserConfig
 from app.schemas.common import ApiResponse
 from app.schemas.config import UserConfigOut, UserConfigUpdate
+from app.services.app_gateway import app_gateway
 
 router = APIRouter()
 
@@ -36,4 +37,12 @@ async def update_config(
         setattr(config, field, value)
     await db.commit()
     await db.refresh(config)
+    await app_gateway.send_to_user(
+        user.id,
+        "config.updated",
+        {
+            "user_id": user.id,
+            "updated_at": config.updated_at.isoformat() if config.updated_at else None,
+        },
+    )
     return ApiResponse(data=UserConfigOut.model_validate(config))

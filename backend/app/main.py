@@ -11,6 +11,9 @@ from app.api.v1.uploads import UPLOAD_ROOT
 from app.core.config import settings
 from app.infrastructure.database import AsyncSessionLocal, engine
 from app.models import Base  # noqa: F401  确保模型已注册
+from app.services.reminder_scheduler import start_reminder_scheduler, stop_reminder_scheduler
+from app.services.seed_loader import load_action_seeds
+from app.services.session_guard import start_session_guard, stop_session_guard
 
 
 @asynccontextmanager
@@ -19,8 +22,22 @@ async def lifespan(app: FastAPI):
         # 仅本地开发临时兜底；正式流程使用 Alembic 迁移
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
-    yield
-    await engine.dispose()
+    start_reminder_scheduler()
+    start_session_guard()
+    try:
+        # 动作卡种子导入：异常不得导致应用启动失败
+        try:
+            await load_action_seeds()
+        except Exception:
+            app.logger.exception("动作卡种子导入失败，跳过")
+    except Exception:
+        pass
+    try:
+        yield
+    finally:
+        stop_session_guard()
+        stop_reminder_scheduler()
+        await engine.dispose()
 
 
 app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan)

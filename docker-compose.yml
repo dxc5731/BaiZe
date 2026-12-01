@@ -1,0 +1,50 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: baize
+      POSTGRES_PASSWORD: baize
+      POSTGRES_DB: baize
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U baize -d baize"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    restart: unless-stopped
+
+  backend:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgresql+asyncpg://baize:baize@db:5432/baize
+      JWT_SECRET: ${JWT_SECRET:-dev-secret-change-me}
+      DEVICE_SERVICE_KEY: ${DEVICE_SERVICE_KEY:-dev-device-key-change-me}
+      DEVICE_PROVISION_KEY: ${DEVICE_PROVISION_KEY:-dev-provision-key-change-me}
+      REMINDER_SCHEDULER_ENABLED: ${REMINDER_SCHEDULER_ENABLED:-true}
+      SESSION_GUARD_ENABLED: ${SESSION_GUARD_ENABLED:-true}
+      CORS_ORIGINS: ${CORS_ORIGINS:-*}
+      ACTION_SEED_DIR: /app/ai-workflows/seeds/actions
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./backend/uploads:/app/uploads
+      - ./ai-workflows:/app/ai-workflows:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - "CMD"
+        - "python"
+        - "-c"
+        - "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).status == 200 else 1)"
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    restart: unless-stopped
+
+volumes:
+  pgdata:

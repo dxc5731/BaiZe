@@ -11,6 +11,11 @@ class ReminderCreate(BaseModel):
     related_session_id: str | None = None
 
 
+class ReminderUpdate(BaseModel):
+    trigger_time: datetime | None = None
+    text: str | None = Field(default=None, min_length=1)
+
+
 class ReminderStatusUpdate(BaseModel):
     status: str
 

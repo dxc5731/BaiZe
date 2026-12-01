@@ -1,8 +1,19 @@
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    Date,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -32,6 +43,9 @@ class User(Base, TimestampMixin):
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     nickname: Mapped[str | None] = mapped_column(String(64), nullable=True)
     avatar_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # 认主底库样本（仅存 URL，文件本体走 uploads 静态托管）
+    face_image_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    voiceprint_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     sessions: Mapped[list["ConversationSession"]] = relationship(back_populates="user")
     messages: Mapped[list["Message"]] = relationship(back_populates="user")
@@ -51,6 +65,9 @@ class Device(Base, TimestampMixin):
     online_status: Mapped[str] = mapped_column(String(16), default="offline", nullable=False)
     default_user_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("users.id"), nullable=True)
     firmware_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    pair_code_hash: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    pair_code_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    device_key_hash: Mapped[str | None] = mapped_column(String(128), nullable=True)
 
     user_devices: Mapped[list["UserDevice"]] = relationship(back_populates="device")
 
@@ -215,3 +232,21 @@ class Reminder(Base, TimestampMixin):
     related_session_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
 
     user: Mapped[User] = relationship(back_populates="reminders")
+
+
+class DailyFortune(Base, TimestampMixin):
+    """每日白泽灵签缓存：每用户每天仅一支签。"""
+
+    __tablename__ = "daily_fortunes"
+    __table_args__ = (UniqueConstraint("user_id", "fortune_date", name="uq_daily_fortune_user_date"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False, index=True)
+    fortune_date: Mapped[date] = mapped_column(Date, nullable=False)
+    sign_no: Mapped[str] = mapped_column(String(16), nullable=False)
+    sign_title: Mapped[str] = mapped_column(String(64), nullable=False)
+    sign_poem: Mapped[str] = mapped_column(Text, nullable=False)
+    yi: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    ji: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    detail: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source: Mapped[str] = mapped_column(String(16), default="fallback", nullable=False)

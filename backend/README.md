@@ -7,7 +7,38 @@ Python + FastAPI 单体模块化后端骨架。当前提供：
 - 消息保存与 Mock SSE 流式回复
 - 星列表 / 详情 / 修改
 
-## 运行
+## A 侧交付状态（2026-12-01）
+
+A 侧（后端 / 设备网关）功能已基本完成，进入 B/C 联调阶段：
+
+- **已完成**：认证、会话与消息（Mock SSE）、星域检索/归档/重评、记忆、配置、设备配对与详情、设备 WS、App WS、提醒调度、五音伴眠、每日灵签、认主底库、动作卡种子导入、12 分钟孤儿会话巡检、Docker Compose 部署、9 个冒烟脚本与 OpenAPI 导出；
+- **已知限制**：
+  - 对话回复为 Mock SSE，WF1 真实生成待 B 接入；
+  - WF2 凝星 / WF3 画像未接，关闭会话仅本地简化落星；
+  - 动作卡种子目录 `ai-workflows/seeds/actions` 待 B 提供，缺失时 no-op；
+  - WS 连接表与 pending 指令在进程内，仅支持单 worker；
+  - 设备未配置设备级密钥时回退 `DEVICE_SERVICE_KEY`，仅本地开发；
+  - 设备离线时下行指令不补发，强提醒靠 App `reminder.timeout` 兜底。
+
+配套文档：
+- [`docs/api/a-handoff.md`](../docs/api/a-handoff.md)：完成清单、限制、待 B 项、C 端联调顺序；
+- [`docs/api/websocket-events.md`](../docs/api/websocket-events.md)：App WS 与设备 WS 契约；
+- [`docs/api/workflow-contract-proposal.md`](../docs/api/workflow-contract-proposal.md)：给 B 的工作流契约提案（待确认）；
+- [`docs/api/openapi.json`](../docs/api/openapi.json)：由 `scripts/export_openapi.py` 生成。
+
+### 封板 QA（2026-12-01）
+
+```bash
+python scripts/audit_api.py      # API 一致性审计：路径前缀 / 响应契约 / WS 单列
+python scripts/smoke_all.py      # 全量冒烟：9 个脚本串行
+python scripts/export_openapi.py # 刷新 docs/api/openapi.json
+```
+
+- 审计结果：`critical=0`，HTTP 42 条、WS 2 条；`POST /sessions/{id}/messages` 作为 SSE 豁免 `response_model`；
+- 冒烟结果：9/9 PASS；`smoke_seed_loader.py` 结束后自动清理测试 code，`smoke_all.py` 跑前 / 跑后也会清理，冒烟后 `action_cards` 仅剩演示数据 3 行；
+- 演示数据：`seed_demo.py` 连续执行两次均为 `actions=0`，`action_cards` 总量稳定。
+
+## 本地启动（SQLite）
 
 ```bash
 cd backend
@@ -15,14 +46,34 @@ python -m venv .venv
 # Windows
 .venv\Scripts\activate
 pip install -r requirements.txt
+
+# 先应用迁移（默认 auto_create_tables=false）
+python -m alembic upgrade head
+
+# 启动
 uvicorn app.main:app --reload --port 8000
 ```
 
-默认使用 SQLite（`baize.db`），首次启动自动建表。使用 PostgreSQL 时参见 `.env.example`，或直接：
+数据库默认 `sqlite+aiosqlite:///./baize.db`，可通过 `backend/.env` 覆盖，配置项示例见 `.env.example`。
+
+## Docker Compose 部署（PostgreSQL）
+
+在仓库根目录执行：
 
 ```bash
-cd backend
-docker compose up --build
+docker compose up -d --build
+```
+
+- `db`：`postgres:16`，数据放在 `pgdata` 卷，`pg_isready` 健康检查通过后才启动后端；
+- `backend`：构建 `./backend`，容器启动时先 `python -m alembic upgrade head` 再 `uvicorn`，端口 `8000`；
+- 上传目录挂载为 `./backend/uploads:/app/uploads`；
+- 后端健康检查通过 Python `urllib` 请求 `http://127.0.0.1:8000/health`，不依赖 curl。
+
+查看状态与日志：
+
+```bash
+docker compose ps
+docker compose logs -f backend
 ```
 
 ## 数据库迁移（Alembic）
@@ -44,6 +95,157 @@ python -m alembic current
 ```
 
 默认 `auto_create_tables = False`，启动前需要先运行 `python -m alembic upgrade head`。如需本地快速兜底，可将 `.env` 中 `AUTO_CREATE_TABLES=true`。
+
+## 健康检查
+
+```bash
+curl http://localhost:8000/health
+```
+
+返回 `{"status":"ok"}`。Docker Compose 中 backend 的 healthcheck 使用同一路径。
+
+## API 索引
+
+统一前缀 `/api/v1`，响应统一为 `{code, data, msg}`（SSE / WS 除外）。
+
+| 模块 | 端点 |
+| --- | --- |
+| 认证 | `POST /auth/register`、`POST /auth/login` |
+| 会话 | `POST /sessions/`、`GET /sessions/current`、`POST /sessions/{id}/close` |
+| 消息 | `POST /sessions/{id}/messages`（SSE）、`GET /sessions/{id}/messages` |
+| 星域 | `GET /stars`、`GET /stars/{id}`、`PATCH /stars/{id}`、`DELETE /stars/{id}`、`GET /stars/{id}/reviews`、`POST /stars/{id}/reviews`、`POST /stars/{id}/continue` |
+| 记忆 | `GET/POST /memories`、`PATCH/DELETE /memories/{id}` |
+| 配置 | `GET/PUT /configs` |
+| 设备 | `GET /devices`、`POST /devices/provision`、`POST /devices/bind`、`GET /devices/{device_id}`、`POST /devices/{device_id}/unbind`、`GET /devices/{device_id}/recognition-base` |
+| 设备指令 | `POST /device-commands/{device_id}`、`GET /devices/{device_id}/online` |
+| 提醒 | `GET/POST /reminders`、`PATCH /reminders/{id}`、`PATCH /reminders/{id}/status`、`POST /reminders/{id}/cancel` |
+| 灵签 | `GET /fortunes/today` |
+| 样本 | `GET/PUT /users/me/samples` |
+| 动作卡 | `GET /actions`、`POST /actions/{id}/feedback` |
+| 五音 | `GET /audio/tracks`、`POST /devices/{device_id}/audio` |
+| 上传 | `POST /uploads`、静态访问 `GET /static/{kind}/{filename}` |
+| 设备 WS | `WS /api/v1/device/ws?device_id=&device_key=` |
+| App WS | `WS /api/v1/app/ws?token=` |
+
+WebSocket 消息字段保持 `type / command_id / expires_at / payload`，SSE 事件字段不变。
+
+## 冒烟与 OpenAPI 导出
+
+```bash
+# 全量冒烟：串行执行 scripts/smoke_*.py，自动设置 PYTHONPATH=backend
+python scripts/smoke_all.py
+
+# 导出 OpenAPI（供 B/C 对接）
+python scripts/export_openapi.py
+# 输出：docs/api/openapi.json（ensure_ascii=False, indent=2）
+```
+
+`smoke_all.py` 任一脚本失败即整体返回非 0，并打印失败脚本名与输出。
+
+### 演示数据
+
+```bash
+# 先执行 python -m alembic upgrade head
+python scripts/seed_demo.py
+```
+
+幂等创建演示用户、演示设备 + 绑定、UserConfig、3 颗星、2 条提醒与 3 张动作卡；重复执行不会产生重复数据。运行后输出：
+
+- 演示手机号 `13800000000` / 密码 `demo1234`
+- 可用 JWT
+- 硬件 `device_id`（`demo-desk-001`）与演示设备 key（仅演示用，禁止用于生产）
+
+## 生产安全
+
+- 生产环境必须覆盖默认密钥：`JWT_SECRET`、`DEVICE_SERVICE_KEY`、`DEVICE_PROVISION_KEY`，以及 PostgreSQL 账号密码，不得沿用 `dev-*-change-me` 默认值；
+- `recognition-base` 在设备未配置 `device_key_hash` 时会回退 `DEVICE_SERVICE_KEY`，该回退仅用于本地开发；
+- Docker 镜像以非 root 用户 `app` 运行，启动时仍会执行 `alembic upgrade head`；`/app/uploads` 已由 `app` 用户持有，挂载宿主机目录时需保证可写；
+- `ACTION_SEED_DIR` 在 compose 中固定为只读挂载的 `/app/ai-workflows/seeds/actions`。
+
+## 后台任务
+
+- 提醒调度器：`REMINDER_SCHEDULER_ENABLED`（默认 true），按 `REMINDER_SCAN_INTERVAL_SECONDS` 扫描待触发提醒；
+- 硬件孤儿会话巡检：`SESSION_GUARD_ENABLED`（默认 true），按 `SESSION_GUARD_INTERVAL_SECONDS` 扫描，`source=device` 且最后活动（`updated_at`）超过 `DEVICE_SESSION_TIMEOUT_MINUTES`（默认 12 分钟）的 `active_draft` 会话会被直接闭合，不触发凝星，也不影响 App 会话。
+
+## 数据服务接口
+
+### 每日白泽灵签（按日缓存）
+
+```bash
+curl http://localhost:8000/api/v1/fortunes/today \
+  -H "Authorization: Bearer <TOKEN>"
+```
+
+- 按东八区本地日期取当日缓存；每用户每天一支签，同一天重复请求返回同一支签；
+- 无缓存时使用内置离线国风签库 + `sha256(user_id + date)` 确定性选签并落库，`source="fallback"`；
+- 后续接入 WF5 生成服务后，仅需替换选签/生成函数，缓存表结构不变。
+
+### 认主底库样本同步
+
+```bash
+# App 上传 / 清空样本（URL 仅接受 /static/ 开头或 http(s)，长度 <= 255；显式 null 表示清空）
+curl -X PUT http://localhost:8000/api/v1/users/me/samples \
+  -H "Authorization: Bearer <TOKEN>" \
+  -H "Content-Type: application/json" \
+  -d '{"face_image_url":"/static/face/u1.jpg","voiceprint_url":"/static/voice/u1.wav"}'
+
+# App 读取当前样本
+curl http://localhost:8000/api/v1/users/me/samples \
+  -H "Authorization: Bearer <TOKEN>"
+
+# 设备拉取认主底库（设备鉴权，X-Device-Key 匹配该设备 device_key_hash；
+# 设备未配置设备级密钥时回退 DEVICE_SERVICE_KEY，仅限本地开发）
+curl http://localhost:8000/api/v1/devices/<DEVICE_ID>/recognition-base \
+  -H "X-Device-Key: <device_key>"
+```
+
+`recognition-base` 返回该设备全部绑定用户中至少有一个样本的条目：
+`[{user_id, face_image_url, voiceprint_url}]`。设备不存在返回 404，密钥错误返回 401。
+
+### 五音伴眠遥控
+
+```bash
+# 列出内置 5 首五音曲目（JWT）
+curl http://localhost:8000/api/v1/audio/tracks \
+  -H "Authorization: Bearer <TOKEN>"
+
+# 下发 play / stop（JWT，设备必须绑定当前用户）
+curl -X POST http://localhost:8000/api/v1/devices/<DEVICE_ID>/audio \
+  -H "Authorization: Bearer <TOKEN>" \
+  -H "Content-Type: application/json" \
+  -d '{"track_id":"wu-gong","action":"play","volume":70}'
+
+curl -X POST http://localhost:8000/api/v1/devices/<DEVICE_ID>/audio \
+  -H "Authorization: Bearer <TOKEN>" \
+  -H "Content-Type: application/json" \
+  -d '{"action":"stop"}'
+```
+
+- 曲目由后端内置，五音各一首（角/徵/宫/商/羽）；`audio_url` 先允许为 null，后续替换元数据；
+- play 必须命中内置曲目，否则 400；stop 不需要 track_id；
+- 通过 `device_gateway` 下发 `command.voice`，payload = `{action, track_id, volume, audio_url}`；
+- 设备离线时返回 `{sent: false, command_id: null}`。
+
+### 动作卡种子导入
+
+后端启动时会扫描 `ACTION_SEED_DIR`（默认 `ai-workflows/seeds/actions`）下的所有 `*.json`：
+- 每个文件支持单个对象或对象数组；
+- 必填 `code` 与 `method`，其余字段（`state_label / timing / duration / contraindication / source_ref / category / risk_level`）可选；
+- 按 `code` 幂等 upsert：存在则更新非空字段，不存在则插入；
+- 单个文件 / 条目非法只 warning 跳过，目录不存在不报错；
+- 导入失败不会导致应用启动异常。
+
+本地快速导入测试：
+
+```bash
+# 临时建一个目录，放种子 JSON
+mkdir -p /tmp/actions
+# 把后端启动时的 ACTION_SEED_DIR 指过去（或直接在 ai-workflows/seeds/actions 放样例）
+curl -X POST http://localhost:8000/api/v1/actions \
+  -H "Authorization: Bearer <TOKEN>"
+```
+
+Docker Compose 已把仓库根的 `ai-workflows` 只读挂载到 `/app/ai-workflows`，容器内可直接消费。
 
 ## 冒烟测试
 

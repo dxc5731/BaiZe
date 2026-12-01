@@ -1,6 +1,6 @@
-import asyncio
 import json
 import uuid
+from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -9,12 +9,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_db
-from app.core.security import create_access_token
 from app.infrastructure.database import AsyncSessionLocal
 from app.models.base import ConversationSession, Message, User
 from app.schemas.common import ApiResponse
 from app.schemas.message import MessageOut, SendMessageRequest
-from app.workflows.conversation_workflow import ConversationWorkflow
+from app.services.workflow_orchestrator import orchestrator
 
 router = APIRouter()
 
@@ -37,6 +36,22 @@ async def send_message(
     if session.status != "active_draft":
         raise HTTPException(status_code=400, detail="会话已结束，请新建会话")
 
+    # 取历史消息（不含本次输入），交给编排层作为上下文
+    history_rows = await db.execute(
+        select(Message)
+        .where(Message.session_id == session_id)
+        .order_by(Message.created_at.desc())
+        .limit(20)
+    )
+    history = [
+        {
+            "role": message.role,
+            "content": message.content,
+            "created_at": message.created_at.isoformat() if message.created_at else None,
+        }
+        for message in reversed(history_rows.scalars().all())
+    ]
+
     # 保存用户消息
     user_message = Message(
         session_id=session_id,
@@ -45,24 +60,31 @@ async def send_message(
         content=payload.content,
     )
     db.add(user_message)
+    # 写消息即刷新会话最后活动时间，供硬件孤儿会话巡检使用
+    session.updated_at = datetime.now(timezone.utc)
     await db.commit()
     await db.refresh(user_message)
 
-    # 生成 Mock 回复（后续接入 AI 工作流）
-    workflow = ConversationWorkflow()
-    reply_text = workflow.mock_reply(payload.content)
-
-    # 先预留助手消息 id，再按分段流式返回；全文生成后再落库，避免首字卡顿。
+    # 先预留助手消息 id，再由编排层流式产出；全文生成后再落库，避免首字卡顿。
     assistant_id = str(uuid.uuid4())
-    chunks = [reply_text[i : i + 6] for i in range(0, len(reply_text), 6)] or [""]
 
     async def event_stream():
         full_chunks: list[str] = []
+        response_meta: dict[str, Any] = {"expression": "calm", "action_card_id": None}
         yield sse_event("message_start", {"assistant_message_id": assistant_id})
-        for chunk in chunks:
-            full_chunks.append(chunk)
-            yield sse_event("text_delta", {"text": chunk})
-            await asyncio.sleep(0.04)
+
+        async for item in orchestrator.stream_reply(session, payload.content, history):
+            event = item.get("event")
+            data = item.get("data") or {}
+            if event == "text_delta":
+                text = str(data.get("text") or "")
+                if text:
+                    full_chunks.append(text)
+                yield sse_event("text_delta", data)
+            elif event == "response_meta":
+                response_meta = data
+            else:
+                yield sse_event(str(event), data)
 
         final_text = "".join(full_chunks)
 
@@ -76,10 +98,13 @@ async def send_message(
                 content=final_text,
             )
             session_db.add(assistant_message)
+            target_session = await session_db.get(ConversationSession, session_id)
+            if target_session is not None:
+                target_session.updated_at = datetime.now(timezone.utc)
             await session_db.commit()
             await session_db.refresh(assistant_message)
 
-        yield sse_event("response_meta", {"expression": "calm", "action_card_id": None})
+        yield sse_event("response_meta", response_meta)
         yield sse_event("message_end", {"assistant_message_id": assistant_id})
 
     return StreamingResponse(event_stream(), media_type="text/event-stream")
