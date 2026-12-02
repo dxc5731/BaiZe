@@ -14,6 +14,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -135,6 +136,9 @@ class Star(Base, TimestampMixin):
     is_archived_to_sea: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     original_locked: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # 凝星结果的可选补充文本（由 WF2 产出，A 侧仅存储与展示，当前 Mock 为空）
+    classic_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    care_note: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     user: Mapped[User] = relationship(back_populates="stars")
     session: Mapped[ConversationSession | None] = relationship()
@@ -217,6 +221,25 @@ class UserConfig(Base, TimestampMixin):
     pending_star_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
 
     user: Mapped[User] = relationship(back_populates="config")
+
+
+JSON_VARIANT = JSON().with_variant(JSONB, "postgresql")
+
+
+class UserProfile(Base):
+    """用户画像结果（WF3 产出，A 侧只读展示，不自动写 user_configs）。"""
+
+    __tablename__ = "user_profiles"
+
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id"), primary_key=True
+    )
+    portrait: Mapped[dict[str, Any] | None] = mapped_column(JSON_VARIANT, nullable=True)
+    config_suggestions: Mapped[list[Any] | None] = mapped_column(JSON_VARIANT, nullable=True)
+    evidence: Mapped[list[Any] | None] = mapped_column(JSON_VARIANT, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
 
 
 class Reminder(Base, TimestampMixin):

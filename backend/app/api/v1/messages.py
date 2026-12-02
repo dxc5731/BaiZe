@@ -23,6 +23,19 @@ def sse_event(event: str, data: Any) -> str:
     return f"event: {event}\ndata: {payload}\n\n"
 
 
+def default_response_meta() -> dict[str, Any]:
+    """response_meta 默认字段（契约加法）；返回新对象避免跨请求共享。"""
+    return {
+        "expression": "calm",
+        "action_card_id": None,
+        "action_card_code": None,
+        "safety_intercepted": False,
+        "degraded": False,
+        "error_code": None,
+        "side_effects": [],
+    }
+
+
 @router.post("/{session_id}/messages")
 async def send_message(
     session_id: str,
@@ -70,7 +83,7 @@ async def send_message(
 
     async def event_stream():
         full_chunks: list[str] = []
-        response_meta: dict[str, Any] = {"expression": "calm", "action_card_id": None}
+        response_meta: dict[str, Any] = default_response_meta()
         yield sse_event("message_start", {"assistant_message_id": assistant_id})
 
         async for item in orchestrator.stream_reply(session, payload.content, history):
@@ -82,7 +95,8 @@ async def send_message(
                     full_chunks.append(text)
                 yield sse_event("text_delta", data)
             elif event == "response_meta":
-                response_meta = data
+                # 先铺默认字段，再透传编排层返回的字段（只增不改）
+                response_meta.update(data)
             else:
                 yield sse_event(str(event), data)
 

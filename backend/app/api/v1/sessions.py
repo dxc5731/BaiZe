@@ -50,7 +50,15 @@ async def close_session(
     if session is None or session.user_id != user.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="会话不存在")
     if session.status == "closed":
-        return ApiResponse(data={"status": "already_closed"})
+        # 已是闭合态：不重复凝星，但保持响应字段结构一致（加法字段）
+        return ApiResponse(
+            data={
+                "status": "already_closed",
+                "archived": False,
+                "reason": None,
+                "degraded": False,
+            }
+        )
 
     session.status = "closed"
     session.closed_at = datetime.now(timezone.utc)
@@ -71,4 +79,14 @@ async def close_session(
     await db.commit()
     await db.refresh(star)
 
-    return ApiResponse(data={"status": "closed", "star_id": star.id})
+    return ApiResponse(
+        data={
+            "status": "closed",
+            "star_id": star.id,
+            # 契约加法字段：当前 Mock 恒为「已归档、非降级、无失败原因」，
+            # 接入 WF2 后由真实结果填充。
+            "archived": True,
+            "reason": None,
+            "degraded": False,
+        }
+    )

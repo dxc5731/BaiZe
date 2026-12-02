@@ -23,6 +23,8 @@ class StarOut(BaseModel):
     star_time: datetime | None = None
     is_favorite: bool
     is_archived_to_sea: bool
+    classic_note: str | None = None
+    care_note: str | None = None
     created_at: datetime
 
 

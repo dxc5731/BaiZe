@@ -1,11 +1,12 @@
-"""认主底库样本同步接口（/users/me/samples）。"""
+"""用户相关接口（认主样本 / 画像）。"""
 
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_db
-from app.models.base import User
+from app.models.base import User, UserProfile
 from app.schemas.common import ApiResponse
+from app.schemas.profile import ProfileOut
 from app.schemas.user import SampleOut, SampleUpdateRequest
 
 router = APIRouter()
@@ -37,4 +38,22 @@ async def get_samples(
 ):
     return ApiResponse(
         data=SampleOut(face_image_url=user.face_image_url, voiceprint_url=user.voiceprint_url)
+    )
+
+
+@router.get("/me/profile", response_model=ApiResponse[ProfileOut])
+async def get_profile(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """返回当前用户画像；无记录时返回空结构，不落库、不触发 WF3。"""
+    profile = await db.get(UserProfile, user.id)
+    if profile is None:
+        return ApiResponse(data=ProfileOut())
+    return ApiResponse(
+        data=ProfileOut(
+            portrait=profile.portrait,
+            config_suggestions=profile.config_suggestions or [],
+            evidence=profile.evidence or [],
+        )
     )
