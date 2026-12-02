@@ -1,27 +1,46 @@
 package com.baize.app.core.webview
 
+import android.os.Handler
+import android.os.Looper
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
+import org.json.JSONObject
 
 /**
- * Compose 壳与 WebView 特色页之间的通信契约骨架。
+ * Compose 壳与 WebView 特色页（星野观星馆、识人卷长卷）之间的标准 6 事件通信桥接。
  *
- * JS 侧调用 window.BaiZeBridge.postMessage(JSON)，由 WebViewBridge 转发给原生。
- * 详见 design/接口与数据/API契约.md 第五节。
+ * 壳 -> Web：setStarData / setUserConfig / setDeviceStatus
+ * Web -> 壳：onUserAction / requestNativeFeature / navigateBack
  */
 class WebViewBridge(
     private val webView: WebView,
-    private val onEvent: (eventName: String, payload: String) -> Unit
+    private val onEvent: (eventName: String, payloadJson: String) -> Unit
 ) {
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     @JavascriptInterface
-    fun postMessage(message: String) {
-        // 骨架：先原样回调，后续解析 event/payload 并分发到原生逻辑
-        onEvent("raw", message)
+    fun postMessage(rawJson: String) {
+        mainHandler.post {
+            try {
+                val obj = JSONObject(rawJson)
+                val event = obj.optString("event", "raw")
+                val payload = obj.opt("payload")?.toString() ?: rawJson
+                onEvent(event, payload)
+            } catch (_: Exception) {
+                onEvent("raw", rawJson)
+            }
+        }
     }
 
     fun send(eventName: String, payloadJson: String) {
-        val escaped = payloadJson.replace("'", "\\'")
-        webView.evaluateJavascript("window.__baize_onNative && window.__baize_onNative('$eventName', '$escaped')", null)
+        mainHandler.post {
+            val escaped = JSONObject.quote(payloadJson)
+            val js = "window.__baize_onNative && window.__baize_onNative('$eventName', JSON.parse($escaped));"
+            webView.evaluateJavascript(js, null)
+        }
     }
+
+    fun setStarData(starsArrayJson: String) = send("setStarData", starsArrayJson)
+    fun setUserConfig(configJson: String) = send("setUserConfig", configJson)
+    fun setDeviceStatus(statusJson: String) = send("setDeviceStatus", statusJson)
 }

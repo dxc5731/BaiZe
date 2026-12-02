@@ -3,12 +3,48 @@ package com.baize.app.data.model
 import com.google.gson.annotations.SerializedName
 
 data class ApiResponse<T>(
-    @SerializedName("code") val code: Int,
-    @SerializedName("data") val data: T?,
-    @SerializedName("msg") val msg: String
+    @SerializedName("code") val code: Int = 0,
+    @SerializedName("data") val data: T? = null,
+    @SerializedName("msg") val msg: String = ""
 )
 
-data class CreateSessionRequest(
+// ==================== 认证 ====================
+data class AuthRequest(
+    @SerializedName("phone") val phone: String,
+    @SerializedName("password") val password: String,
+    @SerializedName("nickname") val nickname: String? = null
+)
+
+data class UserDto(
+    @SerializedName("id") val id: String,
+    @SerializedName("phone") val phone: String,
+    @SerializedName("nickname") val nickname: String?,
+    @SerializedName("avatar_url") val avatarUrl: String? = null
+)
+
+data class AuthResult(
+    @SerializedName("token") val token: String,
+    @SerializedName("user") val user: UserDto
+)
+
+data class LoginRequestDto(
+    @SerializedName("phone") val phone: String,
+    @SerializedName("password") val password: String
+)
+
+// ==================== 认主底库样本同步（GET/PUT /api/v1/users/me/samples） ====================
+data class UserSampleDto(
+    @SerializedName("face_image_url") val faceImageUrl: String? = null,
+    @SerializedName("voiceprint_url") val voiceprintUrl: String? = null
+)
+
+data class UserSampleUpdateRequest(
+    @SerializedName("face_image_url") val faceImageUrl: String? = null,
+    @SerializedName("voiceprint_url") val voiceprintUrl: String? = null
+)
+
+// ==================== 会话与消息 ====================
+data class SessionCreateRequest(
     @SerializedName("source") val source: String = "app"
 )
 
@@ -18,32 +54,566 @@ data class SessionDto(
     @SerializedName("source") val source: String,
     @SerializedName("status") val status: String,
     @SerializedName("created_at") val createdAt: String,
-    @SerializedName("closed_at") val closedAt: String?
+    @SerializedName("closed_at") val closedAt: String? = null,
+    @SerializedName("device_id") val deviceId: String? = null,
+    @SerializedName("source_star_id") val sourceStarId: String? = null
 )
 
 data class CloseResult(
-    @SerializedName("status") val status: String,
-    @SerializedName("star_id") val starId: String?
+    @SerializedName("status") val status: String? = "closed",
+    @SerializedName("archived") val archived: Boolean? = null,
+    @SerializedName("star_id") val starId: String? = null,
+    @SerializedName("star") val star: StarDto? = null,
+    @SerializedName("reason") val reason: String? = null
 )
 
-data class UserDto(
+/**
+ * 完整映射后端 GET /api/v1/sessions/{sessionId}/messages（含桌搭/App 上传的 attachments 图片列表与情绪标签）
+ */
+data class SessionMessageDto(
     @SerializedName("id") val id: String,
-    @SerializedName("phone") val phone: String,
-    @SerializedName("nickname") val nickname: String?
-)
-
-data class AuthRequest(
-    @SerializedName("phone") val phone: String,
-    @SerializedName("password") val password: String,
-    @SerializedName("nickname") val nickname: String? = null
-)
-
-data class AuthResult(
-    @SerializedName("token") val token: String,
-    @SerializedName("user") val user: UserDto
+    @SerializedName("session_id") val sessionId: String = "",
+    @SerializedName("user_id") val userId: String? = null,
+    @SerializedName("role") val role: String,
+    @SerializedName(value = "content", alternate = ["text"]) val content: String = "",
+    @SerializedName(value = "created_at", alternate = ["timestamp", "occurred_at"]) val createdAt: String = "",
+    @SerializedName(value = "attachments", alternate = ["image_urls", "image_uris", "images", "scene_images"])
+    val attachments: List<String>? = null,
+    @SerializedName("emotion_tag") val emotionTag: String? = null,
+    @SerializedName("expression") val expression: String? = null,
+    @SerializedName("action_card_id") val actionCardId: String? = null,
+    @SerializedName(value = "source", alternate = ["source_channel", "trigger_source"]) val source: String? = null
 )
 
 data class SseEvent(
     val event: String,
     val data: String
+)
+
+/**
+ * 多会话历史侧栏元数据（1:1 对齐 ChatGPT / Gemini / 豆包 / DeepSeek 历史会话管理 + 后端 Session/Star 双向映射）
+ */
+data class ChatConversationMetaDto(
+    val id: String,
+    val remoteSessionId: String? = null,
+    val title: String,
+    val preview: String = "",
+    val createdAt: String,
+    val updatedAt: String,
+    val isCondensed: Boolean = false,
+    val starId: String? = null,
+    val starHost: String? = null
+)
+
+/**
+ * 对话驱动动态生成的「中医」三分类卡片模型（动作推荐 / 饮品推荐 / 中医科普）：
+ * - feedbackVote: "up"(有用 -> 对应后端 better) | "down"(没用 -> 对应后端 skipped) | null(未操作/没做)
+ */
+data class TcmGuidanceItemDto(
+    val id: String,
+    val actionCardIdOrCode: String? = null,
+    val tabCategory: String, // "action" | "drink" | "lore"
+    val title: String,
+    val tagText: String,
+    val body: String,
+    val noteText: String? = null,
+    val feedbackVote: String? = null, // "up" | "down" | null
+    val hasFiveToneEntry: Boolean = false,
+    val hasWellnessArticleEntry: Boolean = false
+)
+
+// ==================== 多模态生活手札（M04-02 手写/随记生成星 + 多模态记忆沉淀） ====================
+data class DiaryMediaItem(
+    @SerializedName("id") val id: String,
+    @SerializedName("kind") val kind: String, // image | audio | video
+    @SerializedName("local_uri") val localUri: String,
+    @SerializedName("remote_url") val remoteUrl: String? = null,
+    @SerializedName("duration_sec") val durationSec: Int = 0,
+    @SerializedName("caption") val caption: String? = null
+)
+
+data class DiaryChecklistItem(
+    @SerializedName("id") val id: String,
+    @SerializedName("text") val text: String,
+    @SerializedName("done") val done: Boolean = false
+)
+
+data class ExtractedMemoryCandidate(
+    @SerializedName("id") val id: String,
+    @SerializedName("type") val type: String, // ongoing_goal | repeated_event | explicit_preference | ongoing_stress
+    @SerializedName("content") val content: String,
+    @SerializedName("source_label") val sourceLabel: String = "手札多模态提取 · 待确认",
+    @SerializedName("confirmed") val confirmed: Boolean = false
+)
+
+data class DiaryEntryDto(
+    @SerializedName("id") val id: String,
+    @SerializedName("title") val title: String,
+    @SerializedName("body") val body: String,
+    @SerializedName("mood_emoji") val moodEmoji: String = "😌",
+    @SerializedName("mood_label") val moodLabel: String = "平和·温玉",
+    @SerializedName("color") val color: String = "wenyu",
+    @SerializedName("emotion_type") val emotionType: String = "he",
+    @SerializedName("paper_theme") val paperTheme: String = "xuan_warm", // pure_white | xuan_warm | tea_green
+    @SerializedName("tags") val tags: List<String> = emptyList(),
+    @SerializedName("checklist") val checklist: List<DiaryChecklistItem> = emptyList(),
+    @SerializedName("media_items") val mediaItems: List<DiaryMediaItem> = emptyList(),
+    @SerializedName("star_id") val starId: String? = null,
+    @SerializedName("star_host") val starHost: String? = null,
+    @SerializedName("extracted_memories") val extractedMemories: List<ExtractedMemoryCandidate> = emptyList(),
+    @SerializedName("created_at") val createdAt: String,
+    @SerializedName("updated_at") val updatedAt: String
+)
+
+/**
+ * 面向 A/B 队友交接的多模态手札标准上报载荷（优先复用冻结的 /uploads + /sessions + /stars，
+ * 同时预留独立 POST /diaries 语义契约供后端多模态 OCR/CV/ASR 工作流无缝挂载）。
+ */
+data class DiarySyncRequest(
+    @SerializedName("title") val title: String,
+    @SerializedName("content") val content: String,
+    @SerializedName("mood_color") val moodColor: String,
+    @SerializedName("emotion_type") val emotionType: String,
+    @SerializedName("tags") val tags: List<String>,
+    @SerializedName("media_urls") val mediaUrls: List<String>,
+    @SerializedName("condense_to_star") val condenseToStar: Boolean = true
+)
+
+// ==================== 星与星图 ====================
+data class StarDto(
+    @SerializedName("id") val id: String,
+    @SerializedName("user_id") val userId: String = "demo",
+    @SerializedName("session_id") val sessionId: String? = null,
+    @SerializedName("title") val title: String,
+    @SerializedName("summary") val summary: String,
+    @SerializedName("four_symbol") val fourSymbol: String? = null,
+    @SerializedName(value = "star_host", alternate = ["mansion", "constellation"]) val starHost: String? = null,
+    @SerializedName(value = "color", alternate = ["star_color", "mood_color"]) val color: String? = null,
+    @SerializedName(value = "emotion_type", alternate = ["emotion", "five_emotion"]) val emotionType: String? = null,
+    @SerializedName("scene_tag") val sceneTag: String? = null,
+    @SerializedName("tags") val tags: List<String>? = emptyList(),
+    @SerializedName("star_time") val starTime: String? = null,
+    @SerializedName("is_favorite") val isFavorite: Boolean = false,
+    @SerializedName("is_archived_to_sea") val isArchivedToSea: Boolean = false,
+    @SerializedName("created_at") val createdAt: String,
+    // 客户端增强展示字段（兼容离线/演示与全源场景回溯：伴聊 app / 手札 diary / 桌搭 desk_device）
+    @SerializedName("source") val source: String? = null, // device | app | diary
+    @SerializedName(value = "classic_note", alternate = ["culture_note", "classic_quote"]) val classicNote: String? = null,
+    @SerializedName("env_snapshot") val envSnapshot: String? = null,
+    @SerializedName(value = "heart_rate", alternate = ["heart_rate_bpm", "avg_heart_rate"]) val heartRate: Int? = null,
+    @SerializedName(value = "capture_desc", alternate = ["vision_summary", "remedy_note"]) val captureDesc: String? = null,
+    @SerializedName(value = "transcript", alternate = ["messages", "dialogue", "turns"]) val transcript: List<DialogueTurn>? = null,
+    @SerializedName("reviews") val reviews: List<StarReviewDto>? = null,
+    @SerializedName("media_items") val mediaItems: List<DiaryMediaItem>? = null,
+    @SerializedName("is_demo") val isDemo: Boolean = false,
+    // 跨端三源识别、真实抓拍/上传场景图列表与真实环境体征快照（无真实记录时为 null 绝不造假）
+    @SerializedName(value = "source_channel", alternate = ["channel", "trigger_source", "entry_channel"])
+    val sourceChannel: String? = null,
+    @SerializedName(value = "scene_images", alternate = ["image_urls", "attachments", "images", "snapshot_urls"])
+    val sceneImages: List<String>? = emptyList(),
+    @SerializedName(value = "env_snapshot_text", alternate = ["environment_snapshot", "sensor_snapshot"])
+    val envSnapshotText: String? = null,
+    @SerializedName(value = "temperature", alternate = ["temperature_c", "temp_c"])
+    val temperatureC: Float? = null,
+    @SerializedName(value = "humidity", alternate = ["humidity_pct"])
+    val humidityPct: Int? = null,
+    @SerializedName("device_id") val deviceId: String? = null
+)
+
+data class DialogueTurn(
+    @SerializedName("role") val role: String,
+    @SerializedName(value = "text", alternate = ["content", "transcript_text"]) val text: String,
+    @SerializedName(value = "time", alternate = ["created_at", "timestamp", "occurred_at"]) val time: String = "",
+    @SerializedName(value = "image_uris", alternate = ["attachments", "image_urls", "images", "scene_images"])
+    val imageUris: List<String>? = null
+)
+
+typealias StarTurnDto = DialogueTurn
+
+data class StarPatchRequest(
+    @SerializedName("title") val title: String? = null,
+    @SerializedName("star_host") val starHost: String? = null,
+    @SerializedName("color") val color: String? = null,
+    @SerializedName("emotion_type") val emotionType: String? = null,
+    @SerializedName("scene_tag") val sceneTag: String? = null,
+    @SerializedName("tags") val tags: List<String>? = null,
+    @SerializedName("is_favorite") val isFavorite: Boolean? = null,
+    @SerializedName("is_archived_to_sea") val isArchivedToSea: Boolean? = null
+)
+
+data class StarReviewRequest(
+    @SerializedName("new_color") val newColor: String? = null,
+    @SerializedName("new_emotion_type") val newEmotionType: String? = null,
+    @SerializedName("new_note") val newNote: String? = null
+)
+
+data class StarReviewDto(
+    @SerializedName("id") val id: String,
+    @SerializedName("star_id") val starId: String,
+    @SerializedName("new_color") val newColor: String?,
+    @SerializedName("new_emotion_type") val newEmotionType: String?,
+    @SerializedName("new_note") val newNote: String?,
+    @SerializedName("reviewed_at") val reviewedAt: String
+)
+
+data class StarReviewResultDto(
+    @SerializedName("review") val review: StarReviewDto,
+    @SerializedName("star") val star: StarDto
+)
+
+data class StarContinueRequest(
+    @SerializedName("channel") val channel: String = "app",
+    @SerializedName("force") val force: Boolean = false
+)
+
+data class StarContinueResultDto(
+    @SerializedName("status") val status: String,
+    @SerializedName("session") val session: SessionDto? = null,
+    @SerializedName("existing_session_id") val existingSessionId: String? = null
+)
+
+// ==================== 长期记忆 ====================
+data class MemoryDto(
+    @SerializedName("id") val id: String = "",
+    @SerializedName("user_id") val userId: String = "demo",
+    @SerializedName("type") val type: String = "explicit_preference",
+    @SerializedName("content") val content: String = "",
+    @SerializedName("importance") val importance: Float = 0.8f,
+    @SerializedName("status") val status: String = "active",
+    @SerializedName("created_at") val createdAt: String = "",
+    @SerializedName("evidence") val evidence: Map<String, Any>? = null,
+    @SerializedName("updated_at") val updatedAt: String? = null
+)
+
+data class MemoryCreateRequest(
+    @SerializedName("type") val type: String,
+    @SerializedName("content") val content: String,
+    @SerializedName("importance") val importance: Float = 0.8f,
+    @SerializedName("evidence") val evidence: Map<String, Any>? = null
+)
+
+data class MemoryPatchRequest(
+    @SerializedName("content") val content: String? = null,
+    @SerializedName("status") val status: String? = null,
+    @SerializedName("importance") val importance: Float? = null,
+    @SerializedName("evidence") val evidence: Map<String, Any>? = null
+)
+
+// ==================== 6 字段中医动作卡 ====================
+data class ActionCardDto(
+    @SerializedName("id") val id: String,
+    @SerializedName("code") val code: String,
+    @SerializedName("state_label") val stateLabel: String?,
+    @SerializedName("timing") val timing: String?,
+    @SerializedName("duration") val duration: String?,
+    @SerializedName("method") val method: String,
+    @SerializedName("contraindication") val contraindication: String?,
+    @SerializedName("source_ref") val sourceRef: String?,
+    @SerializedName("category") val category: String?,
+    @SerializedName("risk_level") val riskLevel: String = "light",
+    @SerializedName(value = "title", alternate = ["name"]) val title: String = ""
+)
+
+data class ActionFeedbackRequest(
+    @SerializedName("result") val result: String, // done | skipped | better
+    @SerializedName("star_id") val starId: String? = null
+)
+
+// ==================== 用户个性化配置 & 隐私分项授权 ====================
+data class UserConfigDto(
+    @SerializedName("user_id") val userId: String = "demo",
+    @SerializedName("personality_tone") val personalityTone: String = "gentle_healer",
+    @SerializedName("empathy_ratio") val empathyRatio: Int = 75,
+    @SerializedName("wake_word") val wakeWord: String = "白泽白泽",
+    @SerializedName("ignore_foods") val ignoreFoods: List<String> = listOf("冰镇冷饮", "浓苦凉茶"),
+    @SerializedName("sensitive_topics") val sensitiveTopics: List<String> = listOf("绩点排名对比"),
+    @SerializedName("dnd_start") val dndStart: String = "23:00",
+    @SerializedName("dnd_end") val dndEnd: String = "08:00",
+    @SerializedName("care_level") val careLevel: String = "moderate",
+    @SerializedName("dark_avoid") val darkAvoid: Boolean = true,
+    @SerializedName("vision_privacy") val visionPrivacy: Boolean = true,
+    @SerializedName("skin_id") val skinId: String = "plush_sakura",
+    @SerializedName("voice_id") val voiceId: String = "warm_jade",
+    @SerializedName("pending_star_id") val pendingStarId: String? = null,
+    val solarTermAuto: Boolean = true,
+    val chatBackgroundMode: String = "pure_white", // pure_white | subtle_watercolor
+    val deviceVolume: Int = 65,
+    val customVoiceSampleUri: String? = null,
+    val voiceprintSampleUri: String? = null,
+    val faceSampleUri: String? = null
+)
+
+data class UserConfigUpdateRequest(
+    @SerializedName("personality_tone") val personalityTone: String? = null,
+    @SerializedName("empathy_ratio") val empathyRatio: Int? = null,
+    @SerializedName("wake_word") val wakeWord: String? = null,
+    @SerializedName("ignore_foods") val ignoreFoods: List<String>? = null,
+    @SerializedName("sensitive_topics") val sensitiveTopics: List<String>? = null,
+    @SerializedName("dnd_start") val dndStart: String? = null,
+    @SerializedName("dnd_end") val dndEnd: String? = null,
+    @SerializedName("care_level") val careLevel: String? = null,
+    @SerializedName("dark_avoid") val darkAvoid: Boolean? = null,
+    @SerializedName("vision_privacy") val visionPrivacy: Boolean? = null,
+    @SerializedName("skin_id") val skinId: String? = null,
+    @SerializedName("voice_id") val voiceId: String? = null,
+    @SerializedName("pending_star_id") val pendingStarId: String? = null
+)
+
+/**
+ * 后端 UserConfigOut 可空安全接收模型（防止新注册用户数据库字段为 null 时被 Gson 反射注入非空属性引发 NPE）
+ */
+data class RemoteUserConfigDto(
+    @SerializedName("user_id") val userId: String? = null,
+    @SerializedName("personality_tone") val personalityTone: String? = null,
+    @SerializedName("empathy_ratio") val empathyRatio: Int? = null,
+    @SerializedName("wake_word") val wakeWord: String? = null,
+    @SerializedName("ignore_foods") val ignoreFoods: List<String>? = null,
+    @SerializedName("sensitive_topics") val sensitiveTopics: List<String>? = null,
+    @SerializedName("dnd_start") val dndStart: String? = null,
+    @SerializedName("dnd_end") val dndEnd: String? = null,
+    @SerializedName("care_level") val careLevel: String? = null,
+    @SerializedName("dark_avoid") val darkAvoid: Boolean? = null,
+    @SerializedName("vision_privacy") val visionPrivacy: Boolean? = null,
+    @SerializedName("skin_id") val skinId: String? = null,
+    @SerializedName("voice_id") val voiceId: String? = null,
+    @SerializedName("pending_star_id") val pendingStarId: String? = null
+)
+
+data class PrivacyConsentDto(
+    val allowWearableSleep: Boolean = true,
+    val allowWearableHeartStress: Boolean = true,
+    val allowWearableStepsBody: Boolean = true,
+    val allowDiaryMultimodalExtract: Boolean = true,
+    val allowProactiveCare: Boolean = true,
+    val coCareEnabled: Boolean = false,
+    val coCareContactName: String = "",
+    val coCareContactPhone: String = ""
+)
+
+// ==================== 结契设备、设备网关指令、五音遥控与提醒 ====================
+data class DeviceDto(
+    @SerializedName("id") val id: String = "",
+    @SerializedName("device_id") val deviceId: String = "",
+    @SerializedName("name") val name: String? = null,
+    @SerializedName("online_status") val onlineStatus: String = "offline",
+    @SerializedName("default_user_id") val defaultUserId: String? = null,
+    @SerializedName("firmware_version") val firmwareVersion: String? = "v1.2.0",
+    // 桌搭实时环境与实景镜头扩展字段（兼容后端 devices 列表或详情返回）
+    @SerializedName(value = "snapshot_url", alternate = ["last_snapshot_url", "camera_frame_url", "image_url"])
+    val snapshotUrl: String? = null,
+    @SerializedName(value = "stream_url", alternate = ["mjpeg_url", "video_stream_url"])
+    val streamUrl: String? = null,
+    @SerializedName(value = "snapshot_captured_at", alternate = ["last_seen_at", "updated_at"])
+    val snapshotCapturedAt: String? = null,
+    @SerializedName(value = "temperature", alternate = ["temperature_c", "temp_c"])
+    val temperatureC: Float? = null,
+    @SerializedName(value = "humidity", alternate = ["humidity_pct"])
+    val humidityPct: Int? = null,
+    @SerializedName(value = "battery", alternate = ["battery_pct", "battery_level"])
+    val batteryPct: Int? = null,
+    @SerializedName(value = "heart_rate", alternate = ["heart_rate_bpm"])
+    val heartRateBpm: Int? = null,
+    @SerializedName("created_at") val createdAt: String? = null
+)
+
+data class DeviceBoundUserDto(
+    @SerializedName("user_id") val userId: String = "",
+    @SerializedName("phone") val phone: String = "",
+    @SerializedName("nickname") val nickname: String? = null,
+    @SerializedName("bound_at") val boundAt: String? = null
+)
+
+data class DeviceDetailDto(
+    @SerializedName("device") val device: DeviceDto,
+    @SerializedName("online") val online: Boolean = false,
+    @SerializedName("bound_users") val boundUsers: List<DeviceBoundUserDto> = emptyList()
+)
+
+data class DeviceOnlineResultDto(
+    @SerializedName("device_id") val deviceId: String = "",
+    @SerializedName("online") val online: Boolean = false
+)
+
+data class DeviceCommandRequest(
+    @SerializedName("type") val type: String, // command.display | command.voice | command.light
+    @SerializedName("payload") val payload: Map<String, Any?> = emptyMap()
+)
+
+data class DeviceCommandResultDto(
+    @SerializedName("sent") val sent: Boolean = false,
+    @SerializedName("command_id") val commandId: String? = null
+)
+
+data class AudioTrackDto(
+    @SerializedName("id") val id: String = "wu-gong",
+    @SerializedName("name") val name: String = "",
+    @SerializedName("element") val element: String = "宫",
+    @SerializedName("description") val description: String = "",
+    @SerializedName("duration_seconds") val durationSeconds: Int = 300,
+    @SerializedName("audio_url") val audioUrl: String? = null
+)
+
+data class DeviceAudioRequest(
+    @SerializedName("track_id") val trackId: String? = null,
+    @SerializedName("action") val action: String, // play | stop
+    @SerializedName("volume") val volume: Int? = null
+)
+
+data class DeviceAudioResultDto(
+    @SerializedName("sent") val sent: Boolean = false,
+    @SerializedName("command_id") val commandId: String? = null
+)
+
+data class DeviceSnapshotDto(
+    @SerializedName(value = "snapshot_url", alternate = ["last_snapshot_url", "image_url", "camera_frame_url", "url"])
+    val snapshotUrl: String? = null,
+    @SerializedName(value = "frame_base64", alternate = ["image_base64", "snapshot_base64"])
+    val frameBase64: String? = null,
+    @SerializedName(value = "stream_url", alternate = ["mjpeg_url", "video_stream_url"])
+    val streamUrl: String? = null,
+    @SerializedName(value = "captured_at", alternate = ["snapshot_captured_at", "occurred_at", "updated_at"])
+    val capturedAt: String? = null,
+    @SerializedName("online_status") val onlineStatus: String? = null
+)
+
+data class DeviceBindRequest(
+    @SerializedName("device_id") val deviceId: String,
+    @SerializedName("name") val name: String? = "书案白泽 · 守护礼盒",
+    @SerializedName("pair_code") val pairCode: String? = null,
+    @SerializedName("pairing_code") val pairingCode: String? = pairCode
+)
+
+data class DeviceBindResultDto(
+    @SerializedName("device") val device: DeviceDto,
+    @SerializedName("already_bound") val alreadyBound: Boolean = false,
+    @SerializedName("device_key") val deviceKey: String? = null
+)
+
+data class ReminderDto(
+    @SerializedName("id") val id: String = "",
+    @SerializedName("type") val type: String = "strong", // strong | surprise
+    @SerializedName("trigger_time") val triggerTime: String = "",
+    @SerializedName("text") val text: String = "",
+    @SerializedName("status") val status: String = "pending",
+    @SerializedName("device_id") val deviceId: String? = null,
+    @SerializedName("user_id") val userId: String? = null,
+    @SerializedName("related_session_id") val relatedSessionId: String? = null,
+    @SerializedName("created_at") val createdAt: String? = null
+)
+
+data class ReminderCreateRequest(
+    @SerializedName("type") val type: String = "strong",
+    @SerializedName("trigger_time") val triggerTime: String,
+    @SerializedName("text") val text: String,
+    @SerializedName("device_id") val deviceId: String? = null,
+    @SerializedName("related_session_id") val relatedSessionId: String? = null
+)
+
+data class ReminderUpdateRequest(
+    @SerializedName("trigger_time") val triggerTime: String? = null,
+    @SerializedName("text") val text: String? = null
+)
+
+data class ReminderStatusPatch(
+    @SerializedName("status") val status: String
+)
+
+data class UploadResultDto(
+    @SerializedName("kind") val kind: String = "image",
+    @SerializedName("filename") val filename: String = "",
+    @SerializedName("url") val url: String = "",
+    @SerializedName("original_name") val originalName: String = "",
+    @SerializedName("size") val size: Long = 0L
+)
+
+// ==================== 识人卷画像、九维心理线索观察、穿戴六维健康与灵签 ====================
+data class NineTendencyScoresDto(
+    @SerializedName("pinghe") val pinghe: Int = 70,     // 平和质
+    @SerializedName("qixu") val qixu: Int = 62,         // 气虚质
+    @SerializedName("yangxu") val yangxu: Int = 44,     // 阳虚质
+    @SerializedName("yinxu") val yinxu: Int = 58,       // 阴虚质
+    @SerializedName("tanshi") val tanshi: Int = 34,     // 痰湿质
+    @SerializedName("shire") val shire: Int = 31,       // 湿热质
+    @SerializedName("xueyu") val xueyu: Int = 39,       // 血瘀质
+    @SerializedName("qiyu") val qiyu: Int = 68,         // 气郁质
+    @SerializedName("tebing") val tebing: Int = 26      // 特禀质
+) {
+    fun asOrderedList(): List<Pair<String, Int>> = listOf(
+        "平和" to pinghe,
+        "气郁" to qiyu,
+        "气虚" to qixu,
+        "阴虚" to yinxu,
+        "阳虚" to yangxu,
+        "血瘀" to xueyu,
+        "痰湿" to tanshi,
+        "湿热" to shire,
+        "特禀" to tebing
+    )
+}
+
+/**
+ * 对应《项目设计简介.docx》自研 Empathy 九维证据化心理线索观察结构（严守非医疗诊断边界）：
+ * status 取值遵循文档：measured（有依据）/ no_evidence（无证据）/ insufficient（证据不足）/ llm_failed
+ */
+data class PsychDimensionClueDto(
+    val key: String,
+    val label: String,
+    val score0To100: Int,          // 线索活跃度或平稳度（0~100）
+    val baselineDeltaText: String, // 较个人历史基线变化（如 "较上周改善 14%" / "持平基线"）
+    val status: String = "measured",
+    val evidenceSource: String     // 证据来源说明（如 "手札记录 + 睡眠时长对比"）
+)
+
+/**
+ * 对应智能穿戴六大健康维度（OPPO 健康互联架构预留 + 诚实数据来源标注）：
+ * 睡眠 / 心率 / 压力 / 身体(体重体脂BMI) / 运动(步数活动时长) / 每日心情
+ */
+data class WearableHealthSnapshotDto(
+    @SerializedName("sleep_hours") val sleepHours: Float = 6.9f,
+    @SerializedName("deep_sleep_hours") val deepSleepHours: Float = 1.8f,
+    @SerializedName("light_sleep_hours") val lightSleepHours: Float = 4.2f,
+    @SerializedName("awake_count") val awakeCount: Int = 1,
+    @SerializedName("sleep_quality_score") val sleepQualityScore: Int = 82,
+    @SerializedName("resting_hr") val restingHr: Int = 66,
+    @SerializedName("current_hr") val currentHr: Int = 74,
+    @SerializedName("stress_index") val stressIndex: Int = 46, // 0~100
+    @SerializedName("stress_trend") val stressTrend: String = "较个人基线回落 8%",
+    @SerializedName("weight_kg") val weightKg: Float = 56.5f,
+    @SerializedName("body_fat_pct") val bodyFatPct: Float = 19.4f,
+    @SerializedName("muscle_pct") val musclePct: Float = 38.6f,
+    @SerializedName("bmi") val bmi: Float = 20.0f,
+    @SerializedName("steps") val steps: Int = 6840,
+    @SerializedName("active_minutes") val activeMinutes: Int = 42,
+    @SerializedName("daily_mood") val dailyMood: String = "平和",
+    @SerializedName("desk_camera_frame_url") val deskCameraFrameUrl: String? = null,
+    @SerializedName("data_source") val dataSource: String = "sandbox_demo", // oppo_health | desk_sensor | body_scale | sandbox_demo
+    @SerializedName("updated_at") val updatedAt: String = "今日 08:30"
+)
+
+data class BreathingRecordDto(
+    val id: String,
+    val dateLabel: String,
+    val preHr: Int,
+    val postHr: Int,
+    val durationSec: Int
+)
+
+data class DailyLotDto(
+    @SerializedName("date") val date: String = "",
+    @SerializedName(value = "title", alternate = ["sign_title"]) val title: String = "",
+    @SerializedName(value = "poem", alternate = ["sign_poem"]) val poem: String = "",
+    @SerializedName(value = "yi_short", alternate = ["yi"]) val yiShort: String = "顺时安居、专注一事",
+    @SerializedName(value = "ji_short", alternate = ["ji"]) val jiShort: String = "熬夜久思、急躁争执",
+    @SerializedName(value = "whisper", alternate = ["detail"]) val whisper: String = "",
+    @SerializedName("sign_no") val signNo: String = "01",
+    @SerializedName("fortune_rank") val fortuneRank: String = "大吉", // 大吉 | 中吉 | 小吉 | 平签
+    @SerializedName("source") val source: String = "fallback"
+)
+
+/** WF3 画像接口响应预留（后端上线 GET /profile 后零改动自动接入） */
+data class RemoteProfileDto(
+    @SerializedName("nine_tendencies") val nineTendencies: NineTendencyScoresDto? = null,
+    @SerializedName("weather_comment") val weatherComment: String? = null,
+    @SerializedName("rhythm_score") val rhythmScore: Int? = null,
+    @SerializedName("pending_food_taboos") val pendingFoodTaboos: List<String>? = null
 )

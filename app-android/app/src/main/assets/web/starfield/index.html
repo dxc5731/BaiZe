@@ -1,27 +1,2172 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>白泽 · 星野</title>
-  <style>
-    html, body { margin: 0; height: 100%; background: #0b1026; color: #e8e6f0; font-family: system-ui, sans-serif; }
-    .wrap { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; gap: 12px; }
-    .stars { font-size: 40px; letter-spacing: 8px; color: #ffd27a; }
-    .hint { opacity: .7; font-size: 14px; }
-  </style>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
+<title>星野 · 观星图谱</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    width: 100vw; height: 100vh; overflow: hidden;
+    background: #0a1d38;
+    font-family: "Songti SC", "Noto Serif SC", "STKaiti", "PingFang SC", serif;
+    color: #f3ede0;
+  }
+
+  /* 全屏铺满星空旋涡底图 + 柔雾边缘暗角（无任何黑边） */
+  #sky-bg {
+    position: fixed; inset: 0;
+    background: url('img/star_vortex_bg.jpg') center center / cover no-repeat;
+    z-index: 0;
+  }
+  #sky-vignette {
+    position: fixed; inset: 0; z-index: 0; pointer-events: none;
+    background: radial-gradient(circle at 50% 50%, rgba(12,30,58,0.06) 28%, rgba(7,19,40,0.48) 100%);
+  }
+  #twinkle-canvas {
+    position: fixed; inset: 0; width: 100%; height: 100%;
+    pointer-events: none; z-index: 1;
+  }
+
+  /* 左上角轻透星图标题（去除深黑条框，融入夜空） */
+  .top-banner {
+    position: fixed;
+    top: max(12px, env(safe-area-inset-top));
+    left: max(18px, env(safe-area-inset-left));
+    z-index: 30;
+    display: flex; align-items: center; gap: 8px;
+    background: transparent;
+    padding: 4px 8px;
+    white-space: nowrap;
+  }
+  .banner-emblem {
+    width: 24px; height: 24px; border-radius: 50%; flex-shrink: 0;
+    background: rgba(255, 255, 255, 0.12);
+    display: flex; align-items: center; justify-content: center;
+    color: #e6effa; font-size: 12px;
+  }
+  .banner-title {
+    font-size: 15.5px; font-weight: 600; letter-spacing: 1.5px;
+    color: #edf4fc; text-shadow: 0 2px 8px rgba(4, 12, 28, 0.55);
+  }
+
+  /* 顶部居中极简星象工具条（无描边，轻盈通透） */
+  .top-center-tools {
+    position: fixed;
+    top: max(12px, env(safe-area-inset-top));
+    left: 50%; transform: translateX(-50%);
+    z-index: 30; display: flex; align-items: center; gap: 4px;
+    background: rgba(14, 30, 56, 0.52);
+    backdrop-filter: blur(12px);
+    padding: 4px 6px; border-radius: 999px;
+    white-space: nowrap;
+  }
+  .mode-pill {
+    padding: 4px 10px; border-radius: 999px; font-size: 12px; cursor: pointer;
+    color: rgba(210, 228, 245, 0.78); transition: all .18s; white-space: nowrap;
+  }
+  .mode-pill.active {
+    background: rgba(255, 255, 255, 0.16);
+    color: #ffffff;
+  }
+  .search-input {
+    width: 108px; background: rgba(255,255,255,0.08); border: none;
+    border-radius: 999px; padding: 4px 10px; color: #f6fbff; font-size: 12px; outline: none;
+    font-family: system-ui, -apple-system, sans-serif;
+  }
+  .search-input::placeholder { color: rgba(205,228,245,0.52); }
+
+  /* 右上角极简轻透返回圆钮 */
+  .close-btn {
+    position: fixed;
+    top: max(12px, env(safe-area-inset-top));
+    right: max(18px, env(safe-area-inset-right));
+    z-index: 35;
+    width: 32px; height: 32px; border-radius: 50%;
+    background: rgba(255, 255, 255, 0.14);
+    backdrop-filter: blur(8px);
+    border: none;
+    color: #eef5fc; font-size: 15px; font-weight: 500;
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer;
+  }
+  .close-btn:active { transform: scale(0.92); }
+
+  /* 左下角复刻《桃源观星馆》柔和月华双圆钮：👁 睁闭眼 + ×1/×2 缩放 */
+  .bottom-left-controls {
+    position: fixed;
+    left: max(22px, env(safe-area-inset-left));
+    bottom: max(18px, env(safe-area-inset-bottom));
+    z-index: 30;
+    display: flex; align-items: center; gap: 12px;
+  }
+  .glow-circle-btn {
+    width: 44px; height: 44px; border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, rgba(242,251,255,0.92), rgba(188,224,240,0.82));
+    border: 1.8px solid rgba(255,255,255,0.88);
+    box-shadow: 0 0 18px rgba(142, 212, 245, 0.52), inset 0 1px 4px #fff;
+    color: #25465d; font-weight: 700; font-size: 14.5px;
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer; transition: transform .18s, box-shadow .18s;
+    font-family: system-ui, sans-serif;
+  }
+  .glow-circle-btn.dimmed {
+    background: radial-gradient(circle, rgba(35,66,98,0.85), rgba(18,38,62,0.92));
+    color: #bce4fc; border-color: rgba(145,205,240,0.55);
+  }
+  .glow-circle-btn:active { transform: scale(0.92); }
+
+  /* 右侧纵向旋转拉杆（0% ~ 100% 旋转整圈 360°，避让系统侧边手势条） */
+  .right-slider-wrap {
+    position: fixed;
+    right: max(30px, env(safe-area-inset-right));
+    top: 50%; transform: translateY(-50%);
+    z-index: 30; width: 30px; height: 196px;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .slider-track {
+    position: relative; width: 11px; height: 184px; border-radius: 999px;
+    background: rgba(180, 216, 240, 0.28);
+    border: 1px solid rgba(220, 242, 255, 0.34);
+    box-shadow: inset 0 2px 5px rgba(0,0,0,0.24);
+  }
+  .slider-thumb {
+    position: absolute; left: 50%; top: 0%;
+    transform: translate(-50%, -50%);
+    width: 24px; height: 24px; border-radius: 50%;
+    background: radial-gradient(circle at 35% 35%, #ffffff, #d2eeff);
+    border: 1.8px solid #ffffff;
+    box-shadow: 0 0 14px rgba(155, 224, 255, 0.85);
+    cursor: grab; touch-action: none;
+  }
+
+  /* 阶段画布层 */
+  .stage-layer {
+    position: fixed; inset: 0; z-index: 10;
+    display: none; align-items: center; justify-content: center;
+  }
+  .stage-layer.active { display: flex; }
+
+  /* ========== 第一层：星穹总盘 + 浑天璇玑中心玉盘 ========== */
+  #dome-viewport {
+    width: 100vw; height: 100vh; display: flex; align-items: center; justify-content: center;
+    padding-top: 18px; overflow: hidden; touch-action: none;
+  }
+  #dome-wheel {
+    position: relative; width: min(86vh, 86vw); height: min(86vh, 86vw);
+    transition: transform 0.08s linear;
+    transform-origin: center center;
+  }
+  #dome-svg { width: 100%; height: 100%; overflow: visible; }
+
+  @keyframes orbCorePulse { 0%, 100% { opacity: 0.86; } 50% { opacity: 1; } }
+  @keyframes elixirMistBreathe {
+    0%, 100% { opacity: 0.78; transform: scale(0.94); }
+    50% { opacity: 1; transform: scale(1.07); }
+  }
+  @keyframes elixirWispDriftA {
+    0%, 100% { opacity: 0.50; transform: rotate(-22deg) scale(0.93, 1.05); }
+    50% { opacity: 0.86; transform: rotate(-10deg) scale(1.06, 0.94); }
+  }
+  @keyframes elixirWispDriftB {
+    0%, 100% { opacity: 0.46; transform: rotate(34deg) scale(1.05, 0.93); }
+    50% { opacity: 0.82; transform: rotate(20deg) scale(0.94, 1.06); }
+  }
+  @keyframes elixirHeartGlow {
+    0%, 100% { opacity: 0.82; transform: scale(0.96); }
+    50% { opacity: 1; transform: scale(1.04); }
+  }
+  @keyframes glintTwinkle {
+    0%, 100% { opacity: 0.20; transform: scale(0.70); }
+    50% { opacity: 0.96; transform: scale(1.16); }
+  }
+  @keyframes moteFloat {
+    0%, 100% { opacity: 0.26; transform: translateY(1.6px) scale(0.84); }
+    50% { opacity: 0.94; transform: translateY(-2.0px) scale(1.15); }
+  }
+  .orb-core-pulse { animation: orbCorePulse 4.2s ease-in-out infinite; }
+  .elixir-mist-breathe { animation: elixirMistBreathe 5.4s ease-in-out infinite; transform-origin: 0px 0px; }
+  .elixir-wisp-a { animation: elixirWispDriftA 6.8s ease-in-out infinite; transform-origin: 0px 0px; }
+  .elixir-wisp-b { animation: elixirWispDriftB 7.6s ease-in-out infinite; transform-origin: 0px 0px; }
+  .elixir-heart-glow { animation: elixirHeartGlow 4.4s ease-in-out infinite; transform-origin: 0px 0px; }
+  .glint-twinkle { animation: glintTwinkle 3.4s ease-in-out infinite; transform-origin: 0px 0px; }
+  .mote-float { animation: moteFloat 4.2s ease-in-out infinite; transform-origin: 0px 0px; }
+
+  /* ========== 第二层：单象神兽横展全图（复刻 12 / 14 图柔雾神秘质感） ========== */
+  .group-header-progress {
+    position: fixed;
+    top: max(16px, env(safe-area-inset-top));
+    left: 50%; transform: translateX(-50%);
+    z-index: 25; text-align: center; pointer-events: none;
+  }
+  .progress-text {
+    font-size: 15.5px; letter-spacing: 2px; color: #f2f7ff;
+    text-shadow: 0 2px 10px rgba(0,0,0,0.65); margin-bottom: 5px;
+    white-space: nowrap;
+  }
+  .progress-line {
+    width: 210px; height: 1.5px; background: linear-gradient(90deg, rgba(220,240,255,0.2), rgba(232,245,255,0.85), rgba(220,240,255,0.2));
+    position: relative; margin: 0 auto;
+    box-shadow: 0 0 8px rgba(175, 224, 255, 0.55);
+  }
+  .progress-line::before, .progress-line::after {
+    content: ""; position: absolute; top: -3.5px; width: 7px; height: 7px;
+    background: #eef7ff; transform: rotate(45deg);
+    box-shadow: 0 0 6px rgba(185,230,255,0.8);
+  }
+  .progress-line::before { left: -3px; }
+  .progress-line::after { right: -3px; }
+
+  #group-canvas-wrap {
+    position: relative;
+    width: min(88vw, 790px);
+    height: min(74vh, 390px);
+    margin-top: 22px;
+    display: flex; align-items: center; justify-content: center;
+  }
+  #beast-art-img {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    object-fit: contain;
+    mix-blend-mode: normal;
+    opacity: 0.95;
+    filter: drop-shadow(0 0 20px rgba(76, 232, 144, 0.42));
+    pointer-events: none;
+    transition: opacity .28s, filter .28s;
+  }
+  #group-svg { position: relative; width: 100%; height: 100%; z-index: 5; overflow: visible; }
+
+  /* 可隐藏/展开的极简六色星滤抽屉（默认收起，单行永不折行，不遮挡星图！） */
+  .filter-drawer-dock {
+    position: fixed;
+    right: max(22px, env(safe-area-inset-right));
+    bottom: max(18px, env(safe-area-inset-bottom));
+    z-index: 32;
+    display: flex; align-items: center; gap: 0;
+    background: rgba(11, 27, 52, 0.72);
+    border: 1px solid rgba(176, 220, 248, 0.30);
+    backdrop-filter: blur(14px);
+    border-radius: 999px;
+    padding: 4px;
+    box-shadow: 0 6px 24px rgba(4, 12, 26, 0.45);
+    max-width: calc(100vw - 120px);
+  }
+  .filter-options-strip {
+    display: flex; align-items: center; gap: 4px;
+    overflow-x: auto; overflow-y: hidden;
+    max-width: 0; opacity: 0; padding: 0;
+    transition: max-width .28s ease, opacity .22s ease, padding .22s ease;
+    scrollbar-width: none;
+  }
+  .filter-options-strip::-webkit-scrollbar { display: none; }
+  .filter-drawer-dock.open .filter-options-strip {
+    max-width: 68vw; opacity: 1; padding: 0 6px 0 6px;
+  }
+  .cf-chip {
+    flex-shrink: 0; white-space: nowrap;
+    font-size: 12px; line-height: 1;
+    padding: 7px 11px; border-radius: 999px; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 5px;
+    color: rgba(215, 234, 248, 0.84);
+    border: 1px solid transparent;
+    transition: all .18s;
+  }
+  .cf-chip.active {
+    background: rgba(155, 214, 248, 0.22);
+    border-color: rgba(210, 240, 255, 0.55);
+    color: #ffffff;
+  }
+  .cf-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+  .filter-toggle-btn {
+    flex-shrink: 0; white-space: nowrap;
+    height: 32px; padding: 0 13px; border-radius: 999px;
+    background: rgba(132, 198, 236, 0.16);
+    border: 1px solid rgba(182, 226, 252, 0.34);
+    color: #eaf6ff; font-size: 12px; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+
+  /* ========== 视图二展开：五志六色星云 2D 散开视图（3.3.3） ========== */
+  #nebula-2d-wrap {
+    width: 92vw; height: 80vh; margin-top: 26px; position: relative;
+    overflow: hidden; touch-action: none;
+  }
+  #nebula-2d-svg { width: 100%; height: 100%; overflow: visible; }
+
+  /* ========== 第三层：单宿古星官记忆星群 + 柔和神秘详情画卷（对照复刻图 13） ========== */
+  #host-layout {
+    width: calc(100vw - max(36px, env(safe-area-inset-left)) - max(36px, env(safe-area-inset-right)));
+    height: 82vh;
+    margin-top: 26px;
+    display: flex; align-items: stretch; justify-content: space-between; gap: 18px;
+  }
+  #asterism-box {
+    flex: 1.15; height: 100%; position: relative; min-width: 0;
+  }
+  #asterism-svg { width: 100%; height: 100%; overflow: visible; }
+
+  /* 极简清新无嵌套框的右侧星辰详情卡（去大绿按钮、去红字、去多层边框） */
+  #star-detail-drawer {
+    flex: 0.90; max-width: 386px; min-width: 296px;
+    height: 100%; margin-right: 12px;
+    background: rgba(16, 31, 54, 0.74);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    border-radius: 18px;
+    padding: 16px 18px 14px;
+    box-shadow: 0 12px 32px rgba(4, 11, 24, 0.36);
+    backdrop-filter: blur(20px);
+    display: none; flex-direction: column; overflow: hidden;
+  }
+  #star-detail-drawer.open { display: flex; animation: fadeSlide .20s ease-out; }
+  .drawer-scroll-body {
+    flex: 1; overflow-y: auto; padding-right: 2px;
+  }
+  .drawer-scroll-body::-webkit-scrollbar { width: 2px; }
+  .drawer-scroll-body::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.18); border-radius: 4px; }
+  .drawer-sticky-footer {
+    flex-shrink: 0; padding-top: 11px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  @keyframes fadeSlide { from { opacity: 0; transform: translateX(10px); } to { opacity: 1; transform: translateX(0); } }
+
+  .drawer-head-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    margin-bottom: 4px;
+  }
+  .detail-title {
+    font-size: 17px; font-weight: 600; color: #f4f7fb; letter-spacing: 0.5px; line-height: 1.35;
+    font-family: system-ui, -apple-system, sans-serif;
+  }
+  .icon-tools { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+  .icon-tool-btn {
+    padding: 2px 0; border: none; background: transparent;
+    color: rgba(196, 216, 236, 0.72); font-size: 11.5px; cursor: pointer; white-space: nowrap;
+    font-family: system-ui, sans-serif;
+  }
+  .icon-tool-btn.active { color: #f2d999; font-weight: 600; }
+
+  .meta-line {
+    font-size: 11.5px; color: rgba(182, 206, 230, 0.76);
+    margin-bottom: 12px; font-family: system-ui, -apple-system, sans-serif;
+  }
+  .diary-media-row {
+    font-size: 11.5px; color: rgba(190, 214, 236, 0.78);
+    margin: -4px 0 12px; font-family: system-ui, -apple-system, sans-serif;
+  }
+
+  .classic-quote {
+    font-size: 12px; color: rgba(214, 228, 244, 0.74);
+    line-height: 1.55; margin-bottom: 8px;
+  }
+  .detail-summary {
+    white-space: pre-line;
+    font-size: 13.5px; color: #eef4fa; line-height: 1.72; margin-bottom: 14px;
+    font-family: system-ui, -apple-system, sans-serif; white-space: pre-line;
+  }
+  .section-block {
+    border-top: 1px solid rgba(255, 255, 255, 0.07);
+    padding: 11px 0 4px; margin-bottom: 8px;
+    font-family: system-ui, -apple-system, sans-serif;
+  }
+  .section-label {
+    font-size: 11px; color: rgba(168, 196, 224, 0.72); margin-bottom: 6px;
+  }
+  .scene-item { font-size: 12px; color: #dce9f6; line-height: 1.6; }
+
+  .transcript-scroll {
+    max-height: 152px; overflow-y: auto;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .turn-item { font-size: 12px; color: #deebf7; line-height: 1.55; }
+  .turn-role { color: #9ec5e8; font-weight: 500; margin-right: 5px; }
+  .turn-role.ai { color: #e2cfa2; }
+  .turn-time { font-size: 10.5px; color: rgba(168, 196, 224, 0.56); margin-left: 5px; }
+
+  /* 当时场景影像横滑缩略图栏与对话附图缩略图（无图片时完全隐藏，极简无外框） */
+  .scene-photo-strip {
+    display: flex; align-items: center; gap: 8px;
+    overflow-x: auto; overflow-y: hidden;
+    padding: 2px 0 4px; scrollbar-width: none;
+  }
+  .scene-photo-strip::-webkit-scrollbar { display: none; }
+  .scene-thumb-wrap {
+    width: 68px; height: 68px; border-radius: 10px; flex-shrink: 0;
+    overflow: hidden; background: rgba(255, 255, 255, 0.06);
+    cursor: pointer; transition: transform .16s ease, opacity .16s ease;
+  }
+  .scene-thumb-wrap:active { transform: scale(0.95); }
+  .scene-thumb-img {
+    width: 100%; height: 100%; object-fit: cover; display: block;
+  }
+  .turn-photo-row {
+    display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+    margin-top: 5px;
+  }
+  .turn-thumb-img {
+    width: 48px; height: 48px; border-radius: 8px; object-fit: cover;
+    background: rgba(255, 255, 255, 0.06); cursor: pointer; display: block;
+    transition: transform .16s ease;
+  }
+  .turn-thumb-img:active { transform: scale(0.94); }
+
+  /* 星野内全屏场景原图灯箱（极简柔雾暗底，无红绿按钮） */
+  .lightbox-mask {
+    position: fixed; inset: 0; z-index: 85;
+    background: rgba(5, 12, 24, 0.90);
+    backdrop-filter: blur(14px);
+    display: none; flex-direction: column; align-items: center; justify-content: center;
+    padding: 20px;
+  }
+  .lightbox-mask.open { display: flex; }
+  .lightbox-stage {
+    position: relative; display: flex; align-items: center; justify-content: center;
+    max-width: 88vw; max-height: 78vh;
+  }
+  .lightbox-img {
+    max-width: 84vw; max-height: 76vh; border-radius: 12px;
+    object-fit: contain; box-shadow: 0 16px 44px rgba(0, 0, 0, 0.65);
+  }
+  .lightbox-caption {
+    margin-top: 10px; font-size: 12px; color: rgba(214, 230, 246, 0.82);
+    font-family: system-ui, -apple-system, sans-serif; letter-spacing: 0.5px;
+  }
+  .lightbox-close-btn {
+    position: fixed;
+    top: max(14px, env(safe-area-inset-top));
+    right: max(20px, env(safe-area-inset-right));
+    width: 34px; height: 34px; border-radius: 50%; border: none;
+    background: rgba(255, 255, 255, 0.14); color: #eef5fc;
+    font-size: 15px; display: flex; align-items: center; justify-content: center; cursor: pointer;
+  }
+  .lightbox-nav-btn {
+    width: 34px; height: 34px; border-radius: 50%; border: none;
+    background: rgba(255, 255, 255, 0.12); color: #eef5fc;
+    font-size: 16px; display: flex; align-items: center; justify-content: center;
+    cursor: pointer; margin: 0 12px; flex-shrink: 0;
+  }
+
+  .recolor-row { display: flex; align-items: center; gap: 9px; margin: 6px 0 8px; flex-wrap: nowrap; }
+  .color-dot-btn {
+    width: 18px; height: 18px; border-radius: 50%; flex-shrink: 0;
+    border: 1.5px solid rgba(255,255,255,0.25); cursor: pointer; transition: transform .15s;
+  }
+  .color-dot-btn.sel { transform: scale(1.18); border-color: #ffffff; }
+  .review-input-row { display: flex; gap: 6px; margin-top: 6px; align-items: center; }
+  .review-input {
+    flex: 1; min-width: 0; background: rgba(255,255,255,0.07);
+    border: none; border-radius: 999px;
+    padding: 6px 12px; color: #f3f9ff; font-size: 12px; outline: none;
+    font-family: system-ui, sans-serif;
+  }
+  .review-save-btn {
+    height: 28px; padding: 0 12px; border-radius: 999px; border: none;
+    background: rgba(255, 255, 255, 0.14); color: #eef6ff; font-size: 11.5px; cursor: pointer; white-space: nowrap;
+  }
+  .timeline-item { font-size: 11.5px; color: #bed6ec; margin-top: 5px; line-height: 1.45; }
+
+  .action-btn-row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 0; }
+  .act-btn {
+    height: 32px; padding: 0 15px; border-radius: 999px; border: none; cursor: pointer;
+    font-size: 12px; font-weight: 500; color: #1b2d42; white-space: nowrap;
+    background: rgba(232, 242, 252, 0.90);
+    font-family: system-ui, -apple-system, sans-serif;
+  }
+  .act-btn:disabled { opacity: .56; cursor: default; }
+  details > .section-label { cursor: pointer; }
+  .scene-summary-label { margin-bottom: 5px; }
+  .act-btn.soft {
+    background: rgba(255, 255, 255, 0.10);
+    border: none;
+    color: #d8e8f8;
+  }
+
+  /* 弹窗（成就 / 星宿日历 / 改标题） */
+  .modal-mask {
+    position: fixed; inset: 0; z-index: 60; background: rgba(6, 15, 28, 0.65);
+    display: none; align-items: center; justify-content: center; backdrop-filter: blur(6px);
+  }
+  .modal-mask.open { display: flex; }
+  .reward-card {
+    width: min(84vw, 390px); background: #faf8f4;
+    border: none; border-radius: 18px; padding: 22px 24px;
+    color: #2c3540; text-align: center; box-shadow: 0 16px 38px rgba(0,0,0,0.45);
+  }
+  .seal-badge {
+    display: inline-block; padding: 3px 10px; background: #efe8da;
+    color: #7c623e; border-radius: 999px; font-weight: 600; font-size: 11.5px; margin-bottom: 8px;
+  }
+  .calendar-card {
+    width: min(86vw, 640px); background: rgba(15, 34, 62, 0.94); color: #e8f2fc;
+    border: 1px solid rgba(176, 218, 248, 0.34); border-radius: 18px; padding: 16px 20px;
+    box-shadow: 0 16px 42px rgba(0,0,0,0.65); backdrop-filter: blur(14px);
+  }
+  .cal-row { display: grid; grid-template-columns: 44px repeat(7, 1fr); gap: 7px; align-items: center; margin-top: 8px; }
+  .cal-cell {
+    background: rgba(255,255,255,0.06); border: 1px solid rgba(175,212,240,0.28); border-radius: 9px;
+    height: 36px; display: flex; align-items: center; justify-content: center;
+    font-weight: 600; font-size: 14px; color: #9fc0db; cursor: pointer;
+  }
+  .cal-cell.lit { background: rgba(242, 216, 146, 0.22); color: #fff6dc; border-color: rgba(242, 216, 146, 0.72); }
+</style>
 </head>
 <body>
-  <div class="wrap">
-    <div class="stars">✦ ✧ ✦</div>
-    <h2>星野 · 四象星图</h2>
-    <div class="hint">WebView 特色页骨架：后续接入 Kotlin 壳通过 BaiZeBridge 传入星数据</div>
+
+<div id="sky-bg"></div>
+<div id="sky-vignette"></div>
+<canvas id="twinkle-canvas"></canvas>
+
+<!-- 左上角水墨卷轴铭牌 -->
+<div class="top-banner">
+  <div class="banner-emblem" id="banner-icon">✦</div>
+  <div class="banner-title" id="banner-title">观星图谱</div>
+</div>
+
+<!-- 顶部居中轻巧工具条 -->
+<div class="top-center-tools" id="top-tools">
+  <div class="mode-pill active" id="tab-symbols" onclick="switchDomeMode('symbols')">四象天盘</div>
+  <div class="mode-pill" id="tab-emotions" onclick="switchDomeMode('emotions')">五志星云</div>
+  <input class="search-input" id="search-box" placeholder="搜星聚云…" oninput="onSearchInput(this.value)" />
+  <div class="mode-pill" onclick="openCalendarModal()">二十八宿</div>
+  <div class="mode-pill" id="tab-sea" onclick="toggleSeaView()">星海</div>
+  <div class="mode-pill" id="tab-unassigned" hidden onclick="switchDomeMode(state.domeMode === 'unassigned' ? 'symbols' : 'unassigned')">未归宿</div>
+</div>
+
+<!-- 右上角古铜圆标 ✕ 返回钮 -->
+<div class="close-btn" onclick="handleTopRightClose()">✕</div>
+
+<!-- 第一层：星穹总盘（浑天璇玑中心玉盘 + 四象二十八宿星官） -->
+<div class="stage-layer active" id="layer-dome">
+  <div id="dome-viewport">
+    <div id="dome-wheel">
+      <svg id="dome-svg" viewBox="-310 -310 620 620"></svg>
+    </div>
   </div>
-  <script>
-    window.__baize_onNative = function (event, payload) {
-      console.log('native -> web', event, payload);
-    };
-    // 原生可调用 window.BaiZeBridge.postMessage(JSON)
-  </script>
+</div>
+
+<!-- 第二层：单象神兽横展全图 / 内层 3D 360°全景星穹 + 三维组合灭灯筛选抽屉 -->
+<div class="stage-layer" id="layer-group">
+  <div class="group-header-progress" style="pointer-events:auto;">
+    <div style="display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:5px;">
+      <div class="progress-text" id="group-progress-label" style="margin-bottom:0;">青龙收集进度：4 / 7</div>
+      <div style="display:inline-flex;background:rgba(11,28,54,0.68);border:1px solid rgba(176,220,248,0.32);border-radius:999px;padding:2px;">
+        <span id="btn-2d-group" class="mode-pill active" style="padding:2px 9px;font-size:11px;" onclick="setGroupViewDim(false)">2D 灵兽</span>
+        <span id="btn-3d-group" class="mode-pill" style="padding:2px 9px;font-size:11px;" onclick="setGroupViewDim(true)">3D 星穹</span>
+      </div>
+    </div>
+    <div class="progress-line"></div>
+  </div>
+  <div id="group-canvas-wrap" style="touch-action:none;">
+    <img id="beast-art-img" src="img/beast_qinglong.png" alt="" onerror="this.style.display='none'" />
+    <svg id="group-svg" viewBox="0 0 800 380"></svg>
+  </div>
+  <!-- 可收起/展开的三维星滤抽屉（七宿 × 六色 × 时间跨度，默认收起） -->
+  <div class="filter-drawer-dock" id="filter-drawer">
+    <div class="filter-options-strip" id="group-color-filters"></div>
+    <button class="filter-toggle-btn" id="filter-toggle-btn" onclick="toggleColorFilterDrawer()">
+      <span class="cf-dot" id="filter-active-dot" style="background:#f0d998;"></span>
+      <span id="filter-toggle-label">多维筛选</span>
+      <span id="filter-toggle-arrow">◂</span>
+    </button>
+  </div>
+</div>
+
+<!-- 视图二展开层：五志六色星云 2D 散开平面浏览（3.3.3） -->
+<div class="stage-layer" id="layer-nebula">
+  <div class="group-header-progress">
+    <div class="progress-text" id="nebula-progress-label">丹朱 · 喜 星云</div>
+    <div class="progress-line"></div>
+  </div>
+  <div id="nebula-2d-wrap">
+    <svg id="nebula-2d-svg" viewBox="0 0 860 400"></svg>
+  </div>
+</div>
+
+<!-- 第三层：单宿古星官记忆星群 + 柔和神秘星辰详情画卷 -->
+<div class="stage-layer" id="layer-host">
+  <div id="host-layout">
+    <div id="asterism-box">
+      <svg id="asterism-svg" viewBox="0 0 560 400"></svg>
+    </div>
+    <div id="star-detail-drawer"></div>
+  </div>
+</div>
+
+<!-- 左下角柔和月华双圆钮：睁闭眼 + ×1/×2 缩放 -->
+<div class="bottom-left-controls">
+  <div class="glow-circle-btn" id="eye-btn" onclick="toggleEyeMode()" title="切换全览/仅看已点亮">
+    <svg id="eye-svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
+      <path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12z"/>
+      <circle cx="12" cy="12" r="3.2"/>
+    </svg>
+  </div>
+  <div class="glow-circle-btn" id="zoom-btn" onclick="toggleZoom()">×1</div>
+</div>
+
+<!-- 右侧纵向 0°~360° 旋转拉杆 -->
+<div class="right-slider-wrap" id="slider-wrap">
+  <div class="slider-track" id="slider-track">
+    <div class="slider-thumb" id="slider-thumb"></div>
+  </div>
+</div>
+
+<!-- 集满成就奖励弹窗 -->
+<div class="modal-mask" id="reward-modal" onclick="this.classList.remove('open')">
+  <div class="reward-card" onclick="event.stopPropagation()">
+    <div class="seal-badge">瑞兽赐福 · 星官圆满</div>
+    <h3 id="reward-title" style="font-size:20px;margin-bottom:8px;">东方苍龙七宿 · 全数点亮</h3>
+    <p id="reward-desc" style="font-size:13.5px;line-height:1.7;color:#5a4630;margin-bottom:16px;">
+      七宿皆已映照你的点滴微光，解锁专属星官印鉴与白泽祝词：「步步生光，你走过的每一段路都算数。」
+    </p>
+    <button class="act-btn" style="width:160px;" onclick="document.getElementById('reward-modal').classList.remove('open')">收入洞天典藏</button>
+  </div>
+</div>
+
+<!-- 二十八星宿流转图鉴弹窗 -->
+<div class="modal-mask" id="calendar-modal" onclick="this.classList.remove('open')">
+  <div class="calendar-card" onclick="event.stopPropagation()">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+      <strong style="font-size:16.5px;letter-spacing:2px;color:#f5ebd4;">二十八星宿总览</strong>
+      <span style="cursor:pointer;font-size:17px;color:#9fc2df;" onclick="document.getElementById('calendar-modal').classList.remove('open')">✕</span>
+    </div>
+    <div id="calendar-grid"></div>
+    <p style="font-size:11.5px;color:#8cb0ce;margin-top:10px;text-align:center;">轻点任意宿位可直入该宿记忆星群</p>
+  </div>
+</div>
+
+<!-- 修改星辰短标题弹窗 -->
+<div class="modal-mask" id="rename-modal" onclick="this.classList.remove('open')">
+  <div class="calendar-card" style="width:min(82vw,360px);" onclick="event.stopPropagation()">
+    <strong style="font-size:15.5px;color:#f5ebd4;">修改星辰短标题</strong>
+    <input id="rename-input" class="review-input" style="width:100%;margin:12px 0;padding:9px 11px;font-size:13.5px;" maxlength="18" placeholder="输入 4~10 字星辰标题" />
+    <div style="display:flex;gap:8px;justify-content:flex-end;">
+      <button class="act-btn soft" style="flex:0 0 auto;padding:7px 14px;" onclick="document.getElementById('rename-modal').classList.remove('open')">取消</button>
+      <button class="act-btn" style="flex:0 0 auto;padding:7px 16px;" onclick="submitRenameStar()">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 当时场景影像全屏放大灯箱 -->
+<div class="lightbox-mask" id="photo-lightbox-modal" onclick="closePhotoLightbox()">
+  <button class="lightbox-close-btn" onclick="event.stopPropagation(); closePhotoLightbox()">✕</button>
+  <div class="lightbox-stage" onclick="event.stopPropagation()">
+    <button class="lightbox-nav-btn" id="lightbox-prev-btn" onclick="stepPhotoLightbox(-1)">‹</button>
+    <img class="lightbox-img" id="lightbox-main-img" alt="当时场景原图" />
+    <button class="lightbox-nav-btn" id="lightbox-next-btn" onclick="stepPhotoLightbox(1)">›</button>
+  </div>
+  <div class="lightbox-caption" id="lightbox-caption" onclick="event.stopPropagation()"></div>
+</div>
+
+<script>
+// 柔和神秘版五志六色（低刺眼度、高氛围感月华宝石色）
+const EMOTION_COLORS = {
+  danzhu:    { hex: '#ee7b74', glow: 'rgba(238,123,116,0.52)', label: '喜·丹朱', short: '丹朱', emo: 'xi' },
+  hupo:      { hex: '#f0c46c', glow: 'rgba(240,196,108,0.52)', label: '思·琥珀', short: '琥珀', emo: 'si' },
+  shuangyue: { hex: '#dce9f8', glow: 'rgba(220,233,248,0.56)', label: '忧·霜月', short: '霜月', emo: 'you' },
+  cangdai:   { hex: '#64c9b8', glow: 'rgba(100,201,184,0.50)', label: '怒·苍黛', short: '苍黛', emo: 'nu' },
+  xuanming:  { hex: '#7ca4f0', glow: 'rgba(124,164,240,0.52)', label: '恐·玄冥', short: '玄冥', emo: 'kong' },
+  wenyu:     { hex: '#f7e594', glow: 'rgba(252,226,132,0.54)', label: '和·温玉', short: '温玉', emo: 'he' }
+};
+
+// 五志星云五色柔光 2D 灵球渐变色阶（无硬边框、通透羽化）
+const NEBULA_ORB_THEMES = {
+  danzhu: {
+    shortTitle: '喜', core: '#FFF8F6', mid: '#FFB8C2', auraHex: '#F6889C',
+    moteHex: '#FFE8EC', subTextHex: '#FFD6DF', shadowRgba: 'rgba(246, 136, 156, 0.82)'
+  },
+  hupo: {
+    shortTitle: '思', core: '#FFFEF4', mid: '#FCD98B', auraHex: '#F0B854',
+    moteHex: '#FFF3CF', subTextHex: '#FCE6B2', shadowRgba: 'rgba(240, 184, 84, 0.82)'
+  },
+  shuangyue: {
+    shortTitle: '忧', core: '#F8FBFF', mid: '#B8D6FA', auraHex: '#84B2EE',
+    moteHex: '#E8F3FF', subTextHex: '#D8EAFF', shadowRgba: 'rgba(132, 178, 238, 0.82)'
+  },
+  cangdai: {
+    shortTitle: '怒', core: '#F4FFFC', mid: '#98E4D0', auraHex: '#58CAB0',
+    moteHex: '#E0FCF4', subTextHex: '#C4F4E7', shadowRgba: 'rgba(88, 202, 176, 0.82)'
+  },
+  xuanming: {
+    shortTitle: '恐', core: '#F8F6FF', mid: '#C4BCF8', auraHex: '#9488EC',
+    moteHex: '#ECE8FF', subTextHex: '#DDD8FE', shadowRgba: 'rgba(148, 136, 236, 0.82)'
+  }
+};
+
+// 二十八宿配置：每宿自带精致迷你古星官连线骨架（复刻《桃源观星馆》12 / 14 精致星点连线）
+const SYMBOLS = {
+  qinglong: {
+    name: '青龙', full: '东方苍龙', domain: '学业事业 · 成长', stroke: '#6ce8a2', aura: 'rgba(76, 232, 144, 0.44)', sealPos: [722, 68],
+    img: 'img/beast_qinglong.png', baseAngle: 205,
+    hosts: [
+      { name: '角宿', short: '角', x: 648, y: 122, rAngle: -28, rDist: 214, ast: [[-10,-32],[12,18]] },
+      { name: '亢宿', short: '亢', x: 654, y: 244, rAngle: -38, rDist: 236, ast: [[-24,-18],[0,-6],[16,12],[-6,26]] },
+      { name: '氐宿', short: '氐', x: 522, y: 194, rAngle: -15, rDist: 190, ast: [[-26,6],[0,-22],[28,0],[4,26],[-26,6]] },
+      { name: '房宿', short: '房', x: 438, y: 146, rAngle: 0,   rDist: 196, ast: [[-6,-28],[-2,-6],[2,14],[6,32]] },
+      { name: '心宿', short: '心', x: 318, y: 148, rAngle: 14,  rDist: 192, ast: [[-22,10],[0,-8],[24,-14]] },
+      { name: '尾宿', short: '尾', x: 208, y: 264, rAngle: 26,  rDist: 226, ast: [[-24,-20],[-4,-16],[16,-4],[28,16],[8,28],[-14,18]] },
+      { name: '箕宿', short: '箕', x: 112, y: 202, rAngle: 38,  rDist: 240, ast: [[-18,-18],[14,-22],[20,10],[-10,16]] }
+    ]
+  },
+  zhuque: {
+    name: '朱雀', full: '南方朱雀', domain: '亲友社交 · 生活', stroke: '#ff8878', aura: 'rgba(255, 126, 112, 0.44)', sealPos: [718, 72],
+    img: 'img/beast_zhuque.png', baseAngle: 115,
+    hosts: [
+      { name: '井宿', short: '井', x: 658, y: 144, rAngle: -32, rDist: 226, ast: [[-20,-20],[16,-14],[22,16],[-14,22]] },
+      { name: '鬼宿', short: '鬼', x: 586, y: 170, rAngle: -20, rDist: 204, ast: [[-16,-14],[14,-16],[16,14],[-14,16],[-16,-14]] },
+      { name: '柳宿', short: '柳', x: 492, y: 142, rAngle: -8,  rDist: 186, ast: [[-24,8],[-8,-10],[10,-16],[26,-4]] },
+      { name: '星宿', short: '星', x: 416, y: 262, rAngle: 5,   rDist: 218, ast: [[-22,-8],[0,8],[18,-14],[26,12]] },
+      { name: '张宿', short: '张', x: 288, y: 310, rAngle: 18,  rDist: 238, ast: [[-24,-10],[4,-18],[24,0],[0,18],[-24,-10]] },
+      { name: '翼宿', short: '翼', x: 266, y: 118, rAngle: 28,  rDist: 194, ast: [[-22,-14],[0,0],[24,-12],[12,20],[-14,18]] },
+      { name: '轸宿', short: '轸', x: 138, y: 192, rAngle: 39,  rDist: 230, ast: [[-18,-16],[16,-14],[18,16],[-16,14],[-18,-16]] }
+    ]
+  },
+  baihu: {
+    name: '白虎', full: '西方白虎', domain: '情绪疏解 · 安顿', stroke: '#8ad6ff', aura: 'rgba(138, 214, 255, 0.44)', sealPos: [724, 82],
+    img: 'img/beast_baihu.png', baseAngle: 25,
+    hosts: [
+      { name: '奎宿', short: '奎', x: 644, y: 164, rAngle: -32, rDist: 224, ast: [[-18,-22],[6,-14],[22,4],[4,22],[-18,12]] },
+      { name: '娄宿', short: '娄', x: 534, y: 258, rAngle: -19, rDist: 208, ast: [[-22,6],[0,-12],[22,4]] },
+      { name: '胃宿', short: '胃', x: 486, y: 166, rAngle: -7,  rDist: 188, ast: [[-18,10],[0,-16],[18,10],[-18,10]] },
+      { name: '昴宿', short: '昴', x: 394, y: 132, rAngle: 6,   rDist: 196, ast: [[-14,-10],[4,-14],[16,0],[0,14],[-14,6]] },
+      { name: '毕宿', short: '毕', x: 306, y: 262, rAngle: 18,  rDist: 214, ast: [[-22,-12],[0,6],[24,-14],[2,24]] },
+      { name: '觜宿', short: '觜', x: 244, y: 146, rAngle: 29,  rDist: 198, ast: [[-12,12],[0,-12],[12,12]] },
+      { name: '参宿', short: '参', x: 104, y: 232, rAngle: 40,  rDist: 236, ast: [[-18,-24],[18,-20],[-10,0],[0,0],[10,0],[-16,24],[16,22]] }
+    ]
+  },
+  xuanwu: {
+    name: '玄武', full: '北方玄武', domain: '睡眠饮食 · 调律', stroke: '#be92ff', aura: 'rgba(184, 136, 255, 0.46)', sealPos: [728, 286],
+    img: 'img/beast_xuanwu.png', baseAngle: 295,
+    hosts: [
+      { name: '斗宿', short: '斗', x: 684, y: 222, rAngle: -32, rDist: 230, ast: [[-24,-10],[-4,-16],[16,-6],[22,16],[0,20],[-18,10]] },
+      { name: '牛宿', short: '牛', x: 626, y: 274, rAngle: -20, rDist: 214, ast: [[-16,-18],[0,0],[18,-14],[0,20]] },
+      { name: '女宿', short: '女', x: 526, y: 276, rAngle: -8,  rDist: 198, ast: [[-16,-12],[14,-14],[12,14],[-14,12]] },
+      { name: '虚宿', short: '虚', x: 446, y: 256, rAngle: 5,   rDist: 188, ast: [[0,-22],[2,20]] },
+      { name: '危宿', short: '危', x: 348, y: 156, rAngle: 17,  rDist: 204, ast: [[-20,12],[0,-16],[22,4]] },
+      { name: '室宿', short: '室', x: 186, y: 222, rAngle: 29,  rDist: 222, ast: [[-14,-22],[14,-20],[12,20],[-14,18]] },
+      { name: '壁宿', short: '壁', x: 104, y: 160, rAngle: 40,  rDist: 238, ast: [[-4,-24],[6,24]] }
+    ]
+  }
+};
+
+let allStars = [];
+let deskOnline = false;
+const UNASSIGNED_COLOR = { hex: '#adbfce', glow: 'rgba(173,191,206,.22)' };
+
+let state = {
+  level: 1,                  // 1:总盘, 2:单象全图/3D星穹, 25:六色星云2D散开, 3:单宿记忆星群
+  prevLevelBeforeHost: 2,
+  domeMode: 'symbols',       // symbols | emotions | search | sea
+  searchQuery: '',
+  onlyLit: false,
+  zoom2x: false,
+  rotationDeg: 0,
+  currentSymbol: 'qinglong',
+  group3DMode: false,        // P1-1 内层 3D 360° 全景旋转星穹开关
+  rot3DYaw: -18,
+  rot3DPitch: 14,
+  zoom3D: 1.0,
+  currentColorFilter: 'all',
+  currentHostFilter: 'all',
+  currentTimeFilter: 'all',  // all | 7d | 30d
+  currentSourceFilter: 'all', // all | app | diary | desk_device
+  filterDrawerOpen: false,
+  currentNebulaColor: 'danzhu',
+  currentHost: '心宿',
+  selectedStarId: null,
+  draftReviewColor: null,
+  draftReviewEmo: null,
+  lightboxPhotos: [],
+  lightboxIndex: 0
+};
+
+function escHtml(str) {
+  return String(str == null ? '' : str)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+function postBridge(event, payload) {
+  if (window.BaiZeBridge && window.BaiZeBridge.postMessage) {
+    window.BaiZeBridge.postMessage(JSON.stringify({ event, payload }));
+  }
+}
+
+window.__baize_onNative = function(eventName, data) {
+  if (eventName === 'setStarData' && Array.isArray(data)) {
+    allStars = data;
+    document.getElementById('tab-unassigned').hidden = !allStars.some(s => !isArchived(s) && !isClassified(s));
+    renderCurrent();
+  } else if (eventName === 'setDeviceStatus') {
+    const online = data?.online === true;
+    if (deskOnline !== online) {
+      deskOnline = online;
+      const sync = document.getElementById('sync-desk-btn');
+      if (sync) {
+        sync.disabled = !deskOnline;
+        sync.textContent = deskOnline ? '同步桌搭' : '桌搭未连接';
+      }
+    }
+  } else if (eventName === 'openStar') {
+    if (typeof data === 'string') openStarDirectly(data);
+  } else if (eventName === 'applySearchQuery') {
+    const q = (typeof data === 'string' ? data : (data && data.query ? String(data.query) : '')).trim();
+    if (q) {
+      state.level = 1;
+      syncLayerVisibility();
+      const box = document.getElementById('search-box');
+      if (box) box.value = q;
+      onSearchInput(q);
+    }
+  }
+};
+
+function isArchived(s) { return !!(s.is_archived_to_sea || s.isArchivedToSea); }
+function isFav(s) { return !!(s.is_favorite || s.isFavorite); }
+function starSymbolOf(s) { return isClassified(s) ? (s.four_symbol || s.fourSymbol) : ''; }
+function starHostOf(s) { return isClassified(s) ? (s.star_host || s.starHost) : ''; }
+function starColorKey(s) { return isClassified(s) ? s.color : ''; }
+function isClassified(s) {
+  const symbol = SYMBOLS[s.four_symbol || s.fourSymbol];
+  const host = s.star_host || s.starHost;
+  return !!(symbol?.hosts.some(h => h.name === host) && EMOTION_COLORS[s.color] && String(s.summary || '').trim());
+}
+function starsForHost(hostName) { return allStars.filter(s => !isArchived(s) && starHostOf(s) === hostName); }
+
+const SOURCE_LABELS = {
+  app: '伴聊对话',
+  diary: '随心手札',
+  desk_device: '桌搭对话'
+};
+
+function starSourceChannelOf(s) {
+  const raw = String(s.source_channel || s.sourceChannel || s.channel || s.trigger_source || '').trim().toLowerCase();
+  const fallback = String(s.source || '').trim().toLowerCase();
+  const scene = String(s.scene_tag || s.sceneTag || '');
+  const tags = Array.isArray(s.tags) ? s.tags.join(' ') : '';
+  const classify = (v) => {
+    if (!v) return null;
+    if (v.includes('diary') || v.includes('journal') || v.includes('手札')) return 'diary';
+    if (v.includes('desk') || v.includes('hardware') || v.includes('gateway') || v === 'device' || v.includes('embedded') || v.includes('桌搭')) {
+      return 'desk_device';
+    }
+    if (v === 'app' || v === 'mobile' || v === 'phone' || v === 'companion') return 'app';
+    return null;
+  };
+  const c1 = classify(raw);
+  if (c1 && c1 !== 'app') return c1;
+  const c2 = classify(fallback);
+  if (c2 && c2 !== 'app') return c2;
+  if (scene.includes('手札') || tags.includes('手札')) return 'diary';
+  if (s.device_id || s.deviceId || scene.includes('桌搭') || scene.includes('探脉') || scene.includes('灵眸')) return 'desk_device';
+  return c1 || c2 || 'app';
+}
+
+function starSourceLabelOf(s) {
+  return SOURCE_LABELS[starSourceChannelOf(s)] || '伴聊对话';
+}
+
+function toWebRenderableUrl(rawUrl) {
+  const u = String(rawUrl || '').trim();
+  if (!u || u === 'null' || u.startsWith('local://')) return '';
+  if (u.startsWith('content://') || (u.startsWith('file://') && !u.startsWith('file:///android_asset/'))) {
+    return 'https://appassets.baize.local/media?uri=' + encodeURIComponent(u);
+  }
+  return u;
+}
+
+function getTurnImages(turn) {
+  if (!turn) return [];
+  const rawArr = turn.image_uris || turn.imageUris || turn.attachments || turn.image_urls || [];
+  if (!Array.isArray(rawArr)) return [];
+  const out = [];
+  rawArr.forEach(item => {
+    const clean = toWebRenderableUrl(item);
+    if (clean && !out.includes(clean)) out.push(clean);
+  });
+  return out;
+}
+
+function collectStarSceneImages(s) {
+  if (!s || (starSourceChannelOf(s) === 'desk_device' && (s.is_demo || s.isDemo))) return [];
+  const out = [];
+  const pushUnique = (raw) => {
+    const clean = toWebRenderableUrl(raw);
+    if (clean && !out.includes(clean)) out.push(clean);
+  };
+  const direct = s.scene_images || s.sceneImages || s.image_urls || s.attachments || [];
+  if (Array.isArray(direct)) direct.forEach(pushUnique);
+
+  const mediaList = Array.isArray(s.media_items) ? s.media_items : (Array.isArray(s.mediaItems) ? s.mediaItems : []);
+  mediaList.forEach(m => {
+    if (!m) return;
+    const k = String(m.kind || '').toLowerCase();
+    if (k === 'image' || k === 'photo' || k === 'pic') {
+      pushUnique(m.remote_url || m.remoteUrl || m.local_uri || m.localUri);
+    }
+  });
+
+  const turns = Array.isArray(s.transcript) ? s.transcript : [];
+  turns.forEach(t => getTurnImages(t).forEach(pushUnique));
+  return out;
+}
+
+function syncLightboxUi() {
+  const modal = document.getElementById('photo-lightbox-modal');
+  const photos = state.lightboxPhotos || [];
+  if (!photos.length) {
+    modal.classList.remove('open');
+    return;
+  }
+  const idx = ((state.lightboxIndex % photos.length) + photos.length) % photos.length;
+  state.lightboxIndex = idx;
+  document.getElementById('lightbox-main-img').src = photos[idx];
+  document.getElementById('lightbox-caption').textContent =
+    photos.length > 1 ? `当时场景影像 · ${idx + 1} / ${photos.length}` : '当时场景影像';
+  const showNav = photos.length > 1 ? 'flex' : 'none';
+  document.getElementById('lightbox-prev-btn').style.display = showNav;
+  document.getElementById('lightbox-next-btn').style.display = showNav;
+  modal.classList.add('open');
+}
+
+function openPhotoLightbox(idx) {
+  const s = allStars.find(item => item.id === state.selectedStarId);
+  const photos = collectStarSceneImages(s);
+  if (!photos.length) return;
+  state.lightboxPhotos = photos;
+  state.lightboxIndex = idx || 0;
+  syncLightboxUi();
+}
+
+function openPhotoByUrl(encodedUrl) {
+  const url = decodeURIComponent(encodedUrl || '');
+  if (!url) return;
+  const s = allStars.find(item => item.id === state.selectedStarId);
+  const photos = collectStarSceneImages(s);
+  const foundIdx = photos.indexOf(url);
+  state.lightboxPhotos = foundIdx >= 0 ? photos : [url];
+  state.lightboxIndex = foundIdx >= 0 ? foundIdx : 0;
+  syncLightboxUi();
+}
+
+function stepPhotoLightbox(delta) {
+  if (!state.lightboxPhotos.length) return;
+  state.lightboxIndex += delta;
+  syncLightboxUi();
+}
+
+function closePhotoLightbox() {
+  document.getElementById('photo-lightbox-modal').classList.remove('open');
+}
+
+function matchGroupFilters(star) {
+  if (state.currentSourceFilter !== 'all' && starSourceChannelOf(star) !== state.currentSourceFilter) return false;
+  if (state.currentColorFilter !== 'all' && starColorKey(star) !== state.currentColorFilter) return false;
+  if (state.currentHostFilter !== 'all' && starHostOf(star) !== state.currentHostFilter) return false;
+  if (state.currentTimeFilter !== 'all') {
+    const raw = star.created_at || star.createdAt || star.star_time || '';
+    const ts = Date.parse(raw);
+    if (!isNaN(ts)) {
+      const days = (Date.now() - ts) / 86400000;
+      if (state.currentTimeFilter === '7d' && days > 8) return false;
+      if (state.currentTimeFilter === '30d' && days > 31) return false;
+    }
+  }
+  return true;
+}
+
+function hasAnyGroupFilter() {
+  return state.currentSourceFilter !== 'all' || state.currentColorFilter !== 'all' || state.currentHostFilter !== 'all' || state.currentTimeFilter !== 'all';
+}
+
+/* ==================== 灵韵微光星芒与浮尘粒子辅助组件 ==================== */
+function renderStarGlint(x, y, size, color, delaySec) {
+  const s = size;
+  const c = (size * 0.22).toFixed(2);
+  return `<g transform="translate(${x},${y})" pointer-events="none">
+    <g class="glint-twinkle" style="animation-delay:${delaySec}s">
+      <circle cx="0" cy="0" r="${(s * 1.18).toFixed(1)}" fill="${color}" opacity="0.22" stroke="none"/>
+      <path d="M0,${-s} Q${c},${-c} ${s},0 Q${c},${c} 0,${s} Q${-c},${c} ${-s},0 Q${-c},${-c} 0,${-s} Z" fill="${color}" stroke="none"/>
+    </g>
+  </g>`;
+}
+
+function renderSpiritMote(x, y, r, haloColor, coreColor, delaySec) {
+  return `<g transform="translate(${x},${y})" pointer-events="none">
+    <g class="mote-float" style="animation-delay:${delaySec}s">
+      <circle cx="0" cy="0" r="${(r * 3.2).toFixed(1)}" fill="${haloColor}" opacity="0.30" stroke="none"/>
+      <circle cx="0" cy="0" r="${r.toFixed(2)}" fill="${coreColor}" stroke="none"/>
+    </g>
+  </g>`;
+}
+
+/* ==================== 中心「平和 · 淡黄柔光 2D 灵丹」SVG 组件 ==================== */
+function renderCenterXuanjiOrb() {
+  return `
+    <g style="cursor:pointer" onclick="onCenterPalaceClick()" transform="rotate(${-state.rotationDeg})">
+      <circle cx="0" cy="0" r="64" fill="transparent" stroke="none"/>
+      <!-- 第一重：无边界淡黄梦雾大外晕 -->
+      <circle cx="0" cy="0" r="94" fill="url(#elixirOuterMist)" stroke="none" class="elixir-mist-breathe"/>
+      <!-- 第二重：虚虚实实的柔雾灵气流云，消解生硬球体轮廓 -->
+      <ellipse cx="0" cy="0" rx="54" ry="37" fill="url(#elixirWispGlow)" stroke="none" filter="url(#elixirMistBlur)" class="elixir-wisp-a"/>
+      <ellipse cx="0" cy="0" rx="38" ry="52" fill="url(#elixirWispGlow)" stroke="none" filter="url(#elixirMistBlur)" class="elixir-wisp-b"/>
+      <!-- 第三重：温润浅鹅黄柔光丹晕 -->
+      <circle cx="0" cy="0" r="56" fill="url(#elixirMidGlow)" stroke="none" class="elixir-heart-glow"/>
+      <!-- 第四重：暖象牙微光灵芯 -->
+      <circle cx="0" cy="0" r="29" fill="url(#elixirInnerHeart)" stroke="none" filter="url(#elixirCoreBlur)" class="elixir-heart-glow" style="animation-delay:0.9s"/>
+
+      <!-- 第五重：细碎闪烁的 2D 四芒微光与灵尘 -->
+      ${renderStarGlint(-25, -19, 5.8, '#FFFFFA', '0.1')}
+      ${renderStarGlint(26, -13, 4.5, '#FFF6C8', '1.4')}
+      ${renderStarGlint(-19, 23, 4.1, '#FFF8D6', '2.3')}
+      ${renderStarGlint(21, 20, 5.0, '#FFFFFA', '0.8')}
+
+      ${renderSpiritMote(-13, -29, 1.45, '#FCE284', '#FFFFFA', '0.3')}
+      ${renderSpiritMote(31, 4, 1.35, '#FCE284', '#FFFDF2', '1.1')}
+      ${renderSpiritMote(-32, 3, 1.25, '#FCE284', '#FFF9D8', '1.9')}
+      ${renderSpiritMote(9, -27, 1.15, '#FCE284', '#FFFFFA', '2.5')}
+      ${renderSpiritMote(-7, 30, 1.40, '#FCE284', '#FFFDF2', '0.7')}
+      ${renderSpiritMote(15, 11, 1.05, '#FFF6C4', '#FFFFFA', '1.6')}
+      ${renderSpiritMote(-15, -9, 1.10, '#FFF6C4', '#FFFFFA', '2.1')}
+
+      <!-- 中心温润象牙白「平和」主字 -->
+      <text x="0" y="5.5" dx="1.75" text-anchor="middle" fill="#FFFDF5" font-size="15.5" font-weight="600" letter-spacing="3.5"
+        style="text-shadow: 0 1px 6px rgba(20, 36, 62, 0.44), 0 0 14px rgba(255, 238, 168, 0.92), 0 0 26px rgba(252, 222, 126, 0.50);">平和</text>
+    </g>`;
+}
+
+/* ==================== 外圈「五志星云 · 五色柔光 2D 灵球」SVG 组件 ==================== */
+function renderEmotionSpiritOrb(ck, cx, cy, count, idx) {
+  const t = NEBULA_ORB_THEMES[ck];
+  const d0 = (idx * 0.45).toFixed(2);
+  const d1 = (idx * 0.45 + 0.9).toFixed(2);
+  const d2 = (idx * 0.45 + 1.7).toFixed(2);
+  return `
+    <g style="cursor:pointer" onclick="openNebula2D('${ck}')" transform="translate(${cx.toFixed(1)},${cy.toFixed(1)}) rotate(${-state.rotationDeg})">
+      <circle cx="0" cy="0" r="56" fill="transparent" stroke="none"/>
+      <circle cx="0" cy="0" r="76" fill="url(#orbOuter_${ck})" stroke="none" class="elixir-mist-breathe" style="animation-delay:${d0}s"/>
+      <ellipse cx="0" cy="0" rx="44" ry="31" fill="url(#orbWisp_${ck})" stroke="none" filter="url(#elixirMistBlur)" class="elixir-wisp-a" style="animation-delay:${d1}s"/>
+      <ellipse cx="0" cy="0" rx="32" ry="42" fill="url(#orbWisp_${ck})" stroke="none" filter="url(#elixirMistBlur)" class="elixir-wisp-b" style="animation-delay:${d2}s"/>
+      <circle cx="0" cy="0" r="47" fill="url(#orbMid_${ck})" stroke="none" class="elixir-heart-glow" style="animation-delay:${d0}s"/>
+      <circle cx="0" cy="0" r="24" fill="url(#orbHeart_${ck})" stroke="none" filter="url(#elixirCoreBlur)" class="elixir-heart-glow" style="animation-delay:${d1}s"/>
+
+      ${renderStarGlint(-22, -17, 5.0, t.core, (idx * 0.55 + 0.2).toFixed(2))}
+      ${renderStarGlint(23, 13, 4.1, t.moteHex, (idx * 0.55 + 1.5).toFixed(2))}
+      ${renderStarGlint(15, -22, 3.2, t.core, (idx * 0.55 + 2.4).toFixed(2))}
+
+      ${renderSpiritMote(-14, 16, 1.45, t.mid, t.core, (idx * 0.5 + 0.4).toFixed(2))}
+      ${renderSpiritMote(26, -5, 1.25, t.mid, t.core, (idx * 0.5 + 1.1).toFixed(2))}
+      ${renderSpiritMote(-27, -2, 1.15, t.mid, t.moteHex, (idx * 0.5 + 1.9).toFixed(2))}
+      ${renderSpiritMote(7, 23, 1.30, t.mid, t.core, (idx * 0.5 + 2.6).toFixed(2))}
+      ${renderSpiritMote(-6, -25, 1.10, t.mid, t.moteHex, (idx * 0.5 + 0.8).toFixed(2))}
+
+      <text x="0" y="5.5" text-anchor="middle" fill="#FFFDF9" font-size="15.5" font-weight="600"
+        style="text-shadow: 0 1px 6px rgba(14, 28, 52, 0.46), 0 0 14px ${t.shadowRgba};">${t.shortTitle}</text>
+      <text x="0" y="45" text-anchor="middle" fill="${t.subTextHex}" font-size="11" opacity="0.92"
+        style="text-shadow: 0 1px 6px rgba(8, 18, 38, 0.85);">${count} 颗</text>
+    </g>`;
+}
+
+/* ==================== 第一层：星穹总盘渲染 ==================== */
+function renderDome() {
+  const svg = document.getElementById('dome-svg');
+  let symFilters = '';
+  Object.entries(SYMBOLS).forEach(([symKey, sym]) => {
+    symFilters += `<filter id="symAura_${symKey}" x="-25%" y="-35%" width="150%" height="170%">
+      <feDropShadow dx="0" dy="0" stdDeviation="6.5" flood-color="${sym.stroke}" flood-opacity="0.46"/>
+    </filter>`;
+  });
+
+  let orbGradients = '';
+  Object.entries(NEBULA_ORB_THEMES).forEach(([ck, t]) => {
+    orbGradients += `
+      <radialGradient id="orbOuter_${ck}" cx="50%" cy="50%" r="50%">
+        <stop offset="0%" stop-color="${t.mid}" stop-opacity="0.34"/>
+        <stop offset="46%" stop-color="${t.auraHex}" stop-opacity="0.16"/>
+        <stop offset="76%" stop-color="${t.auraHex}" stop-opacity="0.05"/>
+        <stop offset="100%" stop-color="${t.auraHex}" stop-opacity="0"/>
+      </radialGradient>
+      <radialGradient id="orbMid_${ck}" cx="50%" cy="50%" r="50%">
+        <stop offset="0%" stop-color="${t.core}" stop-opacity="0.74"/>
+        <stop offset="38%" stop-color="${t.mid}" stop-opacity="0.62"/>
+        <stop offset="68%" stop-color="${t.auraHex}" stop-opacity="0.26"/>
+        <stop offset="86%" stop-color="${t.auraHex}" stop-opacity="0.07"/>
+        <stop offset="100%" stop-color="${t.auraHex}" stop-opacity="0"/>
+      </radialGradient>
+      <radialGradient id="orbHeart_${ck}" cx="50%" cy="50%" r="50%">
+        <stop offset="0%" stop-color="${t.core}" stop-opacity="0.92"/>
+        <stop offset="44%" stop-color="${t.mid}" stop-opacity="0.54"/>
+        <stop offset="78%" stop-color="${t.auraHex}" stop-opacity="0.14"/>
+        <stop offset="100%" stop-color="${t.auraHex}" stop-opacity="0"/>
+      </radialGradient>
+      <radialGradient id="orbWisp_${ck}" cx="50%" cy="50%" r="50%">
+        <stop offset="0%" stop-color="${t.core}" stop-opacity="0.38"/>
+        <stop offset="52%" stop-color="${t.mid}" stop-opacity="0.15"/>
+        <stop offset="100%" stop-color="${t.auraHex}" stop-opacity="0"/>
+      </radialGradient>`;
+  });
+
+  let html = `<defs>
+    <filter id="softGlow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="3.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="elixirMistBlur" x="-65%" y="-65%" width="230%" height="230%">
+      <feGaussianBlur stdDeviation="7.5"/>
+    </filter>
+    <filter id="elixirCoreBlur" x="-65%" y="-65%" width="230%" height="230%">
+      <feGaussianBlur stdDeviation="4.2"/>
+    </filter>
+    <radialGradient id="elixirOuterMist" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="rgb(255, 238, 170)" stop-opacity="0.34"/>
+      <stop offset="48%" stop-color="rgb(253, 222, 126)" stop-opacity="0.12"/>
+      <stop offset="78%" stop-color="rgb(253, 222, 126)" stop-opacity="0.04"/>
+      <stop offset="100%" stop-color="rgb(253, 222, 126)" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="elixirMidGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="rgb(255, 246, 196)" stop-opacity="0.78"/>
+      <stop offset="46%" stop-color="rgb(252, 226, 132)" stop-opacity="0.36"/>
+      <stop offset="78%" stop-color="rgb(252, 226, 132)" stop-opacity="0.09"/>
+      <stop offset="100%" stop-color="rgb(252, 226, 132)" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="elixirInnerHeart" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FFFFF8" stop-opacity="0.92"/>
+      <stop offset="42%" stop-color="#FFF6C4" stop-opacity="0.58"/>
+      <stop offset="76%" stop-color="rgb(255, 238, 158)" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="rgb(255, 238, 158)" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="elixirWispGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FFFCE2" stop-opacity="0.38"/>
+      <stop offset="52%" stop-color="rgb(253, 226, 136)" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="rgb(253, 226, 136)" stop-opacity="0"/>
+    </radialGradient>
+    ${orbGradients}
+    ${symFilters}
+  </defs>`;
+
+  // 搜索聚云 / 星海模式
+  if ((state.domeMode === 'search' && state.searchQuery.trim()) || state.domeMode === 'sea' || state.domeMode === 'unassigned') {
+    const isSea = state.domeMode === 'sea';
+    const isUnassigned = state.domeMode === 'unassigned';
+    const q = state.searchQuery.trim().toLowerCase();
+    const hits = isSea
+      ? allStars.filter(s => isArchived(s))
+      : isUnassigned ? allStars.filter(s => !isArchived(s) && !isClassified(s)) : allStars.filter(s =>
+          (s.title||'').toLowerCase().includes(q) ||
+          (s.summary||'').toLowerCase().includes(q) ||
+          (s.scene_tag||s.sceneTag||'').toLowerCase().includes(q) ||
+          starSourceLabelOf(s).toLowerCase().includes(q) ||
+          starHostOf(s).toLowerCase().includes(q) ||
+          ((EMOTION_COLORS[starColorKey(s)]||{}).label||'').toLowerCase().includes(q) ||
+          (s.tags||[]).some(t => String(t).toLowerCase().includes(q)) ||
+          (s.transcript||[]).some(tr => (tr.text||tr.content||'').toLowerCase().includes(q))
+        );
+
+    html += `<circle cx="0" cy="0" r="195" fill="rgba(90,170,225,0.06)" stroke="rgba(175,222,250,0.22)" stroke-dasharray="4 6"/>`;
+    if (hits.length === 0) {
+      html += `<text x="0" y="6" text-anchor="middle" fill="#b8d9f0" font-size="14">${isSea ? '星海空明，暂无沉入星海的旧星' : '未寻得匹配的记忆星辰'}</text>`;
+    } else {
+      hits.forEach((s, idx) => {
+        const ang = (idx / Math.max(1, hits.length)) * Math.PI * 2 - Math.PI / 2;
+        const r = hits.length === 1 ? 0 : 92 + (idx % 2) * 56;
+        const x = Math.cos(ang) * r, y = Math.sin(ang) * r;
+        const c = EMOTION_COLORS[starColorKey(s)] || UNASSIGNED_COLOR;
+        const dStr = (s.created_at || s.createdAt || '').slice(5, 10);
+        html += `<g style="cursor:pointer" onclick="openStarDirectly('${escHtml(s.id)}')">
+          <circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="15" fill="${c.glow}" opacity="0.55"/>
+          <circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5.5" fill="${c.hex}" stroke="#fff" stroke-width="1.4"/>
+          <g transform="translate(${x.toFixed(1)},${y.toFixed(1)}) rotate(${-state.rotationDeg})">
+            <text x="13" y="3" fill="#f7f2e6" font-size="12" font-weight="500">${escHtml(s.title)}</text>
+            <text x="13" y="17" fill="rgba(195,225,248,0.78)" font-size="10">${escHtml(dStr)}${isArchived(s) ? ' · 星海' : ''}</text>
+          </g>
+        </g>`;
+      });
+    }
+    svg.innerHTML = html;
+    return;
+  }
+
+  // 中央「平和 · 淡黄柔光 2D 灵丹」
+  const activeStars = allStars.filter(s => !isArchived(s) && isClassified(s));
+  const heStars = activeStars.filter(s => starColorKey(s) === 'wenyu' || isFav(s));
+  if (!state.onlyLit || heStars.length > 0) {
+    html += renderCenterXuanjiOrb();
+  }
+
+  // 模式二：五志星云总盘（五色柔光 2D 灵球）
+  if (state.domeMode === 'emotions') {
+    const keys = ['danzhu', 'hupo', 'shuangyue', 'cangdai', 'xuanming'];
+    keys.forEach((ck, i) => {
+      const baseA = (i * 72 - 90) * Math.PI / 180;
+      const cx = Math.cos(baseA) * 190, cy = Math.sin(baseA) * 190;
+      const list = activeStars.filter(s => starColorKey(s) === ck);
+      if (state.onlyLit && list.length === 0) return;
+      html += renderEmotionSpiritOrb(ck, cx, cy, list.length, i);
+    });
+    svg.innerHTML = html;
+    return;
+  }
+
+  // 默认模式：四象二十八星宿天盘（饱满星夜神兽 + 流金七宿连线 + 月华金印 + 清晰五志六色珠）
+  html += `<circle cx="0" cy="0" r="214" fill="none" stroke="rgba(236,216,162,0.16)" stroke-width="1"/>`;
+
+  Object.entries(SYMBOLS).forEach(([symKey, sym]) => {
+    let hostNodesHtml = '';
+    let anyLitInSym = false;
+    const arcChainPts = [];
+
+    // 按角度顺序串联同象七宿若隐若现的流金星脉连线
+    [...sym.hosts].sort((a, b) => a.rAngle - b.rAngle).forEach((h) => {
+      const hLit = starsForHost(h.name).length > 0;
+      if (state.onlyLit && !hLit) return;
+      const rad = (sym.baseAngle + h.rAngle) * Math.PI / 180;
+      arcChainPts.push([Math.cos(rad) * h.rDist, Math.sin(rad) * h.rDist]);
+    });
+
+    sym.hosts.forEach((h) => {
+      const rad = (sym.baseAngle + h.rAngle) * Math.PI / 180;
+      const px = Math.cos(rad) * h.rDist;
+      const py = Math.sin(rad) * h.rDist;
+      const hStars = starsForHost(h.name);
+      const isLit = hStars.length > 0;
+      if (isLit) anyLitInSym = true;
+      if (state.onlyLit && !isLit) return;
+
+      const emoObj = isLit ? EMOTION_COLORS[starColorKey(hStars[0])] : null;
+      // 每个宿位旁精致迷你古星点连线（模拟图 09 效果）
+      const miniPts = h.ast.slice(0, 4).map(([dx, dy]) => [(px + dx * 0.42).toFixed(1), (py + dy * 0.42).toFixed(1)]);
+      const miniLine = miniPts.length > 1
+        ? `<polyline points="${miniPts.map(p=>p.join(',')).join(' ')}" fill="none" stroke="rgba(244,225,165,${isLit?0.66:0.28})" stroke-width="0.95"/>`
+        : '';
+      const miniDots = miniPts.map(([dx, dy]) =>
+        `<circle cx="${dx}" cy="${dy}" r="${isLit?1.55:1.05}" fill="${isLit?'#fff3cc':'rgba(235,220,175,0.45)'}"/>`
+      ).join('');
+
+      hostNodesHtml += `<g style="cursor:pointer" onclick="event.stopPropagation(); enterHost('${symKey}','${h.name}')">
+        ${miniLine}${miniDots}
+        ${isLit ? `<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="18" fill="${emoObj.glow}" opacity="0.54"/>` : ''}
+        <g transform="translate(${px.toFixed(1)},${py.toFixed(1)}) rotate(${-state.rotationDeg})">
+          <rect x="-11.5" y="-11.5" width="23" height="23" rx="6.5"
+            fill="${isLit ? 'rgba(18,38,66,0.88)' : 'rgba(14,30,54,0.52)'}"
+            stroke="${isLit ? '#f4de9a' : 'rgba(235,218,162,0.38)'}"
+            stroke-width="${isLit ? 1.6 : 1.0}"/>
+          <text x="0" y="4.5" text-anchor="middle" fill="${isLit ? '#fff7dc' : 'rgba(235,225,192,0.58)'}" font-size="11.5" font-weight="600">${h.short}</text>
+          ${isLit ? `
+            <circle cx="10.5" cy="-10.5" r="7.8" fill="${emoObj.hex}" opacity="0.38"/>
+            <circle cx="10.5" cy="-10.5" r="5.2" fill="${emoObj.hex}" stroke="#0b1d38" stroke-width="1.3"/>
+            <circle cx="9.0" cy="-12.0" r="1.35" fill="rgba(255,255,255,0.68)"/>
+          ` : ''}
+        </g>
+      </g>`;
+    });
+
+    if (state.onlyLit && !anyLitInSym) return;
+
+    // 饱满鲜明的四象星夜神兽（贴合星环 + 本命灵光外晕）
+    if (!state.onlyLit) {
+      html += `<g transform="rotate(${sym.baseAngle + 90}) translate(0, -214)" opacity="0.92" filter="url(#symAura_${symKey})" style="cursor:pointer" onclick="enterSymbolGroup('${symKey}')">
+        <image href="${sym.img}" x="-158" y="-63" width="316" height="126" preserveAspectRatio="xMidYMid meet"/>
+      </g>`;
+    }
+
+    // 同象七宿之间若隐若现的流金星宿连线
+    if (arcChainPts.length > 1) {
+      html += `<polyline points="${arcChainPts.map(p => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ')}"
+        fill="none" stroke="rgba(246,222,152,0.34)" stroke-width="1.1" stroke-dasharray="3.5 4.5" pointer-events="none"/>`;
+    }
+
+    // 四象柔和古印铭牌（复刻图 09 淡发光竖印）
+    const midRad = sym.baseAngle * Math.PI / 180;
+    const sx = Math.cos(midRad - 0.56) * 154;
+    const sy = Math.sin(midRad - 0.56) * 154;
+    html += `<g style="cursor:pointer" onclick="enterSymbolGroup('${symKey}')" transform="translate(${sx.toFixed(1)},${sy.toFixed(1)}) rotate(${-state.rotationDeg})">
+      <rect x="-14" y="-21" width="28" height="42" rx="6" fill="rgba(12,31,58,0.74)" stroke="${sym.stroke}" stroke-opacity="0.82" stroke-width="1.45"/>
+      <text x="0" y="-3" text-anchor="middle" fill="${sym.stroke}" opacity="0.96" font-size="12" font-weight="600">${sym.name[0]}</text>
+      <text x="0" y="13" text-anchor="middle" fill="${sym.stroke}" opacity="0.96" font-size="12" font-weight="600">${sym.name[1]}</text>
+    </g>`;
+    html += hostNodesHtml;
+  });
+
+  svg.innerHTML = html;
+}
+
+function applyDomeTransform() {
+  const scale = state.zoom2x ? 1.72 : 1.0;
+  const wheel = document.getElementById('dome-wheel');
+  wheel.style.transform = `scale(${scale}) rotate(${state.rotationDeg}deg)`;
+  if (state.level === 1) renderDome();
+}
+
+/* ==================== 第二层：单象完整神兽图 + 内层 3D 360° 全景旋转星穹 + 三维灭灯高亮 ==================== */
+function enterSymbolGroup(symKey) {
+  state.level = 2;
+  state.currentSymbol = symKey;
+  state.currentSourceFilter = 'all';
+  state.currentColorFilter = 'all';
+  state.currentHostFilter = 'all';
+  state.currentTimeFilter = 'all';
+  state.filterDrawerOpen = false;
+  syncLayerVisibility();
+  renderSymbolGroup();
+}
+
+function setGroupViewDim(enable3D) {
+  state.group3DMode = !!enable3D;
+  document.getElementById('btn-2d-group').classList.toggle('active', !state.group3DMode);
+  document.getElementById('btn-3d-group').classList.toggle('active', state.group3DMode);
+  renderSymbolGroup();
+}
+
+function toggleColorFilterDrawer() {
+  state.filterDrawerOpen = !state.filterDrawerOpen;
+  syncFilterDrawerUi();
+}
+
+function syncFilterDrawerUi() {
+  const dock = document.getElementById('filter-drawer');
+  dock.classList.toggle('open', state.filterDrawerOpen);
+  document.getElementById('filter-toggle-arrow').textContent = state.filterDrawerOpen ? '▸' : '◂';
+  const cur = EMOTION_COLORS[state.currentColorFilter];
+  const parts = [];
+  if (state.currentSourceFilter !== 'all') parts.push(SOURCE_LABELS[state.currentSourceFilter] || '');
+  if (cur) parts.push(cur.short);
+  if (state.currentHostFilter !== 'all') parts.push(state.currentHostFilter);
+  if (state.currentTimeFilter === '7d') parts.push('近7日');
+  if (state.currentTimeFilter === '30d') parts.push('近30日');
+  document.getElementById('filter-toggle-label').textContent = parts.filter(Boolean).length > 0 ? parts.filter(Boolean).join('·') : '多维筛选';
+  document.getElementById('filter-active-dot').style.background = cur ? cur.hex : '#f0d998';
+}
+
+function renderSymbolGroup() {
+  const sym = SYMBOLS[state.currentSymbol];
+  document.getElementById('banner-title').textContent = state.group3DMode ? `${sym.name} · 3D星穹` : sym.name;
+  document.getElementById('btn-2d-group').classList.toggle('active', !state.group3DMode);
+  document.getElementById('btn-3d-group').classList.toggle('active', state.group3DMode);
+
+  const artImg = document.getElementById('beast-art-img');
+  artImg.style.display = (state.onlyLit || state.group3DMode) ? 'none' : 'block';
+  artImg.src = sym.img;
+  artImg.style.filter = `drop-shadow(0 0 22px ${sym.aura || 'rgba(114,217,164,0.42)'})`;
+
+  let litCount = 0;
+  sym.hosts.forEach(h => { if (starsForHost(h.name).length > 0) litCount++; });
+  document.getElementById('group-progress-label').textContent = state.group3DMode
+    ? `${sym.name} · 3D星穹`
+    : `${sym.name}收集进度：${litCount} / 7`;
+
+  if (litCount >= 7 && !window.__shownFullReward?.[state.currentSymbol]) {
+    window.__shownFullReward = window.__shownFullReward || {};
+    window.__shownFullReward[state.currentSymbol] = true;
+    document.getElementById('reward-title').textContent = `${sym.full}七宿 · 全数点亮`;
+    document.getElementById('reward-modal').classList.add('open');
+  }
+
+  // 渲染可隐藏多维组合筛选条（事件来源 + 时间跨度 + 七宿 + 六色）
+  const filterBar = document.getElementById('group-color-filters');
+  let fHtml = `<div class="cf-chip ${!hasAnyGroupFilter()?'active':''}" onclick="resetGroupFilters()">全部重置</div>`;
+  [['app','伴聊对话'],['diary','随心手札'],['desk_device','桌搭对话']].forEach(([sk, sl]) => {
+    fHtml += `<div class="cf-chip ${state.currentSourceFilter===sk?'active':''}" onclick="setGroupSourceFilter('${sk}')">${sl}</div>`;
+  });
+  [['7d','近7日'],['30d','近30日']].forEach(([tk, tl]) => {
+    fHtml += `<div class="cf-chip ${state.currentTimeFilter===tk?'active':''}" onclick="setGroupTimeFilter('${tk}')">${tl}</div>`;
+  });
+  sym.hosts.forEach(h => {
+    fHtml += `<div class="cf-chip ${state.currentHostFilter===h.name?'active':''}" onclick="setGroupHostFilter('${h.name}')">${h.short}宿</div>`;
+  });
+  Object.entries(EMOTION_COLORS).forEach(([k, v]) => {
+    fHtml += `<div class="cf-chip ${state.currentColorFilter===k?'active':''}" onclick="setGroupColorFilter('${k}')">
+      <span class="cf-dot" style="background:${v.hex}"></span>${v.label}
+    </div>`;
+  });
+  filterBar.innerHTML = fHtml;
+  syncFilterDrawerUi();
+
+  if (state.group3DMode) {
+    renderSymbolGroup3D(sym);
+    return;
+  }
+
+  const svg = document.getElementById('group-svg');
+  let html = `<defs>
+    <filter id="goldHalo" x="-45%" y="-45%" width="190%" height="190%">
+      <feGaussianBlur stdDeviation="4.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>`;
+
+  if (!state.onlyLit) {
+    const [sx, sy] = sym.sealPos;
+    html += `<g transform="translate(${sx},${sy})" opacity="0.86">
+      <rect x="-20" y="-30" width="40" height="60" rx="8" fill="rgba(12,30,54,0.42)" stroke="${sym.stroke}" stroke-opacity="0.78" stroke-width="1.8"/>
+      <text x="0" y="-4" text-anchor="middle" fill="${sym.stroke}" font-size="18" font-weight="600">${sym.name[0]}</text>
+      <text x="0" y="20" text-anchor="middle" fill="${sym.stroke}" font-size="18" font-weight="600">${sym.name[1]}</text>
+    </g>`;
+  }
+
+  sym.hosts.forEach(h => {
+    const rawStars = starsForHost(h.name);
+    const filtered = rawStars.filter(matchGroupFilters);
+    const isLit = rawStars.length > 0;
+    const isMatched = filtered.length > 0;
+    if (state.onlyLit && !isMatched) return;
+
+    const dimmed = hasAnyGroupFilter() && !isMatched;
+    const groupOpacity = dimmed ? 0.16 : 1.0;
+    const cObj = isMatched ? EMOTION_COLORS[starColorKey(filtered[0])] : (isLit ? EMOTION_COLORS[starColorKey(rawStars[0])] : null);
+
+    const astPts = h.ast.map(([dx, dy]) => [h.x + dx * 1.35, h.y + dy * 1.35]);
+    const astPoly = astPts.map(p => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ');
+    const starDots = astPts.map(([ax, ay], idx) => `
+      <circle cx="${ax.toFixed(1)}" cy="${ay.toFixed(1)}" r="${idx===0?3.4:2.3}" fill="${isLit?'#fff5d2':'rgba(238,224,180,0.45)'}" ${isLit && !dimmed?'filter="url(#goldHalo)"':''}/>
+    `).join('');
+
+    html += `<g style="cursor:pointer;opacity:${groupOpacity};transition:opacity .25s;" onclick="enterHost('${state.currentSymbol}','${h.name}')">
+      <polyline points="${astPoly}" fill="none" stroke="${isLit ? 'rgba(246,225,156,0.74)' : 'rgba(225,212,175,0.28)'}" stroke-width="1.25"/>
+      ${starDots}
+      ${isLit && !dimmed ? `<circle cx="${h.x}" cy="${h.y}" r="25" fill="${cObj.glow}" opacity="0.44"/>` : ''}
+      <rect x="${h.x-17}" y="${h.y-17}" width="34" height="34" rx="9"
+        fill="${isLit ? 'rgba(18,38,66,0.78)' : 'rgba(14,30,54,0.46)'}"
+        stroke="${isLit ? '#f4dc95' : 'rgba(236,220,170,0.38)'}"
+        stroke-width="${isLit ? 1.9 : 1.15}"
+        ${isLit && !dimmed ? 'filter="url(#goldHalo)"' : ''}/>
+      <text x="${h.x}" y="${h.y+6}" text-anchor="middle" fill="${isLit ? '#fff7dc' : 'rgba(235,224,190,0.56)'}" font-size="16" font-weight="600">${h.short}</text>
+      ${isMatched ? `
+        <circle cx="${h.x+16}" cy="${h.y-16}" r="12.0" fill="${cObj.hex}" opacity="0.36"/>
+        <circle cx="${h.x+16}" cy="${h.y-16}" r="8.6" fill="${cObj.hex}" stroke="#0b1d38" stroke-width="1.5"/>
+        <text x="${h.x+16}" y="${h.y-12.3}" text-anchor="middle" fill="#091930" font-size="10.5" font-weight="700" font-family="system-ui,sans-serif">${filtered.length}</text>
+      ` : ''}
+    </g>`;
+  });
+
+  svg.innerHTML = html;
+}
+
+function renderSymbolGroup3D(sym) {
+  const svg = document.getElementById('group-svg');
+  const cx = 400, cy = 192, fov = 520;
+  const yaw = state.rot3DYaw * Math.PI / 180;
+  const pitch = state.rot3DPitch * Math.PI / 180;
+  const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
+  const cosP = Math.cos(pitch), sinP = Math.sin(pitch);
+
+  function project3D(x, y, z) {
+    const x1 = x * cosY - z * sinY;
+    const z1 = x * sinY + z * cosY;
+    const y2 = y * cosP - z1 * sinP;
+    const z2 = y * sinP + z1 * cosP;
+    const scale = (fov / Math.max(160, fov + z2)) * state.zoom3D;
+    return { sx: cx + x1 * scale, sy: cy + y2 * scale, z: z2, scale };
+  }
+
+  let html = `<defs>
+    <filter id="glow3d" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>`;
+
+  // 3D 赤道/黄道天球经纬参考环
+  [0, 62].forEach((tiltDeg, rIdx) => {
+    const tRad = tiltDeg * Math.PI / 180;
+    const ringPts = [];
+    for (let a = 0; a <= 360; a += 12) {
+      const ar = a * Math.PI / 180;
+      const rx = Math.cos(ar) * 235;
+      const ry = Math.sin(ar) * 105 * Math.sin(tRad);
+      const rz = Math.sin(ar) * 235 * Math.cos(tRad);
+      const p = project3D(rx, ry, rz);
+      ringPts.push(`${p.sx.toFixed(1)},${p.sy.toFixed(1)}`);
+    }
+    html += `<polyline points="${ringPts.join(' ')}" fill="none" stroke="${rIdx===0 ? sym.stroke : 'rgba(195,228,255,0.22)'}" stroke-opacity="${rIdx===0?0.24:0.18}" stroke-width="1" stroke-dasharray="4 6"/>`;
+  });
+
+  // 组装七宿锚点与单颗记忆星辰 3D 坐标
+  const hostProjected = [];
+  const starNodes3D = [];
+  sym.hosts.forEach((h, idx) => {
+    const vx = (h.x - 400) * 0.72;
+    const vy = (h.y - 190) * 0.68;
+    const vz = Math.sin((idx - 3) * 0.78) * 145;
+    const hp = project3D(vx, vy, vz);
+    const rawStars = starsForHost(h.name);
+    const anyMatch = rawStars.some(matchGroupFilters);
+    hostProjected.push({ h, hp, isLit: rawStars.length > 0, dimmed: hasAnyGroupFilter() && !anyMatch });
+
+    rawStars.forEach((s, sIdx) => {
+      const orbitA = sIdx * 2.1 + idx * 0.7;
+      const sx3 = vx + Math.cos(orbitA) * (28 + sIdx * 16);
+      const sy3 = vy + Math.sin(orbitA) * (24 + sIdx * 12);
+      const sz3 = vz + ((sIdx % 2 === 0 ? 1 : -1) * 34);
+      const sp = project3D(sx3, sy3, sz3);
+      starNodes3D.push({ s, h, sp, matched: matchGroupFilters(s) });
+    });
+  });
+
+  // 3D 星座立体骨架连线
+  if (hostProjected.length > 1) {
+    const poly = hostProjected.map(item => `${item.hp.sx.toFixed(1)},${item.hp.sy.toFixed(1)}`).join(' ');
+    html += `<polyline points="${poly}" fill="none" stroke="${hasAnyGroupFilter() ? 'rgba(180,205,230,0.20)' : 'rgba(246,225,156,0.44)'}" stroke-width="1.2"/>`;
+  }
+
+  // 按 Z 轴远近排序渲染宿位与记忆星辰（近大远小景深）
+  hostProjected.sort((a, b) => b.hp.z - a.hp.z).forEach(({ h, hp, isLit, dimmed }) => {
+    if (state.onlyLit && !isLit) return;
+    const op = dimmed ? 0.16 : Math.max(0.38, Math.min(1, 0.85 - hp.z / 520));
+    const rBox = 12 * hp.scale;
+    html += `<g style="cursor:pointer;opacity:${op.toFixed(2)};" onclick="enterHost('${state.currentSymbol}','${h.name}')">
+      <rect x="${(hp.sx - rBox).toFixed(1)}" y="${(hp.sy - rBox).toFixed(1)}" width="${(rBox*2).toFixed(1)}" height="${(rBox*2).toFixed(1)}" rx="${(4*hp.scale).toFixed(1)}"
+        fill="rgba(15,34,62,0.76)" stroke="${isLit ? '#f4dc95' : 'rgba(215,228,245,0.32)'}" stroke-width="1.2"/>
+      <text x="${hp.sx.toFixed(1)}" y="${(hp.sy + 4*hp.scale).toFixed(1)}" text-anchor="middle" fill="#fff6da" font-size="${(11*hp.scale).toFixed(1)}" font-weight="600">${h.short}</text>
+    </g>`;
+  });
+
+  starNodes3D.sort((a, b) => b.sp.z - a.sp.z).forEach(({ s, sp, matched }) => {
+    if (state.onlyLit && !matched) return;
+    const dimmed = hasAnyGroupFilter() && !matched;
+    const c = EMOTION_COLORS[starColorKey(s)];
+    const rStar = (dimmed ? 3.4 : 5.8) * sp.scale;
+    const rawTime = (s.created_at || s.createdAt || '').slice(5, 16).replace('T', ' ');
+    html += `<g style="cursor:pointer;opacity:${dimmed ? 0.14 : 1};transition:opacity .22s;" onclick="openStarDirectly('${escHtml(s.id)}', 2)">
+      ${!dimmed ? `<circle cx="${sp.sx.toFixed(1)}" cy="${sp.sy.toFixed(1)}" r="${(18*sp.scale).toFixed(1)}" fill="${c.glow}" opacity="0.52" class="orb-core-pulse"/>` : ''}
+      <circle cx="${sp.sx.toFixed(1)}" cy="${sp.sy.toFixed(1)}" r="${rStar.toFixed(1)}" fill="${dimmed ? '#6e8299' : c.hex}" stroke="#ffffff" stroke-width="${dimmed ? 0.6 : 1.4}" ${!dimmed ? 'filter="url(#glow3d)"' : ''}/>
+      ${!dimmed ? `
+        <text x="${(sp.sx + 10*sp.scale).toFixed(1)}" y="${(sp.sy + 2).toFixed(1)}" fill="#fcf7eb" font-size="${Math.max(10.5, 12*sp.scale).toFixed(1)}" font-weight="600" style="text-shadow:0 1px 6px rgba(4,12,26,0.95);">${escHtml(s.title)}</text>
+        <text x="${(sp.sx + 10*sp.scale).toFixed(1)}" y="${(sp.sy + 15).toFixed(1)}" fill="${c.hex}" font-size="10" opacity="0.92">${escHtml(rawTime)}</text>
+      ` : ''}
+    </g>`;
+  });
+
+  // 右下角 3D 远近景深快捷缩放小钮
+  html += `<g transform="translate(746, 326)" style="cursor:pointer" onclick="adjust3DZoom(0.22)">
+    <circle r="14" fill="rgba(16,38,68,0.82)" stroke="rgba(182,226,252,0.45)"/><text y="4.5" text-anchor="middle" fill="#eaf6ff" font-size="15" font-weight="700">+</text>
+  </g>
+  <g transform="translate(712, 326)" style="cursor:pointer" onclick="adjust3DZoom(-0.22)">
+    <circle r="14" fill="rgba(16,38,68,0.82)" stroke="rgba(182,226,252,0.45)"/><text y="4" text-anchor="middle" fill="#eaf6ff" font-size="15" font-weight="700">−</text>
+  </g>`;
+
+  svg.innerHTML = html;
+}
+
+function adjust3DZoom(delta) {
+  state.zoom3D = Math.max(0.65, Math.min(2.15, state.zoom3D + delta));
+  if (state.level === 2 && state.group3DMode) renderSymbolGroup();
+}
+
+function resetGroupFilters() {
+  state.currentSourceFilter = 'all';
+  state.currentColorFilter = 'all';
+  state.currentHostFilter = 'all';
+  state.currentTimeFilter = 'all';
+  renderSymbolGroup();
+}
+
+function setGroupSourceFilter(sk) {
+  state.currentSourceFilter = state.currentSourceFilter === sk ? 'all' : sk;
+  renderSymbolGroup();
+}
+
+function setGroupColorFilter(ck) {
+  state.currentColorFilter = state.currentColorFilter === ck ? 'all' : ck;
+  renderSymbolGroup();
+}
+
+function setGroupHostFilter(hostName) {
+  state.currentHostFilter = state.currentHostFilter === hostName ? 'all' : hostName;
+  renderSymbolGroup();
+}
+
+function setGroupTimeFilter(tk) {
+  state.currentTimeFilter = state.currentTimeFilter === tk ? 'all' : tk;
+  renderSymbolGroup();
+}
+
+/* ==================== 视图二展开：五志六色星云 2D 散开查阅（3.3.3） ==================== */
+function openNebula2D(colorKey) {
+  state.level = 25;
+  state.currentNebulaColor = colorKey;
+  syncLayerVisibility();
+  renderNebula2D();
+}
+
+function renderNebula2D() {
+  const c = EMOTION_COLORS[state.currentNebulaColor] || EMOTION_COLORS.wenyu;
+  const list = allStars.filter(s => !isArchived(s) && starColorKey(s) === state.currentNebulaColor);
+  const total = Math.max(1, allStars.filter(s => !isArchived(s)).length);
+  const pct = Math.round((list.length / total) * 100);
+  document.getElementById('banner-title').textContent = `${c.label} · 星云`;
+  document.getElementById('nebula-progress-label').textContent = `${c.label}：共 ${list.length} 颗记忆星辰（占 ${pct}%）`;
+
+  const svg = document.getElementById('nebula-2d-svg');
+  let html = `<defs>
+    <radialGradient id="nebulaBg" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="${c.glow.replace('0.52','0.24').replace('0.56','0.24').replace('0.50','0.24')}"/>
+      <stop offset="100%" stop-color="rgba(10,29,56,0)"/>
+    </radialGradient>
+  </defs>
+  <ellipse cx="430" cy="200" rx="340" ry="150" fill="url(#nebulaBg)"/>`;
+
+  if (list.length === 0) {
+    html += `<text x="430" y="205" text-anchor="middle" fill="#b4d5ee" font-size="14.5">此色星云静待第一颗记忆落星</text>`;
+    svg.innerHTML = html;
+    return;
+  }
+
+  const slots = [
+    [190,120],[430,105],[650,130],[270,215],[530,210],[170,290],[410,295],[640,285]
+  ];
+  const pts = list.map((_, i) => slots[i % slots.length]);
+  if (pts.length > 1) {
+    html += `<polyline points="${pts.map(p=>p.join(',')).join(' ')}" fill="none" stroke="${c.hex}" stroke-opacity="0.28" stroke-width="1.1" stroke-dasharray="4 5"/>`;
+  }
+  list.forEach((s, i) => {
+    const [x, y] = pts[i];
+    const sym = SYMBOLS[starSymbolOf(s)] || SYMBOLS.qinglong;
+    const dStr = (s.created_at || s.createdAt || '').slice(5, 10);
+    html += `<g style="cursor:pointer" onclick="openStarDirectly('${escHtml(s.id)}', 25)">
+      <circle cx="${x}" cy="${y}" r="20" fill="${c.glow}" opacity="0.45"/>
+      <circle cx="${x}" cy="${y}" r="6.5" fill="${c.hex}" stroke="#fff" stroke-width="1.8"/>
+      <text x="${x+14}" y="${y+3}" fill="#faf5e8" font-size="13.5" font-weight="600">${escHtml(s.title)}</text>
+      <text x="${x+14}" y="${y+19}" fill="rgba(198,226,246,0.82)" font-size="11">${escHtml(dStr)} · ${sym.name}${escHtml(starHostOf(s))}</text>
+    </g>`;
+  });
+  svg.innerHTML = html;
+}
+
+/* ==================== 第三层：单宿古星官记忆星群 + 柔和详情画卷（对照复刻图 13） ==================== */
+function enterHost(symKey, hostName, preselectStarId, fromLevel) {
+  state.prevLevelBeforeHost = fromLevel || (state.level === 2 ? 2 : 1);
+  state.level = 3;
+  state.currentSymbol = symKey;
+  state.currentHost = hostName;
+  const hostStars = starsForHost(hostName);
+  const directTarget = preselectStarId ? allStars.find(x => x.id === preselectStarId) : null;
+  state.selectedStarId = directTarget ? directTarget.id : (hostStars.length > 0 ? hostStars[0].id : null);
+  state.draftReviewColor = null;
+  state.draftReviewEmo = null;
+  syncLayerVisibility();
+  renderHostCluster();
+  if (state.selectedStarId) {
+    postBridge('onUserAction', { action: 'fetchTranscript', starId: state.selectedStarId });
+  }
+}
+
+function renderHostCluster() {
+  if (!state.currentHost) {
+    document.getElementById('banner-title').textContent = '未归宿';
+    document.getElementById('asterism-svg').replaceChildren();
+    renderStarDetailDrawer();
+    return;
+  }
+  const sym = SYMBOLS[state.currentSymbol] || SYMBOLS.qinglong;
+  document.getElementById('banner-title').textContent = `${sym.name} · ${state.currentHost}`;
+  const selectedObj = allStars.find(x => x.id === state.selectedStarId);
+  let hostStars = starsForHost(state.currentHost);
+  if (selectedObj && isArchived(selectedObj) && !hostStars.some(x => x.id === selectedObj.id)) {
+    hostStars = [selectedObj, ...hostStars];
+  }
+  const svg = document.getElementById('asterism-svg');
+
+  // 对照复刻图 13（青龙·角宿）半透明月华蓝古星官剪影 + 柔和星芒渐晕（杜绝生硬实色圆圈）
+  let defsHtml = `<defs>
+    <filter id="silGlow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="0" stdDeviation="10" flood-color="#9ad4ff" flood-opacity="0.48"/>
+    </filter>
+    <filter id="starBloom" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>`;
+  Object.entries(EMOTION_COLORS).forEach(([k, v]) => {
+    defsHtml += `<radialGradient id="halo_${k}" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="${v.hex}" stop-opacity="0.65"/>
+      <stop offset="45%" stop-color="${v.hex}" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="${v.hex}" stop-opacity="0"/>
+    </radialGradient>`;
+  });
+  defsHtml += `</defs>`;
+  let html = defsHtml;
+
+  if (!state.onlyLit) {
+    html += `
+      <g opacity="0.66" filter="url(#silGlow)">
+        <!-- 精致重檐古城阙衡门剪影（复刻图 13 韵味） -->
+        <path d="M108,292 L134,232 L152,232 L144,218 L178,208 L206,194 L302,194 L330,208 L364,218 L356,232 L374,232 L398,292 L322,292 L322,252 A32,32 0 0,0 258,252 L258,292 Z"
+              fill="rgba(16,42,78,0.74)" stroke="rgba(182,224,255,0.34)" stroke-width="1.15"/>
+        <!-- 古铜周鼎星官剪影 -->
+        <path d="M358,64 Q388,58 418,64 L414,88 Q388,108 362,88 Z M370,96 L368,112 M406,96 L408,112"
+              fill="rgba(16,42,78,0.72)" stroke="rgba(182,224,255,0.34)" stroke-width="1.2"/>
+        <!-- 祥瑞云龙剪影 -->
+        <path d="M290,142 Q326,118 368,136 Q348,158 308,158 Q296,154 290,142 Z"
+              fill="rgba(16,42,78,0.70)" stroke="rgba(182,224,255,0.34)" stroke-width="1.1"/>
+        <!-- 南门星阙剪影 -->
+        <path d="M204,352 L226,326 L312,326 L334,352 L294,352 L294,338 A18,18 0 0,0 244,338 L244,352 Z"
+              fill="rgba(16,42,78,0.68)" stroke="rgba(182,224,255,0.30)" stroke-width="1.05"/>
+        <!-- 伴随古星官微尘细线 -->
+        <polyline points="154,238 228,206 276,240 318,220 356,264" fill="none" stroke="rgba(220,238,255,0.28)" stroke-width="0.9"/>
+        <circle cx="154" cy="238" r="2" fill="#e8f5ff" opacity="0.65"/>
+        <circle cx="228" cy="206" r="2.2" fill="#e8f5ff" opacity="0.7"/>
+        <circle cx="318" cy="220" r="2" fill="#e8f5ff" opacity="0.65"/>
+        <circle cx="356" cy="264" r="2" fill="#e8f5ff" opacity="0.65"/>
+      </g>`;
+  }
+
+  // 拉开垂直间距避免任何单行标题撞车
+  const anchors = [
+    [164, 108], [268, 178], [148, 250], [296, 294], [190, 352], [352, 92], [356, 224]
+  ];
+
+  if (hostStars.length === 0) {
+    html += `<text x="275" y="192" text-anchor="middle" fill="#c6e2f8" font-size="15.5">「${escHtml(state.currentHost)}」尚待落星</text>
+             <text x="275" y="218" text-anchor="middle" fill="rgba(165,204,234,0.78)" font-size="12">在【灵境】与白泽倾谈后点击「凝星」即可点亮此宿</text>`;
+    svg.innerHTML = html;
+    document.getElementById('star-detail-drawer').classList.remove('open');
+    return;
+  }
+
+  const usedPts = hostStars.map((_, idx) => anchors[idx % anchors.length]);
+  if (usedPts.length > 1) {
+    html += `<polyline points="${usedPts.map(p=>p.join(',')).join(' ')}" fill="none" stroke="rgba(232,242,255,0.52)" stroke-width="1.15"/>`;
+  }
+
+  hostStars.forEach((s, idx) => {
+    const [x, y] = usedPts[idx];
+    const ck = starColorKey(s);
+    const c = EMOTION_COLORS[ck];
+    const isSel = s.id === state.selectedStarId;
+    const dateStr = (s.created_at || s.createdAt || '').slice(5, 10).replace('-', '/');
+    html += `<g style="cursor:pointer" onclick="selectHostStar('${escHtml(s.id)}')">
+      <circle cx="${x}" cy="${y}" r="${isSel ? 34 : 22}" fill="url(#halo_${ck})"/>
+      <circle cx="${x}" cy="${y}" r="${isSel ? 6.5 : 4.8}" fill="${c.hex}" stroke="#ffffff" stroke-width="${isSel ? 1.8 : 1.3}" filter="url(#starBloom)"/>
+      ${isSel ? `<path d="M${x},${y-13} L${x+1.8},${y-2} L${x+13},${y} L${x+1.8},${y+2} L${x},${y+13} L${x-1.8},${y+2} L${x-13},${y} L${x-1.8},${y-2} Z" fill="rgba(255,255,255,0.68)"/>` : ''}
+      <text x="${x+16}" y="${y+3}" fill="#ffffff" font-size="13.5" font-weight="${isSel?'600':'400'}" style="text-shadow:0 1px 8px rgba(4,12,26,0.9);">${escHtml(s.title)}</text>
+      <text x="${x+16}" y="${y+19}" fill="${c.hex}" font-size="11" opacity="0.95">${c.label} · ${escHtml(dateStr)}</text>
+    </g>`;
+  });
+
+  svg.innerHTML = html;
+  renderStarDetailDrawer();
+}
+
+function selectHostStar(starId) {
+  state.selectedStarId = starId;
+  state.draftReviewColor = null;
+  state.draftReviewEmo = null;
+  renderHostCluster();
+  postBridge('onUserAction', { action: 'fetchTranscript', starId });
+}
+
+function renderStarDetailDrawer() {
+  const drawer = document.getElementById('star-detail-drawer');
+  const s = allStars.find(item => item.id === state.selectedStarId);
+  if (!s) { drawer.classList.remove('open'); return; }
+  drawer.classList.add('open');
+
+  const cKey = state.draftReviewColor || starColorKey(s);
+  const c = EMOTION_COLORS[cKey];
+  const srcChannel = starSourceChannelOf(s);
+  const srcText = starSourceLabelOf(s);
+  const isDemoStar = !!(s.is_demo || s.isDemo);
+  const rawSceneTag = s.scene_tag || s.sceneTag || '';
+  const sceneTag = rawSceneTag && rawSceneTag !== srcText ? rawSceneTag : '';
+  const classic = s.classic_note || s.classicNote || '';
+  const envText = s.env_snapshot_text || s.envSnapshotText || s.env_snapshot || s.envSnapshot || '';
+  const hr = s.heart_rate || s.heartRate;
+  const cap = s.capture_desc || s.captureDesc || '';
+  const fav = isFav(s);
+  const archived = isArchived(s);
+  const turns = Array.isArray(s.transcript) ? s.transcript : [];
+  const reviews = Array.isArray(s.reviews) ? s.reviews : [];
+  const sceneImgs = collectStarSceneImages(s);
+  const recordedSummary = String(s.summary || '').trim();
+  const sourceTitle = srcChannel === 'diary' ? '回到手札' : '回到对话';
+  const turnLabel = srcChannel === 'diary' ? '手札原文' : '对话原文';
+  const mediaList = Array.isArray(s.media_items) ? s.media_items : (Array.isArray(s.mediaItems) ? s.mediaItems : []);
+
+  let audioCount = 0, videoCount = 0;
+  mediaList.forEach(m => {
+    const k = String((m && m.kind) || '').toLowerCase();
+    if (k === 'audio' || k === 'voice') audioCount++;
+    else if (k === 'video') videoCount++;
+  });
+  const mediaBadgesHtml = [
+    sceneImgs.length > 0 ? `影像 ${sceneImgs.length} 张` : '',
+    audioCount > 0 ? `语音 ${audioCount} 段` : '',
+    videoCount > 0 ? `视频 ${videoCount} 段` : ''
+  ].filter(Boolean).join(' · ');
+
+  let colorDots = '';
+  Object.entries(EMOTION_COLORS).forEach(([k, v]) => {
+    colorDots += `<div class="color-dot-btn ${k===cKey?'sel':''}" style="background:${v.hex}" title="${v.label}" onclick="pickReviewColor('${k}','${v.emo}')"></div>`;
+  });
+
+  const hasHrInEnv = envText && (envText.includes('心率') || envText.toUpperCase().includes('BPM'));
+  const snapshotLines = [
+    envText ? `<div class="scene-item">环境体征：${escHtml(envText)}</div>` : '',
+    (hr && !hasHrInEnv) ? `<div class="scene-item">探脉心率：${escHtml(hr)} 次/分</div>` : '',
+    cap ? `<div class="scene-item">场景小记：${escHtml(cap)}</div>` : ''
+  ].filter(Boolean).join('');
+
+  const sceneGalleryHtml = sceneImgs.length > 0 ? `
+    <div class="section-block">
+      <div class="section-label">${srcChannel === 'desk_device' ? '桌搭抓拍' : '当时影像'}</div>
+      <div class="scene-photo-strip">
+        ${sceneImgs.map((imgUrl, idx) => `
+          <div class="scene-thumb-wrap" onclick="openPhotoLightbox(${idx})">
+            <img class="scene-thumb-img" src="${escHtml(imgUrl)}" loading="lazy" alt="当时场景影像" onerror="this.parentElement.style.display='none'" />
+          </div>
+        `).join('')}
+      </div>
+    </div>
+  ` : '';
+
+  const userSpeakerLabel = srcChannel === 'desk_device' ? '桌搭收音' : (srcChannel === 'diary' ? '手札记录' : '我');
+  const turnsHtml = turns.length > 0
+    ? turns.map(t => {
+        const isAi = t.role === 'assistant';
+        const turnText = t.text != null ? t.text : (t.content || '');
+        const turnTime = String(t.time || t.created_at || '').slice(-14).match(/\d{2}:\d{2}/)?.[0] || String(t.time || '').slice(0, 8);
+        const turnImgs = isDemoStar && srcChannel === 'desk_device' ? [] : getTurnImages(t);
+        const turnPicsHtml = turnImgs.length > 0 ? `
+          <div class="turn-photo-row">
+            ${turnImgs.map(u => `<img class="turn-thumb-img" src="${escHtml(u)}" loading="lazy" alt="对话附图" onclick="openPhotoByUrl('${encodeURIComponent(u)}')" onerror="this.style.display='none'" />`).join('')}
+          </div>
+        ` : '';
+        return `<div class="turn-item">
+          <span class="turn-role ${isAi ? 'ai' : ''}">${isAi ? '白泽' : userSpeakerLabel}</span>${escHtml(turnText)}${turnTime ? `<span class="turn-time">${escHtml(turnTime)}</span>` : ''}
+          ${turnPicsHtml}
+        </div>`;
+      }).join('')
+    : '';
+
+  const timelineHtml = reviews.length > 0
+    ? reviews.map(r => {
+        const rc = EMOTION_COLORS[r.new_color || r.newColor] || EMOTION_COLORS.wenyu;
+        const rt = (r.reviewed_at || r.reviewedAt || '').slice(5, 16).replace('T', ' ');
+        return `<div class="timeline-item"><span style="color:${rc.hex};">● ${rc.label}</span> · ${escHtml(rt)} — ${escHtml(r.new_note || r.newNote || '重评心境')}</div>`;
+      }).join('')
+    : '';
+
+  const inlineEnvMeta = (!snapshotLines && envText) ? escHtml(envText) : '';
+  const metaParts = [
+    srcText,
+    sceneTag ? escHtml(sceneTag) : '',
+    inlineEnvMeta,
+    c ? `<span style="color:${c.hex};">${c.label}</span>` : "",
+    isDemoStar ? `<span style="color:rgba(182,206,230,0.56);">演示样例</span>` : ''
+  ].filter(Boolean).join('  ·  ');
+
+  drawer.innerHTML = `
+    <div class="drawer-scroll-body">
+      <div class="drawer-head-row">
+        <div class="detail-title">${escHtml(s.title)}</div>
+        <div class="icon-tools">
+          <button class="icon-tool-btn ${fav?'active':''}" onclick="toggleFavStar('${escHtml(s.id)}')">${fav?'已藏':'收藏'}</button>
+          <button class="icon-tool-btn" onclick="openRenameModal('${escHtml(s.id)}')">改名</button>
+          <button class="icon-tool-btn" onclick="toggleArchiveSea('${escHtml(s.id)}')">${archived?'出星海':'沉海'}</button>
+          <button class="icon-tool-btn" onclick="deleteCurrentStar('${escHtml(s.id)}')">移除</button>
+        </div>
+      </div>
+
+      <div class="meta-line">${metaParts}</div>
+
+      ${classic ? `<div class="classic-quote">${escHtml(classic)}</div>` : ''}
+      ${recordedSummary ? '<div class="section-label scene-summary-label">当时的事</div><div class="detail-summary">' + escHtml(recordedSummary) + '</div>' : ''}
+      ${mediaBadgesHtml ? `<div class="diary-media-row">${mediaBadgesHtml}</div>` : ''}
+
+      ${sceneGalleryHtml}
+
+      ${snapshotLines ? `<div class="section-block"><div class="section-label">当时记录</div>${snapshotLines}</div>` : ''}
+
+      ${turnsHtml ? '<details class="section-block" ' + (recordedSummary ? '' : 'open') + '><summary class="section-label">' + turnLabel + '</summary><div class="transcript-scroll">' + turnsHtml + '</div></details>' : (!recordedSummary && !sceneImgs.length && !snapshotLines ? '<div class="section-block section-label">暂无原文</div>' : '')}
+
+      ${c ? `<div class="section-block">
+        <div class="section-label">回看改色</div>
+        <div class="recolor-row">${colorDots}</div>
+        <div class="review-input-row">
+          <input id="review-note-input" class="review-input" placeholder="记一句此刻心境…" />
+          <button class="review-save-btn" onclick="submitStarReview('${escHtml(s.id)}')">保存</button>
+        </div>
+        ${timelineHtml}
+      </div>` : ''}
+    </div>
+
+    <div class="drawer-sticky-footer">
+      <div class="action-btn-row">
+        ${srcChannel === 'diary' ? '' : `<button id="sync-desk-btn" class="act-btn soft" ${deskOnline ? '' : 'disabled'} onclick="continueChat('${escHtml(s.id)}','device')">${deskOnline ? '同步桌搭' : '桌搭未连接'}</button>`}
+        <button class="act-btn" onclick="openStarSource('${escHtml(s.id)}')">${sourceTitle}</button>
+      </div>
+    </div>
+  `;
+}
+
+function pickReviewColor(colorKey, emo) {
+  state.draftReviewColor = colorKey;
+  state.draftReviewEmo = emo;
+  renderStarDetailDrawer();
+}
+
+function submitStarReview(starId) {
+  const s = allStars.find(x => x.id === starId);
+  if (!s) return;
+  const color = state.draftReviewColor || starColorKey(s);
+  const emo = state.draftReviewEmo || EMOTION_COLORS[color].emo;
+  const noteEl = document.getElementById('review-note-input');
+  const note = noteEl ? noteEl.value.trim() : '';
+  s.color = color;
+  s.emotion_type = emo;
+  state.draftReviewColor = null;
+  state.draftReviewEmo = null;
+  postBridge('onUserAction', { action: 'review_color', starId, color, emotion: emo, note: note || '观星回看重评星色' });
+  renderHostCluster();
+}
+
+function openRenameModal(starId) {
+  const s = allStars.find(x => x.id === starId);
+  if (!s) return;
+  const inp = document.getElementById('rename-input');
+  inp.value = s.title || '';
+  inp.dataset.starId = starId;
+  document.getElementById('rename-modal').classList.add('open');
+}
+
+function submitRenameStar() {
+  const inp = document.getElementById('rename-input');
+  const starId = inp.dataset.starId;
+  const title = inp.value.trim();
+  document.getElementById('rename-modal').classList.remove('open');
+  if (!starId || !title) return;
+  const s = allStars.find(x => x.id === starId);
+  if (s) s.title = title;
+  postBridge('onUserAction', { action: 'rename_star', starId, title });
+  renderHostCluster();
+}
+
+function toggleFavStar(starId) {
+  postBridge('onUserAction', { action: 'toggle_fav', starId });
+}
+
+function toggleArchiveSea(starId) {
+  postBridge('onUserAction', { action: 'toggle_archive_sea', starId });
+}
+
+function deleteCurrentStar(starId) {
+  const s = allStars.find(x => x.id === starId);
+  postBridge('onUserAction', { action: 'delete_star', starId, title: s ? s.title : '' });
+}
+
+function continueChat(starId, channel) {
+  const s = allStars.find(x => x.id === starId);
+  postBridge('onUserAction', {
+    action: channel === 'app' ? 'continue_app' : 'continue_device',
+    starId,
+    title: s ? s.title : ''
+  });
+}
+
+function openStarSource(starId) {
+  postBridge('onUserAction', { action: 'open_source', starId });
+}
+
+function openStarDirectly(starId, fromLevel) {
+  const s = allStars.find(x => x.id === starId);
+  if (!s) return;
+  enterHost(starSymbolOf(s), starHostOf(s), s.id, fromLevel || state.level);
+}
+
+function onCenterPalaceClick() {
+  openNebula2D('wenyu');
+}
+
+/* ==================== 控件与导航切换 ==================== */
+function syncLayerVisibility() {
+  document.getElementById('layer-dome').classList.toggle('active', state.level === 1);
+  document.getElementById('layer-group').classList.toggle('active', state.level === 2);
+  document.getElementById('layer-nebula').classList.toggle('active', state.level === 25);
+  document.getElementById('layer-host').classList.toggle('active', state.level === 3);
+  document.getElementById('slider-wrap').style.display = state.level === 1 ? 'flex' : 'none';
+  document.getElementById('zoom-btn').style.display = state.level === 1 ? 'flex' : 'none';
+  document.getElementById('top-tools').style.display = state.level === 1 ? 'flex' : 'none';
+  if (state.level === 1) document.getElementById('banner-title').textContent = '观星图谱';
+}
+
+function handleTopRightClose() {
+  if (state.level === 3) {
+    state.level = state.prevLevelBeforeHost || 2;
+    syncLayerVisibility();
+    renderCurrent();
+  } else if (state.level === 2 || state.level === 25) {
+    state.level = 1;
+    syncLayerVisibility();
+    renderDome();
+  } else {
+    postBridge('navigateBack', {});
+  }
+}
+
+function toggleEyeMode() {
+  state.onlyLit = !state.onlyLit;
+  const btn = document.getElementById('eye-btn');
+  btn.classList.toggle('dimmed', state.onlyLit);
+  document.getElementById('eye-svg').innerHTML = state.onlyLit
+    ? `<path d="M3 12c2.5 4 6 6 9 6s6.5-2 9-6"/><line x1="4" y1="4" x2="20" y2="20"/>`
+    : `<path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3.2"/>`;
+  renderCurrent();
+}
+
+function toggleZoom() {
+  state.zoom2x = !state.zoom2x;
+  document.getElementById('zoom-btn').textContent = state.zoom2x ? '×2' : '×1';
+  applyDomeTransform();
+}
+
+function switchDomeMode(mode) {
+  state.domeMode = mode;
+  document.getElementById('tab-symbols').classList.toggle('active', mode === 'symbols');
+  document.getElementById('tab-emotions').classList.toggle('active', mode === 'emotions');
+  document.getElementById('tab-sea').classList.toggle('active', mode === 'sea');
+  document.getElementById('tab-unassigned').classList.toggle('active', mode === 'unassigned');
+  renderDome();
+}
+
+function toggleSeaView() {
+  switchDomeMode(state.domeMode === 'sea' ? 'symbols' : 'sea');
+}
+
+function onSearchInput(val) {
+  state.searchQuery = val;
+  state.domeMode = val.trim() ? 'search' : 'symbols';
+  document.getElementById('tab-symbols').classList.toggle('active', state.domeMode === 'symbols');
+  document.getElementById('tab-emotions').classList.remove('active');
+  document.getElementById('tab-sea').classList.remove('active');
+  document.getElementById('tab-unassigned').classList.remove('active');
+  renderDome();
+}
+
+function openCalendarModal() {
+  const grid = document.getElementById('calendar-grid');
+  let html = '';
+  Object.entries(SYMBOLS).forEach(([symKey, sym]) => {
+    html += `<div class="cal-row"><div style="font-weight:600;color:${sym.stroke};font-size:13px;">${sym.name}</div>`;
+    sym.hosts.forEach(h => {
+      const lit = starsForHost(h.name).length > 0;
+      html += `<div class="cal-cell ${lit?'lit':''}" onclick="document.getElementById('calendar-modal').classList.remove('open');enterHost('${symKey}','${h.name}',null,1)">${h.short}</div>`;
+    });
+    html += `</div>`;
+  });
+  grid.innerHTML = html;
+  document.getElementById('calendar-modal').classList.add('open');
+}
+
+function renderCurrent() {
+  if (state.level === 1) applyDomeTransform();
+  else if (state.level === 2) renderSymbolGroup();
+  else if (state.level === 25) renderNebula2D();
+  else renderHostCluster();
+}
+
+// 右侧拉杆与手指拨盘旋转 0°~360°
+(function initSliderAndDrag() {
+  const track = document.getElementById('slider-track');
+  const thumb = document.getElementById('slider-thumb');
+  let dragging = false;
+
+  function updateFromY(clientY) {
+    const rect = track.getBoundingClientRect();
+    let ratio = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
+    thumb.style.top = (ratio * 100) + '%';
+    state.rotationDeg = Math.round(ratio * 360);
+    applyDomeTransform();
+  }
+
+  thumb.addEventListener('pointerdown', e => { dragging = true; thumb.setPointerCapture(e.pointerId); });
+  thumb.addEventListener('pointermove', e => { if (dragging) updateFromY(e.clientY); });
+  thumb.addEventListener('pointerup', () => { dragging = false; });
+  track.addEventListener('click', e => updateFromY(e.clientY));
+
+  const vp = document.getElementById('dome-viewport');
+  let wheelDrag = false, startAngle = 0, baseRot = 0;
+  vp.addEventListener('pointerdown', e => {
+    if (state.level !== 1 || e.target.closest('g[onclick]')) return;
+    wheelDrag = true;
+    const cx = window.innerWidth / 2, cy = window.innerHeight / 2;
+    startAngle = Math.atan2(e.clientY - cy, e.clientX - cx) * 180 / Math.PI;
+    baseRot = state.rotationDeg;
+  });
+  window.addEventListener('pointermove', e => {
+    if (!wheelDrag) return;
+    const cx = window.innerWidth / 2, cy = window.innerHeight / 2;
+    const cur = Math.atan2(e.clientY - cy, e.clientX - cx) * 180 / Math.PI;
+    state.rotationDeg = ((baseRot + (cur - startAngle)) % 360 + 360) % 360;
+    thumb.style.top = ((state.rotationDeg / 360) * 100) + '%';
+    applyDomeTransform();
+  });
+  window.addEventListener('pointerup', () => { wheelDrag = false; });
+
+  // 内层 3D 星穹：单指 360° 全角度旋转 + 双指无级缩放景深
+  const gWrap = document.getElementById('group-canvas-wrap');
+  const activePointers = new Map();
+  let lastPinchDist = 0;
+  let drag3DLast = null;
+
+  gWrap.addEventListener('pointerdown', e => {
+    if (state.level !== 2 || !state.group3DMode || e.target.closest('g[onclick]')) return;
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (activePointers.size === 1) {
+      drag3DLast = { x: e.clientX, y: e.clientY };
+    } else if (activePointers.size === 2) {
+      const pts = Array.from(activePointers.values());
+      lastPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    }
+  });
+  window.addEventListener('pointermove', e => {
+    if (!activePointers.has(e.pointerId) || state.level !== 2 || !state.group3DMode) return;
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (activePointers.size === 2) {
+      const pts = Array.from(activePointers.values());
+      const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      if (lastPinchDist > 10) {
+        state.zoom3D = Math.max(0.65, Math.min(2.15, state.zoom3D * (dist / lastPinchDist)));
+        renderSymbolGroup();
+      }
+      lastPinchDist = dist;
+    } else if (activePointers.size === 1 && drag3DLast) {
+      const dx = e.clientX - drag3DLast.x;
+      const dy = e.clientY - drag3DLast.y;
+      drag3DLast = { x: e.clientX, y: e.clientY };
+      state.rot3DYaw = (state.rot3DYaw + dx * 0.45) % 360;
+      state.rot3DPitch = Math.max(-72, Math.min(72, state.rot3DPitch - dy * 0.35));
+      renderSymbolGroup();
+    }
+  });
+  const clearPtr = e => {
+    activePointers.delete(e.pointerId);
+    if (activePointers.size < 2) lastPinchDist = 0;
+    if (activePointers.size === 0) drag3DLast = null;
+  };
+  window.addEventListener('pointerup', clearPtr);
+  window.addEventListener('pointercancel', clearPtr);
+})();
+
+// 细碎柔光金银星尘呼吸粒子
+(function initTwinkle() {
+  const c = document.getElementById('twinkle-canvas');
+  const ctx = c.getContext('2d');
+  let pts = [];
+  function resize() {
+    c.width = window.innerWidth; c.height = window.innerHeight;
+    pts = Array.from({length: 52}, () => ({
+      x: Math.random() * c.width, y: Math.random() * c.height,
+      r: Math.random() * 1.45 + 0.45, p: Math.random() * Math.PI * 2,
+      gold: Math.random() > 0.48
+    }));
+  }
+  resize(); window.addEventListener('resize', resize);
+  function draw() {
+    ctx.clearRect(0, 0, c.width, c.height);
+    const t = Date.now() * 0.0016;
+    pts.forEach(s => {
+      const a = 0.2 + 0.5 * (0.5 + 0.5 * Math.sin(t + s.p));
+      ctx.fillStyle = s.gold ? `rgba(250,232,175,${a})` : `rgba(205,235,255,${a})`;
+      ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2); ctx.fill();
+    });
+    requestAnimationFrame(draw);
+  }
+  draw();
+})();
+
+renderDome();
+</script>
 </body>
 </html>
