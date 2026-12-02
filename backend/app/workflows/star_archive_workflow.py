@@ -12,7 +12,7 @@ from app.workflows.contracts import (
     MemoryItem,
     StarColor,
     StarHost,
-    WF2CareNote,
+    WF2CareDetail,
     WF2Input,
     WF2ProfileClues,
     WF2Result,
@@ -71,6 +71,7 @@ class StarArchiveWorkflow:
             source=req.source,
             star_time=req.client_time or utcnow(),
             classic_note=_CLASSIC_NOTES["wenyu"],
+            care_note="本次凝星已按温和默认归档保留，建议放松肩颈、喝杯温水休整片刻。",
         )
 
     async def run(self, req: WF2Input) -> WF2Result:
@@ -87,7 +88,7 @@ class StarArchiveWorkflow:
                 archived=False,
                 reason="guest_session",
                 star=None,
-                memory_updates=[],
+                memories=[],
             )
 
         if not user_texts:
@@ -96,7 +97,7 @@ class StarArchiveWorkflow:
                 archived=False,
                 reason="insufficient_content",
                 star=None,
-                memory_updates=[],
+                memories=[],
             )
 
         joined = " ".join(user_texts)
@@ -106,7 +107,7 @@ class StarArchiveWorkflow:
                 archived=False,
                 reason="control_only",
                 star=None,
-                memory_updates=[],
+                memories=[],
             )
 
         try:
@@ -119,6 +120,13 @@ class StarArchiveWorkflow:
                 f"你在本次倾谈中提到“{joined[:60]}”。"
                 "这段感受已被细心收进星野，之后随时可以回看重评或发起引星续谈。"
             )
+            late_night = bool(req.client_time and (req.client_time.hour >= 23 or req.client_time.hour < 5))
+            care_note_text = (
+                "建议睡前减少屏幕刺激，配合四七八呼吸（AC-BREATHE-478）与温水放松。"
+                if scene_tag == "bedtime"
+                else "宜适度离开屏幕起身活动，按揉内关或太冲穴 2 分钟舒展身心。"
+            )
+
             star = WF2StarPayload(
                 title=title,
                 summary=summary,
@@ -131,16 +139,17 @@ class StarArchiveWorkflow:
                 source=req.source,
                 star_time=req.client_time or utcnow(),
                 classic_note=_CLASSIC_NOTES[color],
-                care_note=WF2CareNote(
+                care_note=care_note_text,
+                care_detail=WF2CareDetail(
                     acupoint_code="AC-BREATHE-478" if scene_tag == "bedtime" else None,
-                    late_night_flag=bool(req.client_time and (req.client_time.hour >= 23 or req.client_time.hour < 5)),
+                    late_night_flag=late_night,
                 ),
             )
 
-            memory_updates: list[MemoryItem] = []
+            memories: list[MemoryItem] = []
             stress_keywords: list[str] = []
             if any(k in joined for k in ("加班", "失眠", "睡不好", "压力")):
-                memory_updates.append(
+                memories.append(
                     MemoryItem(
                         type="ongoing_stress",
                         content=f"近期存在疲惫或睡眠困扰：{user_texts[0][:30]}",
@@ -156,7 +165,7 @@ class StarArchiveWorkflow:
                 archived=True,
                 reason=None,
                 star=star,
-                memory_updates=memory_updates,
+                memories=memories,
                 profile_clues=WF2ProfileClues(
                     stress_keywords=stress_keywords,
                     suggested_ignore_foods=[],
@@ -170,7 +179,7 @@ class StarArchiveWorkflow:
                 reason="llm_degraded_fallback",
                 error_code="llm_failed",
                 star=self._fallback_star(req, user_texts),
-                memory_updates=[],
+                memories=[],
             )
 
 

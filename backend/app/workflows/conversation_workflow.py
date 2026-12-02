@@ -95,11 +95,19 @@ class ConversationWorkflow:
         midpoint = max(1, len(reply) // 2)
         return ([reply[:midpoint], reply[midpoint:]], "calm", "calm", None)
 
-    async def stream(self, req: WF1Input) -> AsyncIterator[WF1Event]:
-        """正式流式入口：始终遵循 ``meta -> text_delta/control_cmd -> response_meta``。
+    async def _iter_text_chunks(self, chunks: list[str]) -> AsyncIterator[str]:
+        """异步分片产出钩子，便于后续接入真实 LLM 流式迭代器与单测注入中途故障。"""
+        for chunk in chunks:
+            if chunk:
+                yield chunk
 
-        异常约定：内部捕获所有异常，不向外抛未捕获异常；失败时先发出 ``error`` 事件，
-        若尚未输出正文则由本方法统一补发温和兜底 ``text_delta`` + ``response_meta(degraded=True)``。
+    async def stream(self, req: WF1Input) -> AsyncIterator[WF1Event]:
+        """正式流式入口（对齐 ``docs/api/sse-events.md`` 互斥约束）。
+
+        事件顺序：
+        - 正常：`meta -> (text_delta | control_cmd)* -> response_meta`
+        - 首字前异常降级：`meta -> text_delta(兜底文案) -> response_meta(degraded=True, error_code=...)`
+        - 流式输出中途异常：`meta -> text_delta* -> error(partial=True)`（不发 ``response_meta``，A 侧不落脏消息）
         """
         emitted_text = False
         yield WF1MetaEvent(
@@ -124,12 +132,13 @@ class ConversationWorkflow:
                     emotion_tag="high_risk",
                     risk_level="high",
                     safety_intercepted=True,
+                    side_effects=[],
                 )
                 return
 
             chunks, expression, emotion_tag, action_card_code = self._build_mock_chunks(req)
 
-            # 2. 若桌搭在线且触发设备端陪伴，示范下发标准三类控制指令之一
+            # 2. 若桌搭在线且触发设备端陪伴，下发标准三类控制指令之一（A 侧内部执行，不转发 SSE）
             if req.device_context and req.device_context.online and req.channel == "device":
                 yield WF1ControlCmdEvent(
                     request_id=req.request_id,
@@ -139,10 +148,9 @@ class ConversationWorkflow:
                 )
 
             # 3. 流式吐出纯净口语正文分片
-            for chunk in chunks:
-                if chunk:
-                    emitted_text = True
-                    yield WF1TextDeltaEvent(request_id=req.request_id, text=chunk)
+            async for chunk in self._iter_text_chunks(chunks):
+                emitted_text = True
+                yield WF1TextDeltaEvent(request_id=req.request_id, text=chunk)
 
             # 4. 收尾元信息
             yield WF1ResponseMetaEvent(
@@ -156,28 +164,33 @@ class ConversationWorkflow:
                 safety_intercepted=False,
                 degraded=False,
                 memory_updates=[],
+                side_effects=[],
             )
         except Exception:
-            yield WF1ErrorEvent(
-                request_id=req.request_id,
-                code="llm_failed",
-                message="工作流内部异常，已切换兜底回复",
-                retryable=not emitted_text,
-                partial=emitted_text,
-            )
             if not emitted_text:
+                # 首字前失败：不发 error，直接走温和兜底并标 degraded=True（与 response_meta 互斥规则一致）
                 yield WF1TextDeltaEvent(request_id=req.request_id, text=FALLBACK_REPLY_TEXT)
-            yield WF1ResponseMetaEvent(
-                request_id=req.request_id,
-                session_id=req.session_id,
-                expression="calm",
-                action_card_id=None,
-                action_card_code=None,
-                emotion_tag="calm",
-                risk_level="low",
-                degraded=True,
-                error_code="llm_failed",
-            )
+                yield WF1ResponseMetaEvent(
+                    request_id=req.request_id,
+                    session_id=req.session_id,
+                    expression="calm",
+                    action_card_id=None,
+                    action_card_code=None,
+                    emotion_tag="calm",
+                    risk_level="low",
+                    degraded=True,
+                    error_code="llm_failed",
+                    side_effects=[],
+                )
+            else:
+                # 已输出部分正文后中途断连：仅发 error(partial=True)，不发 response_meta
+                yield WF1ErrorEvent(
+                    request_id=req.request_id,
+                    code="llm_failed",
+                    message="工作流中途中断，未完成生成",
+                    retryable=False,
+                    partial=True,
+                )
 
 
 conversation_workflow = ConversationWorkflow()

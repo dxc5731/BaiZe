@@ -1,5 +1,11 @@
 {
-  "contract_version": "1.0.0-rc1",
+  "contract_version": "1.0.0",
+  "wf1_input_minimal": {
+    "request_id": "req-20261202-0000",
+    "user_id": "b1f0c2e4-1111-4444-8888-000000000001",
+    "session_id": "5d7a9b31-2222-4444-8888-000000000002",
+    "message": "今天有点累"
+  },
   "wf1_input": {
     "request_id": "req-20261202-0001",
     "user_id": "b1f0c2e4-1111-4444-8888-000000000001",
@@ -48,6 +54,31 @@
     "star_context": null,
     "client_time": "2026-12-02T19:52:00+08:00"
   },
+  "wf1_side_effects_all_types": [
+    {
+      "type": "rename_wake_word",
+      "wake_word": "小团子"
+    },
+    {
+      "type": "create_reminder",
+      "trigger_time": "2026-12-02T21:00:00+08:00",
+      "text": "九点到啦，记得用温水泡脚放松一下",
+      "reminder_type": "strong"
+    },
+    {
+      "type": "set_vision_privacy",
+      "action": "close"
+    },
+    {
+      "type": "play_audio",
+      "track_code": "yu",
+      "action": "play"
+    },
+    {
+      "type": "request_hd_capture",
+      "reason": "用户请求查看药盒说明小字，需高清定格补拍"
+    }
+  ],
   "wf1_stream_events_normal": [
     {
       "event": "meta",
@@ -90,7 +121,14 @@
       "degraded": false,
       "error_code": null,
       "memory_updates": [],
-      "side_effects": null,
+      "side_effects": [
+        {
+          "type": "create_reminder",
+          "trigger_time": "2026-12-02T22:30:00+08:00",
+          "text": "记得早点放下手机准备休息",
+          "reminder_type": "strong"
+        }
+      ],
       "finished_at": "2026-12-02T11:52:05+00:00"
     }
   ],
@@ -101,14 +139,6 @@
       "session_id": "5d7a9b31-2222-4444-8888-000000000002",
       "model": "baize-wf1",
       "started_at": "2026-12-02T11:55:00+00:00"
-    },
-    {
-      "event": "error",
-      "request_id": "req-20261202-0002",
-      "code": "wf_timeout",
-      "message": "模型响应超时，已切换温和兜底回复",
-      "retryable": true,
-      "partial": false
     },
     {
       "event": "text_delta",
@@ -128,8 +158,30 @@
       "degraded": true,
       "error_code": "wf_timeout",
       "memory_updates": [],
-      "side_effects": null,
+      "side_effects": [],
       "finished_at": "2026-12-02T11:55:11+00:00"
+    }
+  ],
+  "wf1_stream_events_midstream_error": [
+    {
+      "event": "meta",
+      "request_id": "req-20261202-0003",
+      "session_id": "5d7a9b31-2222-4444-8888-000000000002",
+      "model": "baize-wf1",
+      "started_at": "2026-12-02T11:58:00+00:00"
+    },
+    {
+      "event": "text_delta",
+      "request_id": "req-20261202-0003",
+      "text": "听起来你这阵子"
+    },
+    {
+      "event": "error",
+      "request_id": "req-20261202-0003",
+      "code": "llm_failed",
+      "message": "上游流式连接意外中断",
+      "retryable": false,
+      "partial": true
     }
   ],
   "wf2_input": {
@@ -180,14 +232,15 @@
       "source": "app",
       "star_time": "2026-12-02T23:10:00+08:00",
       "classic_note": "《素问》：肾在志为恐，在色为玄，玄冥沉静，缓息以安神志。",
-      "care_note": {
-        "tea_suggestion": "桂圆酸枣仁温饮",
+      "care_note": "建议睡前减少屏幕刺激，配合四七八呼吸（AC-BREATHE-478）与温水放松。",
+      "care_detail": {
+        "tea_suggestion": "陈皮温水慢饮",
         "acupoint_code": "AC-BREATHE-478",
         "avg_heart_rate_bpm": null,
         "late_night_flag": true
       }
     },
-    "memory_updates": [
+    "memories": [
       {
         "type": "ongoing_stress",
         "content": "连续三天加班到 23 点后导致睡眠偏浅",
@@ -211,8 +264,19 @@
     "reason": "control_only",
     "error_code": null,
     "star": null,
-    "memory_updates": [],
+    "memories": [],
     "profile_clues": null
+  },
+  "wf3_input_onboarding_quiz": {
+    "request_id": "req-20261202-0019",
+    "user_id": "b1f0c2e4-1111-4444-8888-000000000001",
+    "trigger": "onboarding_quiz",
+    "quiz": {
+      "q1_cold_or_dry": "cold_hands",
+      "q2_comfort_style": "empathy_first",
+      "q3_sleep_time": "after_2330",
+      "q4_ignore_foods": ["香菜"]
+    }
   },
   "wf3_input": {
     "request_id": "req-20261202-0020",
@@ -289,19 +353,22 @@
         "breathing_effect_note": "正念呼吸后心率平均平复约 6.5 BPM"
       },
       "care_notes": {
-        "tea": "陈皮玫瑰温饮",
+        "tea": "陈皮温水慢饮",
         "diet": "三餐温热规律，晚间少生冷油腻（已避开：香菜）",
         "acupoint": "内关穴、太冲穴轻揉各 2 分钟（以微酸胀为度，皮肤破损处勿按）",
         "routine": "晚间 23:00 前进入放松流程，可配合 4 组四七八呼吸助眠"
       },
       "disclaimer": "以上内容基于日常倾谈与作息记录生成，仅作日常养生倾向参考，不作为临床医疗诊断依据。"
     },
-    "config_suggestions": {
-      "suggested_ignore_foods": ["牛奶"],
-      "suggested_sensitive_topics": [],
-      "initial_personality_tone": null,
-      "initial_empathy_ratio": null
-    },
+    "config_suggestions": [
+      {
+        "field": "ignore_foods",
+        "action": "append",
+        "value": "牛奶",
+        "reason": "从近期对话线索中识别到疑似不适食材，建议确认后加入忌口清单",
+        "requires_confirm": true
+      }
+    ],
     "memories": [
       {
         "type": "explicit_preference",
@@ -327,7 +394,7 @@
     "error_code": "wf_timeout",
     "retryable": true,
     "portrait": null,
-    "config_suggestions": null,
+    "config_suggestions": [],
     "memories": [],
     "evidence": [],
     "updated_at": "2026-12-02T15:10:35+00:00"

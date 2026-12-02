@@ -2,7 +2,7 @@
 
 职责边界：
 - 异步触发，与 WF2 凝星彻底解耦：WF3 失败/超时仅返回 ``status="failed"``，A 侧保留旧画像不覆盖，绝不影响凝星结果；
-- 非破坏性配置建议：不直接覆盖用户在【洞天】手动修改的 ``wake_word / dnd / personality_tone / empathy_ratio``。
+- 非破坏性配置建议：``config_suggestions`` 为列表，写入 ``user_profiles.config_suggestions``，不自动改写 ``user_configs``。
 """
 
 from app.workflows.contracts import (
@@ -11,7 +11,7 @@ from app.workflows.contracts import (
     ConstitutionPortrait,
     RhythmSummary,
     StressWordItem,
-    WF3ConfigSuggestions,
+    WF3ConfigSuggestion,
     WF3EvidenceItem,
     WF3Input,
     WF3Portrait,
@@ -82,7 +82,7 @@ class ProfileWorkflow:
             rhythm_score = max(35, min(95, 82 - late_nights * 8))
 
             ignore_foods = set(req.current_config.ignore_foods if req.current_config else [])
-            tea = "陈皮玫瑰温饮" if "玫瑰" not in ignore_foods else "温润炒麦芽茶"
+            tea = "陈皮温水慢饮" if "陈皮" not in ignore_foods else "温润白开水"
             diet = "三餐温热规律，晚间少生冷油腻"
             if ignore_foods:
                 diet += f"（已避开：{'、'.join(sorted(ignore_foods))}）"
@@ -113,17 +113,38 @@ class ProfileWorkflow:
                 ),
             )
 
-            suggested_foods = [
-                food
-                for food in (req.new_clues.suggested_ignore_foods if req.new_clues else [])
-                if food not in ignore_foods
-            ]
-            config_suggestions = WF3ConfigSuggestions(
-                suggested_ignore_foods=suggested_foods,
-                suggested_sensitive_topics=[],
-                initial_personality_tone="gentle" if req.trigger == "onboarding_quiz" else None,
-                initial_empathy_ratio=70 if req.trigger == "onboarding_quiz" else None,
-            )
+            suggestions: list[WF3ConfigSuggestion] = []
+            for food in req.new_clues.suggested_ignore_foods if req.new_clues else []:
+                if food not in ignore_foods:
+                    suggestions.append(
+                        WF3ConfigSuggestion(
+                            field="ignore_foods",
+                            action="append",
+                            value=food,
+                            reason="从近期对话线索中识别到疑似不适食材，建议确认后加入忌口清单",
+                            requires_confirm=True,
+                        )
+                    )
+
+            if req.trigger == "onboarding_quiz":
+                suggestions.extend(
+                    [
+                        WF3ConfigSuggestion(
+                            field="personality_tone",
+                            action="init_if_unset",
+                            value="gentle",
+                            reason="根据初见轻问卷偏好初始化默认陪伴语调",
+                            requires_confirm=False,
+                        ),
+                        WF3ConfigSuggestion(
+                            field="empathy_ratio",
+                            action="init_if_unset",
+                            value=70,
+                            reason="根据初见轻问卷作答初始化共情/建议天平",
+                            requires_confirm=False,
+                        ),
+                    ]
+                )
 
             evidence: list[WF3EvidenceItem] = []
             if req.trigger == "onboarding_quiz":
@@ -138,7 +159,7 @@ class ProfileWorkflow:
                 error_code=None,
                 retryable=False,
                 portrait=portrait,
-                config_suggestions=config_suggestions,
+                config_suggestions=suggestions,
                 memories=[],
                 evidence=evidence,
                 updated_at=utcnow(),
@@ -149,7 +170,7 @@ class ProfileWorkflow:
                 error_code="llm_failed",
                 retryable=True,
                 portrait=None,
-                config_suggestions=None,
+                config_suggestions=[],
                 memories=[],
                 evidence=[],
                 updated_at=utcnow(),
