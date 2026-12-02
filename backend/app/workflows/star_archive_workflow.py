@@ -1,0 +1,177 @@
+"""WF2：“四象·二十八星宿”会话关闭凝星归档工作流。
+
+职责边界：
+- 100% 无状态：B 只根据完整消息列表和近 5 颗星返回 ``WF2Result``，由 A 侧负责落库 ``stars`` / ``memories`` 与推送通知；
+- 价值过滤：访客态、空对话或纯控制短指令返回 ``archived=False``；
+- 异常兜底：内部捕获异常，若对话有实质内容则返回规则兜底星（``status="degraded"``），不丢用户凝星体验。
+"""
+
+from app.workflows.contracts import (
+    EmotionType,
+    FourSymbol,
+    MemoryItem,
+    StarColor,
+    StarHost,
+    WF2CareNote,
+    WF2Input,
+    WF2ProfileClues,
+    WF2Result,
+    WF2StarPayload,
+    utcnow,
+)
+
+_CONTROL_ONLY_PHRASES = {
+    "在吗",
+    "白泽",
+    "你好",
+    "调小音量",
+    "调大音量",
+    "闭上眼睛",
+    "关闭灵眸",
+    "测试",
+}
+
+_CLASSIC_NOTES: dict[StarColor, str] = {
+    "danzhu": "《素问》：心在志为喜，在色为赤，如丹朱映日，神气舒畅。",
+    "hupo": "《素问》：脾在志为思，在色为黄，琥珀温润，思虑宜舒不宜结。",
+    "shuangyue": "《素问》：肺在志为忧，在色为白，霜月清寒，宜吐故纳新。",
+    "cangdai": "《素问》：肝在志为怒，在色为青，苍黛郁结，宜疏肝理气。",
+    "xuanming": "《素问》：肾在志为恐，在色为玄，玄冥沉静，缓息以安神志。",
+    "wenyu": "《中庸》：致中和，天地位焉，气血调和如温玉澄明。",
+}
+
+
+class StarArchiveWorkflow:
+    """WF2 凝星归档工作流（当前为契约冻结期确定性 Mock 实现）。"""
+
+    def _classify_mock(
+        self, combined_text: str
+    ) -> tuple[FourSymbol, StarHost, StarColor, EmotionType, str, list[str]]:
+        if any(k in combined_text for k in ("睡", "失眠", "熬夜", "胃", "累", "疲惫", "喝水", "头痛")):
+            return ("xuanwu", "虚", "xuanming", "kong", "bedtime", ["睡眠", "调养"])
+        if any(k in combined_text for k in ("加班", "答辩", "考试", "项目", "工作", "论文", "面试")):
+            return ("qinglong", "角", "hupo", "si", "work", ["工作学习", "思虑"])
+        if any(k in combined_text for k in ("焦虑", "委屈", "难过", "烦", "崩溃", "迷茫")):
+            return ("baihu", "参", "shuangyue", "you", "reflection", ["情绪疏导", "倾诉"])
+        return ("zhuque", "翼", "wenyu", "he", "daily", ["日常倾谈", "陪伴"])
+
+    def _fallback_star(self, req: WF2Input, user_texts: list[str]) -> WF2StarPayload:
+        first = user_texts[0].strip()
+        title = (first[:8] + "的倾谈") if len(first) <= 6 else first[:10]
+        summary = f"本次倾谈围绕“{first[:40]}”展开，已为你保留这段心境记录，可随时在星野回看或引星续谈。"
+        return WF2StarPayload(
+            title=title,
+            summary=summary,
+            four_symbol="xuanwu",
+            star_host="壁",
+            color="wenyu",
+            emotion_type="he",
+            scene_tag="daily",
+            tags=["倾谈记录"],
+            source=req.source,
+            star_time=req.client_time or utcnow(),
+            classic_note=_CLASSIC_NOTES["wenyu"],
+        )
+
+    async def run(self, req: WF2Input) -> WF2Result:
+        """执行凝星归档，永不向外抛未捕获异常。"""
+        user_texts = [
+            m.content.strip()
+            for m in req.messages
+            if m.role == "user" and m.content and m.content.strip()
+        ]
+
+        if req.is_guest:
+            return WF2Result(
+                status="ok",
+                archived=False,
+                reason="guest_session",
+                star=None,
+                memory_updates=[],
+            )
+
+        if not user_texts:
+            return WF2Result(
+                status="ok",
+                archived=False,
+                reason="insufficient_content",
+                star=None,
+                memory_updates=[],
+            )
+
+        joined = " ".join(user_texts)
+        if len(user_texts) == 1 and (joined in _CONTROL_ONLY_PHRASES or len(joined) <= 3):
+            return WF2Result(
+                status="ok",
+                archived=False,
+                reason="control_only",
+                star=None,
+                memory_updates=[],
+            )
+
+        try:
+            four_symbol, star_host, color, emotion_type, scene_tag, tags = self._classify_mock(joined)
+            snippet = user_texts[0][:10]
+            title = snippet if 4 <= len(snippet) <= 10 else f"{snippet[:6]}之记"
+            if len(title) < 4:
+                title = f"今日倾谈·{star_host}宿"
+            summary = (
+                f"你在本次倾谈中提到“{joined[:60]}”。"
+                "这段感受已被细心收进星野，之后随时可以回看重评或发起引星续谈。"
+            )
+            star = WF2StarPayload(
+                title=title,
+                summary=summary,
+                four_symbol=four_symbol,
+                star_host=star_host,
+                color=color,
+                emotion_type=emotion_type,
+                scene_tag=scene_tag,
+                tags=tags,
+                source=req.source,
+                star_time=req.client_time or utcnow(),
+                classic_note=_CLASSIC_NOTES[color],
+                care_note=WF2CareNote(
+                    acupoint_code="AC-BREATHE-478" if scene_tag == "bedtime" else None,
+                    late_night_flag=bool(req.client_time and (req.client_time.hour >= 23 or req.client_time.hour < 5)),
+                ),
+            )
+
+            memory_updates: list[MemoryItem] = []
+            stress_keywords: list[str] = []
+            if any(k in joined for k in ("加班", "失眠", "睡不好", "压力")):
+                memory_updates.append(
+                    MemoryItem(
+                        type="ongoing_stress",
+                        content=f"近期存在疲惫或睡眠困扰：{user_texts[0][:30]}",
+                        importance=0.7,
+                        status="active",
+                        evidence={"source": "session", "session_id": req.session_id},
+                    )
+                )
+                stress_keywords.append("睡眠与疲惫")
+
+            return WF2Result(
+                status="ok",
+                archived=True,
+                reason=None,
+                star=star,
+                memory_updates=memory_updates,
+                profile_clues=WF2ProfileClues(
+                    stress_keywords=stress_keywords,
+                    suggested_ignore_foods=[],
+                    habit_clues=[],
+                ),
+            )
+        except Exception:
+            return WF2Result(
+                status="degraded",
+                archived=True,
+                reason="llm_degraded_fallback",
+                error_code="llm_failed",
+                star=self._fallback_star(req, user_texts),
+                memory_updates=[],
+            )
+
+
+star_archive_workflow = StarArchiveWorkflow()
