@@ -76,7 +76,7 @@
   }
   .search-input::placeholder { color: rgba(205,228,245,0.52); }
 
-  /* 右上角极简轻透返回圆钮 */
+  /* 右上角极简轻透返回圆钮与星野指南入口 */
   .close-btn {
     position: fixed;
     top: max(12px, env(safe-area-inset-top));
@@ -91,6 +91,31 @@
     cursor: pointer;
   }
   .close-btn:active { transform: scale(0.92); }
+
+  .guide-btn {
+    position: fixed;
+    top: max(12px, env(safe-area-inset-top));
+    right: calc(max(18px, env(safe-area-inset-right)) + 40px);
+    z-index: 35;
+    height: 32px;
+    padding: 0 12px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.14);
+    border: 1px solid rgba(255, 255, 255, 0.26);
+    backdrop-filter: blur(8px);
+    color: #eef5fc;
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0.5px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    cursor: pointer;
+    white-space: nowrap;
+    font-family: system-ui, -apple-system, sans-serif;
+    transition: background .18s ease, transform .15s ease;
+  }
+  .guide-btn:active { transform: scale(0.94); background: rgba(255, 255, 255, 0.22); }
 
   /* 左下角复刻《桃源观星馆》柔和月华双圆钮：👁 睁闭眼 + ×1/×2 缩放 */
   .bottom-left-controls {
@@ -147,7 +172,7 @@
   }
   .stage-layer.active { display: flex; }
 
-  /* ========== 第一层：星穹总盘 + 浑天璇玑中心玉盘 ========== */
+  /* ========== 第一层：星穹总盘（四象天盘 / 五志星云） ========== */
   #dome-viewport {
     width: 100vw; height: 100vh; display: flex; align-items: center; justify-content: center;
     padding-top: 18px; overflow: hidden; touch-action: none;
@@ -506,6 +531,112 @@
     font-weight: 600; font-size: 14px; color: #9fc0db; cursor: pointer;
   }
   .cal-cell.lit { background: rgba(242, 216, 146, 0.22); color: #fff6dc; border-color: rgba(242, 216, 146, 0.72); }
+
+  /* 星野使用指南横屏弹窗 */
+  #guide-modal { z-index: 65; }
+  .guide-card {
+    width: min(88vw, 650px);
+    max-height: min(84vh, 342px);
+    display: flex;
+    flex-direction: column;
+    background: rgba(13, 30, 56, 0.95);
+    color: #e8f2fc;
+    border: 1px solid rgba(176, 218, 248, 0.34);
+    border-radius: 18px;
+    padding: 14px 18px;
+    box-shadow: 0 18px 46px rgba(0, 0, 0, 0.68);
+    backdrop-filter: blur(16px);
+    overflow: hidden;
+    font-family: system-ui, -apple-system, sans-serif;
+  }
+  .guide-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    flex-shrink: 0; margin-bottom: 9px;
+  }
+  .guide-title-wrap {
+    display: flex; align-items: baseline; gap: 8px; min-width: 0;
+  }
+  .guide-title {
+    font-size: 15.5px; font-weight: 600; letter-spacing: 1.5px; color: #f5ebd4;
+    font-family: "Songti SC", "Noto Serif SC", "STKaiti", serif;
+    white-space: nowrap;
+  }
+  .guide-sub {
+    font-size: 11.5px; color: rgba(176, 206, 234, 0.76); white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis;
+  }
+  .guide-close {
+    width: 26px; height: 26px; border-radius: 50%; border: none;
+    background: rgba(255, 255, 255, 0.10); color: #bed8ef;
+    font-size: 14px; display: flex; align-items: center; justify-content: center;
+    cursor: pointer; flex-shrink: 0;
+  }
+  .guide-tabs {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
+    flex-shrink: 0; margin-bottom: 10px;
+    background: rgba(7, 18, 36, 0.55);
+    padding: 3px; border-radius: 11px;
+    border: 1px solid rgba(176, 218, 248, 0.16);
+  }
+  .guide-tab {
+    border: none; background: transparent; color: rgba(196, 220, 242, 0.78);
+    font-size: 12px; font-weight: 500; padding: 6px 4px; border-radius: 8px;
+    cursor: pointer; white-space: nowrap; transition: all .16s ease;
+    font-family: system-ui, -apple-system, sans-serif;
+  }
+  .guide-tab.active {
+    background: rgba(155, 212, 248, 0.22);
+    color: #ffffff;
+    box-shadow: inset 0 0 0 1px rgba(206, 236, 255, 0.36);
+  }
+  .guide-body {
+    flex: 1; min-height: 0; overflow-y: auto;
+    padding-right: 4px;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+    -webkit-overflow-scrolling: touch;
+  }
+  .guide-body::-webkit-scrollbar { width: 3px; }
+  .guide-body::-webkit-scrollbar-thumb { background: rgba(186, 220, 246, 0.28); border-radius: 4px; }
+  .guide-panel { display: none; font-size: 12.5px; line-height: 1.6; color: #dceaf7; }
+  .guide-panel.active { display: block; }
+  .guide-lead {
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(186, 220, 248, 0.14);
+    border-radius: 10px; padding: 8px 11px; margin-bottom: 8px;
+    color: #eaf3fc; font-size: 12.5px; line-height: 1.56;
+  }
+  .guide-grid-2 {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px;
+  }
+  .guide-grid-3 {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px;
+  }
+  .guide-item {
+    background: rgba(255, 255, 255, 0.045);
+    border: 1px solid rgba(186, 220, 248, 0.13);
+    border-radius: 10px; padding: 7px 10px;
+  }
+  .guide-item-title {
+    font-size: 12.5px; font-weight: 600; color: #f6efe0; margin-bottom: 2px;
+    display: flex; align-items: center; gap: 6px;
+  }
+  .guide-item-desc {
+    font-size: 11.5px; color: rgba(206, 226, 244, 0.86); line-height: 1.5;
+  }
+  .guide-dot {
+    width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; display: inline-block;
+  }
+  .guide-note {
+    margin-top: 8px; padding: 6px 10px; border-radius: 9px;
+    background: rgba(245, 226, 168, 0.08);
+    border: 1px solid rgba(245, 226, 168, 0.22);
+    font-size: 11.5px; color: #ebdcb4; line-height: 1.5;
+  }
+  @media (max-width: 560px) {
+    .guide-grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .guide-sub { display: none; }
+  }
 </style>
 </head>
 <body>
@@ -530,10 +661,11 @@
   <div class="mode-pill" id="tab-unassigned" hidden onclick="switchDomeMode(state.domeMode === 'unassigned' ? 'symbols' : 'unassigned')">未归宿</div>
 </div>
 
-<!-- 右上角古铜圆标 ✕ 返回钮 -->
+<!-- 右上角星野指南与古铜圆标 ✕ 返回钮 -->
+<button class="guide-btn" id="guide-btn" type="button" onclick="openGuideModal()">✦ 星野指南</button>
 <div class="close-btn" onclick="handleTopRightClose()">✕</div>
 
-<!-- 第一层：星穹总盘（浑天璇玑中心玉盘 + 四象二十八宿星官） -->
+<!-- 第一层：星穹总盘（四象二十八宿天盘 / 五志六色星云） -->
 <div class="stage-layer active" id="layer-dome">
   <div id="dome-viewport">
     <div id="dome-wheel">
@@ -644,6 +776,138 @@
   </div>
 </div>
 
+<!-- 星野使用指南弹窗（横屏四栏速览手册） -->
+<div class="modal-mask" id="guide-modal" onclick="closeGuideModal()">
+  <div class="guide-card" onclick="event.stopPropagation()">
+    <div class="guide-head">
+      <div class="guide-title-wrap">
+        <span class="guide-title">星野使用指南</span>
+        <span class="guide-sub">记忆星辰 · 四象二十八宿 · 五志六色 · 多端联动</span>
+      </div>
+      <button class="guide-close" type="button" onclick="closeGuideModal()">✕</button>
+    </div>
+
+    <div class="guide-tabs" id="guide-tabs">
+      <button class="guide-tab active" type="button" onclick="switchGuideTab(0)">初衷与凝星</button>
+      <button class="guide-tab" type="button" onclick="switchGuideTab(1)">四象二十八宿</button>
+      <button class="guide-tab" type="button" onclick="switchGuideTab(2)">五志六色</button>
+      <button class="guide-tab" type="button" onclick="switchGuideTab(3)">操作与联动</button>
+    </div>
+
+    <div class="guide-body" id="guide-body">
+      <!-- 1. 设计初衷与凝星 -->
+      <div class="guide-panel active">
+        <div class="guide-lead">
+          <strong>星野是什么：</strong>把每一次与白泽的倾谈或随心手札，凝结成一颗专属「记忆星辰」，用星盘直观记录你的长期生活轨迹与情绪变化。
+        </div>
+        <div class="guide-grid-3">
+          <div class="guide-item">
+            <div class="guide-item-title">① 伴聊手动凝星</div>
+            <div class="guide-item-desc">对话舱点击右上角「凝星」才会归档，不点不自动归档，保护记录可控性。</div>
+          </div>
+          <div class="guide-item">
+            <div class="guide-item-title">② 随心手札</div>
+            <div class="guide-item-desc">记录图文、语音手札时勾选同步凝星，手札即会化作星辰落入星盘。</div>
+          </div>
+          <div class="guide-item">
+            <div class="guide-item-title">③ 桌面白泽摆件</div>
+            <div class="guide-item-desc">桌面倾谈结束自动归档；<strong>访客模式自动隔离，绝不归档</strong>。</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2. 四象二十八宿 -->
+      <div class="guide-panel">
+        <div class="guide-lead">
+          四象按对话记录的<strong>现实生活事类</strong>划分，每象统辖七宿，共二十八星宿：
+        </div>
+        <div class="guide-grid-2">
+          <div class="guide-item">
+            <div class="guide-item-title"><span class="guide-dot" style="background:#6ce8a2;"></span>东方青龙（七宿：角亢氐房心尾箕）</div>
+            <div class="guide-item-desc">学业课程、科研工作、目标规划与个人成长。</div>
+          </div>
+          <div class="guide-item">
+            <div class="guide-item-title"><span class="guide-dot" style="background:#ff8878;"></span>南方朱雀（七宿：井鬼柳星张翼轸）</div>
+            <div class="guide-item-desc">亲友往来、社交相处、日常趣事与生活见闻。</div>
+          </div>
+          <div class="guide-item">
+            <div class="guide-item-title"><span class="guide-dot" style="background:#8ad6ff;"></span>西方白虎（七宿：奎娄胃昴毕觜参）</div>
+            <div class="guide-item-desc">压力倾诉、情绪内耗、委屈挫折与心绪疏解。</div>
+          </div>
+          <div class="guide-item">
+            <div class="guide-item-title"><span class="guide-dot" style="background:#be92ff;"></span>北方玄武（七宿：斗牛女虚危室壁）</div>
+            <div class="guide-item-desc">睡眠作息、三餐饮食、身体感受与节气起居。</div>
+          </div>
+        </div>
+        <div class="guide-note">
+          <strong>未归宿：</strong>刚结束但尚未完成星宿归类的记录暂存于顶部「未归宿」入口，绝不伪造分类。
+        </div>
+      </div>
+
+      <!-- 3. 五志六色 -->
+      <div class="guide-panel">
+        <div class="guide-lead">
+          每颗星辰在落入星宿的同时，会点亮代表当次主导心境的<strong>六种星光颜色</strong>之一：
+        </div>
+        <div class="guide-grid-3">
+          <div class="guide-item">
+            <div class="guide-item-title"><span class="guide-dot" style="background:#ee7b74;"></span>丹朱（喜）</div>
+            <div class="guide-item-desc">欢愉、振奋、欣喜时刻</div>
+          </div>
+          <div class="guide-item">
+            <div class="guide-item-title"><span class="guide-dot" style="background:#f0c46c;"></span>琥珀（思）</div>
+            <div class="guide-item-desc">思虑、专注、挂怀求索</div>
+          </div>
+          <div class="guide-item">
+            <div class="guide-item-title"><span class="guide-dot" style="background:#dce9f8;"></span>霜月（忧）</div>
+            <div class="guide-item-desc">低落、感伤、疲惫时刻</div>
+          </div>
+          <div class="guide-item">
+            <div class="guide-item-title"><span class="guide-dot" style="background:#64c9b8;"></span>苍黛（怒）</div>
+            <div class="guide-item-desc">烦躁、郁结、不平情绪</div>
+          </div>
+          <div class="guide-item">
+            <div class="guide-item-title"><span class="guide-dot" style="background:#7ca4f0;"></span>玄冥（恐）</div>
+            <div class="guide-item-desc">紧绷、不安、考前或未知焦虑</div>
+          </div>
+          <div class="guide-item">
+            <div class="guide-item-title"><span class="guide-dot" style="background:#f7e594;"></span>温玉（和）</div>
+            <div class="guide-item-desc">平和、安宁、日常舒展</div>
+          </div>
+        </div>
+        <div class="guide-note">
+          切换顶部<strong>「五志星云」</strong>视图，可跨四象按这六种颜色聚合查看同类心境记录。
+        </div>
+      </div>
+
+      <!-- 4. 使用操作与联动 -->
+      <div class="guide-panel">
+        <div class="guide-grid-2">
+          <div class="guide-item">
+            <div class="guide-item-title">盘面浏览与筛选</div>
+            <div class="guide-item-desc">单指拨盘或拖右侧滑杆可 0°~360° 旋转；左下角 👁 切换「显示全盘 / 仅看已点亮星宿」，×1/×2 切换缩放；单象内可切「2D 灵兽 / 3D 星穹」及右下角多维筛选，集齐单象七宿解锁专属印章。</div>
+          </div>
+          <div class="guide-item">
+            <div class="guide-item-title">回看改色（情绪重评）</div>
+            <div class="guide-item-desc">点击具体星辰打开右侧详情卷查看摘要与原文；点击「回看改色」可按当下新心境更改星色并写下感悟（原始对话锁定保留，不被篡改）。</div>
+          </div>
+          <div class="guide-item">
+            <div class="guide-item-title">星海与管理</div>
+            <div class="guide-item-desc">「沉海」可将暂时不想展示在主盘的旧星收入顶部「星海」，随时可恢复出星海或移除。</div>
+          </div>
+          <div class="guide-item">
+            <div class="guide-item-title">多端接续联动</div>
+            <div class="guide-item-desc">点「回到对话 / 回到手札」直达原始记录；桌面白泽在线时点<strong>「同步桌搭」</strong>设为待聊灵犀，下次唤醒桌面摆件即可接着这段往事继续深聊。</div>
+          </div>
+        </div>
+        <div class="guide-note">
+          <strong>说明边界：</strong>四象与五志六色仅作为个人生活记录与情绪整理的国风可视化方式，<strong>不作任何医学诊断或心理评估依据</strong>；演示样例均明确标注。
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- 当时场景影像全屏放大灯箱 -->
 <div class="lightbox-mask" id="photo-lightbox-modal" onclick="closePhotoLightbox()">
   <button class="lightbox-close-btn" onclick="event.stopPropagation(); closePhotoLightbox()">✕</button>
@@ -666,7 +930,7 @@ const EMOTION_COLORS = {
   wenyu:     { hex: '#f7e594', glow: 'rgba(252,226,132,0.54)', label: '和·温玉', short: '温玉', emo: 'he' }
 };
 
-// 五志星云五色柔光 2D 灵球渐变色阶（无硬边框、通透羽化）
+// 五志星云六色柔光 2D 灵球渐变色阶（无硬边框、通透羽化）
 const NEBULA_ORB_THEMES = {
   danzhu: {
     shortTitle: '喜', core: '#FFF8F6', mid: '#FFB8C2', auraHex: '#F6889C',
@@ -687,6 +951,10 @@ const NEBULA_ORB_THEMES = {
   xuanming: {
     shortTitle: '恐', core: '#F8F6FF', mid: '#C4BCF8', auraHex: '#9488EC',
     moteHex: '#ECE8FF', subTextHex: '#DDD8FE', shadowRgba: 'rgba(148, 136, 236, 0.82)'
+  },
+  wenyu: {
+    shortTitle: '和', core: '#FFFFF8', mid: '#F7E594', auraHex: '#DEC25E',
+    moteHex: '#FFF9D8', subTextHex: '#FCF0B8', shadowRgba: 'rgba(247, 229, 148, 0.84)'
   }
 };
 
@@ -997,42 +1265,7 @@ function renderSpiritMote(x, y, r, haloColor, coreColor, delaySec) {
   </g>`;
 }
 
-/* ==================== 中心「平和 · 淡黄柔光 2D 灵丹」SVG 组件 ==================== */
-function renderCenterXuanjiOrb() {
-  return `
-    <g style="cursor:pointer" onclick="onCenterPalaceClick()" transform="rotate(${-state.rotationDeg})">
-      <circle cx="0" cy="0" r="64" fill="transparent" stroke="none"/>
-      <!-- 第一重：无边界淡黄梦雾大外晕 -->
-      <circle cx="0" cy="0" r="94" fill="url(#elixirOuterMist)" stroke="none" class="elixir-mist-breathe"/>
-      <!-- 第二重：虚虚实实的柔雾灵气流云，消解生硬球体轮廓 -->
-      <ellipse cx="0" cy="0" rx="54" ry="37" fill="url(#elixirWispGlow)" stroke="none" filter="url(#elixirMistBlur)" class="elixir-wisp-a"/>
-      <ellipse cx="0" cy="0" rx="38" ry="52" fill="url(#elixirWispGlow)" stroke="none" filter="url(#elixirMistBlur)" class="elixir-wisp-b"/>
-      <!-- 第三重：温润浅鹅黄柔光丹晕 -->
-      <circle cx="0" cy="0" r="56" fill="url(#elixirMidGlow)" stroke="none" class="elixir-heart-glow"/>
-      <!-- 第四重：暖象牙微光灵芯 -->
-      <circle cx="0" cy="0" r="29" fill="url(#elixirInnerHeart)" stroke="none" filter="url(#elixirCoreBlur)" class="elixir-heart-glow" style="animation-delay:0.9s"/>
-
-      <!-- 第五重：细碎闪烁的 2D 四芒微光与灵尘 -->
-      ${renderStarGlint(-25, -19, 5.8, '#FFFFFA', '0.1')}
-      ${renderStarGlint(26, -13, 4.5, '#FFF6C8', '1.4')}
-      ${renderStarGlint(-19, 23, 4.1, '#FFF8D6', '2.3')}
-      ${renderStarGlint(21, 20, 5.0, '#FFFFFA', '0.8')}
-
-      ${renderSpiritMote(-13, -29, 1.45, '#FCE284', '#FFFFFA', '0.3')}
-      ${renderSpiritMote(31, 4, 1.35, '#FCE284', '#FFFDF2', '1.1')}
-      ${renderSpiritMote(-32, 3, 1.25, '#FCE284', '#FFF9D8', '1.9')}
-      ${renderSpiritMote(9, -27, 1.15, '#FCE284', '#FFFFFA', '2.5')}
-      ${renderSpiritMote(-7, 30, 1.40, '#FCE284', '#FFFDF2', '0.7')}
-      ${renderSpiritMote(15, 11, 1.05, '#FFF6C4', '#FFFFFA', '1.6')}
-      ${renderSpiritMote(-15, -9, 1.10, '#FFF6C4', '#FFFFFA', '2.1')}
-
-      <!-- 中心温润象牙白「平和」主字 -->
-      <text x="0" y="5.5" dx="1.75" text-anchor="middle" fill="#FFFDF5" font-size="15.5" font-weight="600" letter-spacing="3.5"
-        style="text-shadow: 0 1px 6px rgba(20, 36, 62, 0.44), 0 0 14px rgba(255, 238, 168, 0.92), 0 0 26px rgba(252, 222, 126, 0.50);">平和</text>
-    </g>`;
-}
-
-/* ==================== 外圈「五志星云 · 五色柔光 2D 灵球」SVG 组件 ==================== */
+/* ==================== 「五志星云 · 六色柔光 2D 灵球」SVG 组件 ==================== */
 function renderEmotionSpiritOrb(ck, cx, cy, count, idx) {
   const t = NEBULA_ORB_THEMES[ck];
   const d0 = (idx * 0.45).toFixed(2);
@@ -1113,29 +1346,6 @@ function renderDome() {
     <filter id="elixirCoreBlur" x="-65%" y="-65%" width="230%" height="230%">
       <feGaussianBlur stdDeviation="4.2"/>
     </filter>
-    <radialGradient id="elixirOuterMist" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="rgb(255, 238, 170)" stop-opacity="0.34"/>
-      <stop offset="48%" stop-color="rgb(253, 222, 126)" stop-opacity="0.12"/>
-      <stop offset="78%" stop-color="rgb(253, 222, 126)" stop-opacity="0.04"/>
-      <stop offset="100%" stop-color="rgb(253, 222, 126)" stop-opacity="0"/>
-    </radialGradient>
-    <radialGradient id="elixirMidGlow" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="rgb(255, 246, 196)" stop-opacity="0.78"/>
-      <stop offset="46%" stop-color="rgb(252, 226, 132)" stop-opacity="0.36"/>
-      <stop offset="78%" stop-color="rgb(252, 226, 132)" stop-opacity="0.09"/>
-      <stop offset="100%" stop-color="rgb(252, 226, 132)" stop-opacity="0"/>
-    </radialGradient>
-    <radialGradient id="elixirInnerHeart" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="#FFFFF8" stop-opacity="0.92"/>
-      <stop offset="42%" stop-color="#FFF6C4" stop-opacity="0.58"/>
-      <stop offset="76%" stop-color="rgb(255, 238, 158)" stop-opacity="0.16"/>
-      <stop offset="100%" stop-color="rgb(255, 238, 158)" stop-opacity="0"/>
-    </radialGradient>
-    <radialGradient id="elixirWispGlow" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="#FFFCE2" stop-opacity="0.38"/>
-      <stop offset="52%" stop-color="rgb(253, 226, 136)" stop-opacity="0.14"/>
-      <stop offset="100%" stop-color="rgb(253, 226, 136)" stop-opacity="0"/>
-    </radialGradient>
     ${orbGradients}
     ${symFilters}
   </defs>`;
@@ -1182,18 +1392,14 @@ function renderDome() {
     return;
   }
 
-  // 中央「平和 · 淡黄柔光 2D 灵丹」
   const activeStars = allStars.filter(s => !isArchived(s) && isClassified(s));
-  const heStars = activeStars.filter(s => starColorKey(s) === 'wenyu' || isFav(s));
-  if (!state.onlyLit || heStars.length > 0) {
-    html += renderCenterXuanjiOrb();
-  }
 
-  // 模式二：五志星云总盘（五色柔光 2D 灵球）
+  // 模式二：五志星云总盘（五志六色柔光 2D 灵球六角环列）
   if (state.domeMode === 'emotions') {
-    const keys = ['danzhu', 'hupo', 'shuangyue', 'cangdai', 'xuanming'];
+    html += `<circle cx="0" cy="0" r="190" fill="none" stroke="rgba(210,232,252,0.12)" stroke-width="1" stroke-dasharray="3 6" pointer-events="none"/>`;
+    const keys = ['danzhu', 'hupo', 'shuangyue', 'cangdai', 'xuanming', 'wenyu'];
     keys.forEach((ck, i) => {
-      const baseA = (i * 72 - 90) * Math.PI / 180;
+      const baseA = (i * 60 - 90) * Math.PI / 180;
       const cx = Math.cos(baseA) * 190, cy = Math.sin(baseA) * 190;
       const list = activeStars.filter(s => starColorKey(s) === ck);
       if (state.onlyLit && list.length === 0) return;
@@ -1203,8 +1409,17 @@ function renderDome() {
     return;
   }
 
-  // 默认模式：四象二十八星宿天盘（饱满星夜神兽 + 流金七宿连线 + 月华金印 + 清晰五志六色珠）
-  html += `<circle cx="0" cy="0" r="214" fill="none" stroke="rgba(236,216,162,0.16)" stroke-width="1"/>`;
+  // 默认模式：四象二十八星宿天盘（中心纯天文星轨准星，无文字、无交互）
+  html += `<g pointer-events="none">
+    <circle cx="0" cy="0" r="214" fill="none" stroke="rgba(236,216,162,0.16)" stroke-width="1"/>
+    <circle cx="0" cy="0" r="56" fill="none" stroke="rgba(236,216,162,0.13)" stroke-width="0.9" stroke-dasharray="2.5 5.5"/>
+    <circle cx="0" cy="0" r="20" fill="none" stroke="rgba(236,216,162,0.15)" stroke-width="0.85"/>
+    <line x1="-70" y1="0" x2="-28" y2="0" stroke="rgba(236,216,162,0.12)" stroke-width="0.8"/>
+    <line x1="28" y1="0" x2="70" y2="0" stroke="rgba(236,216,162,0.12)" stroke-width="0.8"/>
+    <line x1="0" y1="-70" x2="0" y2="-28" stroke="rgba(236,216,162,0.12)" stroke-width="0.8"/>
+    <line x1="0" y1="28" x2="0" y2="70" stroke="rgba(236,216,162,0.12)" stroke-width="0.8"/>
+    <circle cx="0" cy="0" r="1.8" fill="rgba(244,228,184,0.32)"/>
+  </g>`;
 
   Object.entries(SYMBOLS).forEach(([symKey, sym]) => {
     let hostNodesHtml = '';
@@ -1593,7 +1808,7 @@ function renderNebula2D() {
   const svg = document.getElementById('nebula-2d-svg');
   let html = `<defs>
     <radialGradient id="nebulaBg" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="${c.glow.replace('0.52','0.24').replace('0.56','0.24').replace('0.50','0.24')}"/>
+      <stop offset="0%" stop-color="${c.glow.replace('0.52','0.24').replace('0.56','0.24').replace('0.50','0.24').replace('0.54','0.24')}"/>
       <stop offset="100%" stop-color="rgba(10,29,56,0)"/>
     </radialGradient>
   </defs>
@@ -1965,8 +2180,24 @@ function openStarDirectly(starId, fromLevel) {
   enterHost(starSymbolOf(s), starHostOf(s), s.id, fromLevel || state.level);
 }
 
-function onCenterPalaceClick() {
-  openNebula2D('wenyu');
+function openGuideModal(tabIdx) {
+  if (typeof tabIdx === 'number') switchGuideTab(tabIdx);
+  document.getElementById('guide-modal').classList.add('open');
+}
+
+function closeGuideModal() {
+  document.getElementById('guide-modal').classList.remove('open');
+}
+
+function switchGuideTab(idx) {
+  document.querySelectorAll('#guide-tabs .guide-tab').forEach((btn, i) => {
+    btn.classList.toggle('active', i === idx);
+  });
+  document.querySelectorAll('#guide-body .guide-panel').forEach((panel, i) => {
+    panel.classList.toggle('active', i === idx);
+  });
+  const body = document.getElementById('guide-body');
+  if (body) body.scrollTop = 0;
 }
 
 /* ==================== 控件与导航切换 ==================== */

@@ -49,18 +49,30 @@ object LocalCacheStore {
     @Volatile private var cachedConfig: UserConfigDto = UserConfigDto()
     @Volatile private var cachedContinueStar: StarDto? = null
     @Volatile private var cachedDiaries: List<DiaryEntryDto>? = null
+    @Volatile private var cachedMemories: List<MemoryDto>? = null
     @Volatile private var cachedTendencies: NineTendencyScoresDto = NineTendencyScoresDto()
     @Volatile private var cachedPrivacy: PrivacyConsentDto = PrivacyConsentDto()
     @Volatile private var cachedBreathingLogs: List<BreathingRecordDto>? = null
     @Volatile private var cachedWearable: WearableHealthSnapshotDto = WearableHealthSnapshotDto()
-    @Volatile private var cachedPendingFoods: List<String> = listOf("全脂纯牛奶（疑似乳糖微敏）", "深夜冰美式")
+    @Volatile private var cachedPendingFoods: List<String> = emptyList()
     @Volatile private var cachedDailyLot: DailyLotDto? = null
     @Volatile private var pendingStarfieldQuery: String? = null
     @Volatile private var cachedActionWeights: Map<String, Int> = emptyMap()
     @Volatile private var cachedTcmVotes: Map<String, String> = emptyMap()
     @Volatile private var activeConversationId: String? = null
     @Volatile private var pendingChatOpenMode: String = "new" // "new" | "resume"
+    @Volatile private var pendingChatDraftText: String = ""
     @Volatile private var pendingOpenWellnessHub: Boolean = false
+
+    fun setPendingChatDraftText(text: String) {
+        pendingChatDraftText = text
+    }
+
+    fun consumePendingChatDraftText(): String {
+        val current = pendingChatDraftText
+        pendingChatDraftText = ""
+        return current
+    }
 
     fun init(context: Context) {
         if (db != null) return
@@ -131,19 +143,37 @@ object LocalCacheStore {
         cachedConfig = UserConfigDto(chatBackgroundMode = TokenManager.chatBackgroundMode())
         cachedContinueStar = null
         cachedDiaries = null
+        cachedMemories = null
+        cachedTendencies = NineTendencyScoresDto()
+        cachedPrivacy = PrivacyConsentDto()
+        cachedBreathingLogs = null
+        cachedPendingFoods = emptyList()
         cachedDailyLot = null
         pendingStarfieldQuery = null
+        cachedActionWeights = emptyMap()
+        cachedTcmVotes = emptyMap()
         activeConversationId = null
+        memoryFallbackConversations.clear()
+        memoryFallbackMessages.clear()
         val database = db
-        ioScope.launch {
-            database?.chatSessionDao()?.clearAllSync()
-            database?.draftMessageDao()?.clearAllSync()
-            database?.starDao()?.clearAllSync()
-            database?.starReviewDao()?.clearAllSync()
-            database?.memoryDao()?.clearAllSync()
-            database?.reminderDao()?.clearAllSync()
-            database?.deviceDao()?.clearAllSync()
-            dataStore?.edit { it.clear() }
+        val store = dataStore
+        if (database != null || store != null) {
+            runBlocking(Dispatchers.IO) {
+                runCatching { database?.chatSessionDao()?.clearAllSync() }
+                runCatching { database?.draftMessageDao()?.clearAllSync() }
+                runCatching { database?.starDao()?.clearAllSync() }
+                runCatching { database?.starReviewDao()?.clearAllSync() }
+                runCatching { database?.memoryDao()?.clearAllSync() }
+                runCatching { database?.reminderDao()?.clearAllSync() }
+                runCatching { database?.deviceDao()?.clearAllSync() }
+                runCatching {
+                    store?.edit { prefs ->
+                        prefs.remove(KEY_PENDING_FOODS)
+                        prefs.remove(KEY_TENDENCIES)
+                        prefs.clear()
+                    }
+                }
+            }
         }
     }
 
@@ -661,23 +691,28 @@ object LocalCacheStore {
         if (dao != null) {
             val rows = dao.getAllSync()
             if (rows.isNotEmpty()) {
-                return rows.map { MemoryDto(it.id, it.userId, it.type, it.content, it.importance, it.status, it.createdAt) }.toMutableList()
+                val mapped = rows.map {
+                    MemoryDto(it.id, it.userId, it.type, it.content, it.importance, it.status, it.createdAt)
+                }
+                cachedMemories = mapped
+                return mapped.toMutableList()
             }
         }
-        if (!TokenManager.isDemoMode() && !TokenManager.get().isNullOrBlank()) {
+        cachedMemories?.let { return it.toMutableList() }
+        if (!TokenManager.isDemoMode() || TokenManager.isQuizDone()) {
             return mutableListOf()
         }
-        val seeded = mutableListOf(
+        val demoSeeded = mutableListOf(
             MemoryDto("mem-1", "demo", "ongoing_goal", "正在冲刺软创赛「灵兽白泽」项目，12月25日前需完成校内材料与原型交付", 0.95f, "active", "2026-11-28T21:30:00+08:00"),
             MemoryDto("mem-2", "demo", "ongoing_stress", "近期常在深夜 23:30 后复盘代码与文档，偶有入睡慢与肩颈发紧", 0.85f, "active", "2026-11-29T23:45:00+08:00"),
-            MemoryDto("mem-3", "demo", "explicit_preference", "遇到焦虑时偏爱先被温和接住情绪，再要一个 3 分钟内能做完的小动作；不喝冰饮", 0.88f, "active", "2026-11-26T19:20:00+08:00"),
+            MemoryDto("mem-3", "demo", "explicit_preference", "遇到焦虑时偏爱先被温和接住情绪，再要一个 3 分钟内能做完的小动作", 0.88f, "active", "2026-11-26T19:20:00+08:00"),
             MemoryDto("mem-4", "demo", "repeated_event", "每周三下午与队友对齐接口契约，散步吹风后心情明显放松", 0.76f, "active", "2026-11-25T18:10:00+08:00")
         )
-        saveMemories(seeded)
-        return seeded
+        return demoSeeded
     }
 
     fun saveMemories(memories: List<MemoryDto>) {
+        cachedMemories = memories.toList()
         val dao = db?.memoryDao() ?: return
         dao.clearAllSync()
         if (memories.isNotEmpty()) {

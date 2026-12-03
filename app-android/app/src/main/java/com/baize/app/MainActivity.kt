@@ -13,14 +13,20 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
+import com.baize.app.core.audio.BaizeTtsManager
 import com.baize.app.core.util.FiveToneAudioEngine
 import com.baize.app.navigation.AppNavigation
+import com.baize.app.ui.components.BaizeToastWindowHost
 import com.baize.app.ui.theme.BaiZeTheme
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         FiveToneAudioEngine.init(applicationContext)
+        BaizeTtsManager.init(applicationContext)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             window.attributes = window.attributes.apply {
@@ -45,7 +51,10 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             BaiZeTheme {
-                AppNavigation()
+                Box(modifier = Modifier.fillMaxSize()) {
+                    AppNavigation()
+                    BaizeToastWindowHost()
+                }
             }
         }
     }

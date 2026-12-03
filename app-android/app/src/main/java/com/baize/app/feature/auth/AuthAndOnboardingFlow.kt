@@ -1,3 +1,7 @@
+@file:OptIn(
+    androidx.compose.foundation.ExperimentalFoundationApi::class,
+    androidx.compose.ui.ExperimentalComposeUiApi::class
+)
 package com.baize.app.feature.auth
 
 import android.Manifest
@@ -8,7 +12,6 @@ import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -21,16 +24,25 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CameraAlt
@@ -48,16 +60,23 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -78,10 +97,13 @@ import com.baize.app.data.repository.NetworkOfflineException
 import com.baize.app.ui.components.*
 import com.baize.app.ui.theme.BaizeColors
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
@@ -145,22 +167,61 @@ private fun AuthCardScreen(
     onAuthSuccess: (isNewUser: Boolean) -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val isKeyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+
     var isRegister by remember { mutableStateOf(false) }
-    var phone by remember { mutableStateOf("13800000000") }
-    var password by remember { mutableStateOf("demo1234") }
-    var nickname by remember { mutableStateOf("若竹") }
+    var phone by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var nickname by remember { mutableStateOf("") }
     var statusTip by remember { mutableStateOf<String?>(null) }
     var isOfflineError by remember { mutableStateOf(false) }
     var showServerEditor by remember { mutableStateOf(false) }
     var serverUrlInput by remember { mutableStateOf(TokenManager.baseUrl()) }
     var loading by remember { mutableStateOf(false) }
 
+    fun submitAuth() {
+        if (loading) return
+        val trimmedPhone = phone.trim()
+        if (trimmedPhone.length < 6) {
+            statusTip = "请输入有效的手机号或账号"
+            return
+        }
+        if (password.length < 6) {
+            statusTip = "口令密码至少需要 6 位"
+            return
+        }
+        keyboardController?.hide()
+        focusManager.clearFocus()
+        loading = true
+        statusTip = null
+        isOfflineError = false
+        scope.launch {
+            val res = if (isRegister) {
+                repo.register(trimmedPhone, password, nickname.trim().ifBlank { "灵境旅人" })
+            } else {
+                repo.login(trimmedPhone, password)
+            }
+            loading = false
+            res.fold(
+                onSuccess = { onAuthSuccess(isRegister) },
+                onFailure = { err ->
+                    isOfflineError = err is NetworkOfflineException
+                    statusTip = err.message ?: "请求失败，请检查账号密码或后端地址"
+                }
+            )
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
+            .navigationBarsPadding()
+            .imePadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 16.dp),
+            .padding(horizontal = 20.dp, vertical = if (isKeyboardOpen) 8.dp else 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Row(
@@ -169,22 +230,38 @@ private fun AuthCardScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column {
-                Text("灵兽白泽", style = MaterialTheme.typography.headlineLarge, color = BaizeColors.InkPrimary)
-                Spacer(Modifier.height(4.dp))
                 Text(
-                    "BAIZE REALM · 通万物之情，伴四时安宁",
-                    color = BaizeColors.InkMuted,
-                    fontFamily = FontFamily.Serif,
-                    fontSize = 12.sp,
-                    letterSpacing = 0.14.em
+                    "灵兽白泽",
+                    style = if (isKeyboardOpen) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineLarge,
+                    color = BaizeColors.InkPrimary
                 )
+                AnimatedVisibility(visible = !isKeyboardOpen) {
+                    Column {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "BAIZE REALM · 通万物之情，伴四时安宁",
+                            color = BaizeColors.InkMuted,
+                            fontFamily = FontFamily.Serif,
+                            fontSize = 12.sp,
+                            letterSpacing = 0.14.em
+                        )
+                    }
+                }
             }
             CinnabarSealStamp("契")
         }
 
-        Spacer(Modifier.height(10.dp))
-        BaizeStageAura {
-            BaizeAvatar2D(expression = "calm", modifier = Modifier.size(180.dp))
+        AnimatedVisibility(
+            visible = !isKeyboardOpen,
+            enter = expandVertically(tween(220)) + fadeIn(tween(180)),
+            exit = shrinkVertically(tween(180)) + fadeOut(tween(140))
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Spacer(Modifier.height(10.dp))
+                BaizeStageAura {
+                    BaizeAvatar2D(expression = "calm", modifier = Modifier.size(180.dp))
+                }
+            }
         }
         Spacer(Modifier.height(8.dp))
 
@@ -227,11 +304,35 @@ private fun AuthCardScreen(
             }
 
             Spacer(Modifier.height(16.dp))
-            LabeledGlassField(label = "手机号", value = phone, onValueChange = { phone = it })
+            LabeledGlassField(
+                label = "手机号",
+                value = phone,
+                onValueChange = { phone = it },
+                placeholder = "请输入 11 位手机号",
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Phone,
+                    imeAction = ImeAction.Next
+                ),
+                keyboardActions = KeyboardActions(
+                    onNext = { focusManager.moveFocus(FocusDirection.Down) }
+                )
+            )
 
             if (isRegister) {
                 Spacer(Modifier.height(12.dp))
-                LabeledGlassField(label = "你的称呼（白泽将以此唤你）", value = nickname, onValueChange = { nickname = it })
+                LabeledGlassField(
+                    label = "你的称呼（白泽将以此唤你）",
+                    value = nickname,
+                    onValueChange = { nickname = it },
+                    placeholder = "希望白泽如何称呼你",
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Text,
+                        imeAction = ImeAction.Next
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onNext = { focusManager.moveFocus(FocusDirection.Down) }
+                    )
+                )
             }
 
             Spacer(Modifier.height(12.dp))
@@ -239,7 +340,15 @@ private fun AuthCardScreen(
                 label = "口令密码（至少 6 位）",
                 value = password,
                 onValueChange = { password = it },
-                isPassword = true
+                placeholder = "请输入登录密码（至少 6 位）",
+                isPassword = true,
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Password,
+                    imeAction = ImeAction.Done
+                ),
+                keyboardActions = KeyboardActions(
+                    onDone = { submitAuth() }
+                )
             )
 
             if (!statusTip.isNullOrBlank()) {
@@ -249,35 +358,7 @@ private fun AuthCardScreen(
 
             Spacer(Modifier.height(18.dp))
             Button(
-                onClick = {
-                    val trimmedPhone = phone.trim()
-                    if (trimmedPhone.length < 6) {
-                        statusTip = "请输入有效的手机号或账号"
-                        return@Button
-                    }
-                    if (password.length < 6) {
-                        statusTip = "口令密码至少需要 6 位"
-                        return@Button
-                    }
-                    loading = true
-                    statusTip = null
-                    isOfflineError = false
-                    scope.launch {
-                        val res = if (isRegister) {
-                            repo.register(trimmedPhone, password, nickname.trim().ifBlank { "若竹" })
-                        } else {
-                            repo.login(trimmedPhone, password)
-                        }
-                        loading = false
-                        res.fold(
-                            onSuccess = { onAuthSuccess(isRegister) },
-                            onFailure = { err ->
-                                isOfflineError = err is NetworkOfflineException
-                                statusTip = err.message ?: "请求失败，请检查账号密码或后端地址"
-                            }
-                        )
-                    }
-                },
+                onClick = { submitAuth() },
                 enabled = !loading,
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = BaizeColors.TealAction, contentColor = Color.White),
@@ -298,9 +379,12 @@ private fun AuthCardScreen(
             ) {
                 TextButton(
                     onClick = {
+                        keyboardController?.hide()
+                        focusManager.clearFocus()
                         TokenManager.enterDemoMode(nickname.trim().ifBlank { "若竹" })
                         onAuthSuccess(!TokenManager.isQuizDone())
-                    }
+                    },
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
                 ) {
                     Text(
                         if (isOfflineError) "后端未连 · 切换离线体验 →" else "暂不连网 · 体验模式 →",
@@ -309,13 +393,36 @@ private fun AuthCardScreen(
                         fontSize = 12.5.sp
                     )
                 }
-                TextButton(onClick = { showServerEditor = !showServerEditor }) {
-                    Text(
-                        if (showServerEditor) "收起地址" else "后端地址",
-                        color = BaizeColors.InkMuted,
-                        fontFamily = FontFamily.Serif,
-                        fontSize = 12.sp
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(
+                        onClick = {
+                            isRegister = false
+                            phone = "13800000000"
+                            password = "demo1234"
+                            statusTip = null
+                            isOfflineError = false
+                            BaizeToast.show("已填入演示体验账号")
+                        },
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            "填入演示体验账号",
+                            color = BaizeColors.InkMuted,
+                            fontFamily = FontFamily.Serif,
+                            fontSize = 12.sp
+                        )
+                    }
+                    TextButton(
+                        onClick = { showServerEditor = !showServerEditor },
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            if (showServerEditor) "收起地址" else "后端地址",
+                            color = BaizeColors.InkMuted,
+                            fontFamily = FontFamily.Serif,
+                            fontSize = 12.sp
+                        )
+                    }
                 }
             }
 
@@ -324,11 +431,28 @@ private fun AuthCardScreen(
                     LabeledGlassField(
                         label = "服务器 API 地址（模拟器默认 10.0.2.2:8000）",
                         value = serverUrlInput,
-                        onValueChange = { serverUrlInput = it }
+                        onValueChange = { serverUrlInput = it },
+                        placeholder = "http://10.0.2.2:8000",
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Uri,
+                            imeAction = ImeAction.Done
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onDone = {
+                                keyboardController?.hide()
+                                focusManager.clearFocus()
+                                val saved = ApiClient.refreshBaseUrl(serverUrlInput)
+                                serverUrlInput = saved
+                                statusTip = "已切换后端地址：$saved"
+                                isOfflineError = false
+                            }
+                        )
                     )
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         GuofengPillChip("保存地址", style = GlassStyle.Teal, textColor = BaizeColors.AccentText) {
+                            keyboardController?.hide()
+                            focusManager.clearFocus()
                             val saved = ApiClient.refreshBaseUrl(serverUrlInput)
                             serverUrlInput = saved
                             statusTip = "已切换后端地址：$saved"
@@ -354,24 +478,68 @@ private fun AuthCardScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LabeledGlassField(
     label: String,
     value: String,
     onValueChange: (String) -> Unit,
-    isPassword: Boolean = false
+    placeholder: String = "",
+    isPassword: Boolean = false,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default
 ) {
+    var isFocused by remember { mutableStateOf(false) }
+    val bringIntoViewRequester = remember { BringIntoViewRequester() }
+    val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
+
+    LaunchedEffect(isFocused, imeBottom > 0) {
+        if (isFocused) {
+            delay(120)
+            runCatching { bringIntoViewRequester.bringIntoView() }
+        }
+    }
+
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(label, fontSize = 12.sp, color = BaizeColors.InkMuted, fontFamily = FontFamily.Serif)
         Spacer(Modifier.height(5.dp))
-        GlassInputBox(modifier = Modifier.fillMaxWidth().height(46.dp), cornerRadius = 12.dp) {
+        GlassInputBox(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(46.dp)
+                .bringIntoViewRequester(bringIntoViewRequester),
+            cornerRadius = 12.dp,
+            focused = isFocused
+        ) {
             BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
                 singleLine = true,
+                cursorBrush = SolidColor(BaizeColors.TealAction),
                 visualTransformation = if (isPassword) PasswordVisualTransformation() else VisualTransformation.None,
+                keyboardOptions = keyboardOptions,
+                keyboardActions = keyboardActions,
                 textStyle = TextStyle(color = BaizeColors.InkPrimary, fontFamily = FontFamily.Serif, fontSize = 14.5.sp),
-                modifier = Modifier.fillMaxWidth().align(Alignment.CenterStart).padding(horizontal = 14.dp)
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 14.dp)
+                    .onFocusChanged { isFocused = it.isFocused },
+                decorationBox = { innerTextField ->
+                    Box(
+                        contentAlignment = Alignment.CenterStart,
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        if (value.isEmpty() && placeholder.isNotEmpty()) {
+                            Text(
+                                text = placeholder,
+                                color = BaizeColors.InkMuted.copy(alpha = 0.62f),
+                                fontFamily = FontFamily.Serif,
+                                fontSize = 13.8.sp
+                            )
+                        }
+                        innerTextField()
+                    }
+                }
             )
         }
     }
@@ -507,13 +675,35 @@ fun OnboardingQuizScreen(
     onComplete: (goBindDevice: Boolean) -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val questions = remember { buildTenOnboardingQuestions() }
     var index by remember { mutableIntStateOf(0) }
     val choices = remember { mutableStateListOf<Int>() }
+    var customFoodTabooInput by remember { mutableStateOf("") }
     var finishedSummary by remember { mutableStateOf(false) }
     var summarySnapshot by remember { mutableStateOf<QuizSummarySnapshot?>(null) }
+    var quizSyncJob by remember { mutableStateOf<Job?>(null) }
+    var finalizingExit by remember { mutableStateOf(false) }
+
+    fun finishAndLeave(goBind: Boolean) {
+        if (finalizingExit) return
+        val job = quizSyncJob
+        if (job != null && job.isActive) {
+            finalizingExit = true
+            scope.launch {
+                withTimeoutOrNull(4500L) { job.join() }
+                finalizingExit = false
+                onComplete(goBind)
+            }
+        } else {
+            onComplete(goBind)
+        }
+    }
 
     BackHandler(enabled = !finishedSummary && index > 0) {
+        keyboardController?.hide()
+        focusManager.clearFocus()
         index--
     }
 
@@ -527,6 +717,7 @@ fun OnboardingQuizScreen(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 16.dp)
         ) {
@@ -568,7 +759,11 @@ fun OnboardingQuizScreen(
                         shape = RoundedCornerShape(999.dp),
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
-                            .clickable { onComplete(false) }
+                            .clickable {
+                                keyboardController?.hide()
+                                focusManager.clearFocus()
+                                onComplete(false)
+                            }
                     ) {
                         Text(
                             text = "跳过",
@@ -626,15 +821,21 @@ fun OnboardingQuizScreen(
                                     .padding(vertical = 5.dp)
                                     .clip(RoundedCornerShape(14.dp))
                                     .clickable {
+                                        keyboardController?.hide()
+                                        focusManager.clearFocus()
+                                        while (choices.size < index) choices.add(0)
                                         if (choices.size > index) choices[index] = optIdx else choices.add(optIdx)
                                         if (index < questions.lastIndex) {
                                             index++
                                         } else {
-                                            summarySnapshot = applyTenQuizPersonalization(
+                                            val outcome = applyTenQuizPersonalization(
                                                 choices = choices.toList(),
+                                                customFoodTabooText = customFoodTabooInput,
                                                 repo = repo,
-                                                scope = scope
+                                                scope = scope,
+                                                onJobCreated = { quizSyncJob = it }
                                             )
+                                            summarySnapshot = outcome
                                             finishedSummary = true
                                         }
                                     }
@@ -672,18 +873,74 @@ fun OnboardingQuizScreen(
                             }
                         }
 
-                        if (index > 0) {
+                        if (index == 8) {
                             Spacer(Modifier.height(10.dp))
-                            TextButton(
-                                onClick = { index-- },
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                            ) {
-                                Text(
-                                    text = "← 上一题",
-                                    color = Color(0xFF5A7680),
-                                    fontSize = 13.5.sp,
-                                    fontWeight = FontWeight.Medium
+                            MinimalWhiteInputField(
+                                label = "其他补充忌口（选填）",
+                                value = customFoodTabooInput,
+                                onValueChange = { customFoodTabooInput = it.take(48) },
+                                placeholder = "如有其他忌口或过敏原可补充（如海鲜、辛辣，选填）",
+                                modifier = Modifier.imePadding(),
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Text,
+                                    imeAction = ImeAction.Done
+                                ),
+                                keyboardActions = KeyboardActions(
+                                    onDone = {
+                                        keyboardController?.hide()
+                                        focusManager.clearFocus()
+                                        while (choices.size <= 8) choices.add(0)
+                                        index = 9
+                                    }
                                 )
+                            )
+                        }
+
+                        if (index > 0 || (index == 8 && (customFoodTabooInput.isNotBlank() || prevPicked != null))) {
+                            Spacer(Modifier.height(10.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (index > 0) {
+                                    TextButton(
+                                        onClick = {
+                                            keyboardController?.hide()
+                                            focusManager.clearFocus()
+                                            index--
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                    ) {
+                                        Text(
+                                            text = "← 上一题",
+                                            color = Color(0xFF5A7680),
+                                            fontSize = 13.5.sp,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
+                                } else {
+                                    Spacer(Modifier.width(1.dp))
+                                }
+
+                                if (index == 8 && (customFoodTabooInput.isNotBlank() || prevPicked != null)) {
+                                    TextButton(
+                                        onClick = {
+                                            keyboardController?.hide()
+                                            focusManager.clearFocus()
+                                            while (choices.size <= 8) choices.add(0)
+                                            index = 9
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                    ) {
+                                        Text(
+                                            text = "下一题 →",
+                                            color = BaizeColors.TealAction,
+                                            fontSize = 13.5.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -835,7 +1092,8 @@ fun OnboardingQuizScreen(
                 Spacer(Modifier.height(22.dp))
 
                 Button(
-                    onClick = { onComplete(true) },
+                    onClick = { finishAndLeave(true) },
+                    enabled = !finalizingExit,
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = BaizeColors.TealAction,
@@ -846,7 +1104,7 @@ fun OnboardingQuizScreen(
                         .height(48.dp)
                 ) {
                     Text(
-                        text = "连接白泽桌搭",
+                        text = if (finalizingExit) "正在同步专属偏好…" else "连接白泽桌搭",
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -861,11 +1119,11 @@ fun OnboardingQuizScreen(
                         .fillMaxWidth()
                         .height(48.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .clickable { onComplete(false) }
+                        .clickable(enabled = !finalizingExit) { finishAndLeave(false) }
                 ) {
                     Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                         Text(
-                            text = "直接进入首页",
+                            text = if (finalizingExit) "正在保存…" else "直接进入首页",
                             color = Color(0xFF1F3A44),
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Medium
@@ -903,27 +1161,48 @@ private fun QuizSummaryRow(label: String, value: String) {
     }
 }
 
+private fun parseCustomFoodTaboos(raw: String): List<String> =
+    raw.split(Regex("[、，,;；\\s/]+"))
+        .map { it.trim() }
+        .filter { it.isNotEmpty() && it !in setOf("无", "暂无", "没有", "暂无特殊忌口") }
+        .distinct()
+
 private fun applyTenQuizPersonalization(
     choices: List<Int>,
+    customFoodTabooText: String = "",
     repo: ConversationRepository,
-    scope: kotlinx.coroutines.CoroutineScope
+    scope: kotlinx.coroutines.CoroutineScope,
+    onJobCreated: ((Job) -> Unit)? = null
 ): QuizSummarySnapshot {
-    val scores = computeNineTendenciesFromQuiz(choices)
+    val customFoods = parseCustomFoodTaboos(customFoodTabooText)
+    val scores = computeNineTendenciesFromQuiz(choices, customFoods)
     LocalCacheStore.saveNineTendencies(scores)
+    LocalCacheStore.savePendingFoodSuggestions(emptyList())
 
-    val (personalityTone, empathyRatio, toneLabel) = when (choices.getOrNull(5)) {
+    val (personalityTone, baseEmpathy, toneLabel) = when (choices.getOrNull(5)) {
         1 -> Triple("tcm_guofeng", 65, "中医古风慢聊")
-        2 -> Triple("normal", 80, "温柔倾听共情")
+        2 -> Triple("normal", 82, "温柔倾听共情")
         3 -> Triple("normal", 35, "干脆实用建议")
         else -> Triple("normal", 65, "自然现代交流")
     }
-
-    val (addedFoods, foodLabel) = when (choices.getOrNull(8)) {
-        1 -> listOf("生冷冰饮") to "少碰生冷冰饮"
-        2 -> listOf("牛奶乳制品") to "乳糖不耐少喝牛奶"
-        3 -> listOf("浓茶咖啡") to "晚间避开浓茶咖啡"
-        else -> emptyList<String>() to "暂无特殊忌口"
+    val stressEmpathyDelta = when (choices.getOrNull(4)) {
+        0 -> -5
+        3 -> 5
+        2 -> 3
+        else -> 0
     }
+    val empathyRatio = (baseEmpathy + stressEmpathyDelta).coerceIn(25, 90)
+
+    val addedFoods = when (choices.getOrNull(8)) {
+        1 -> listOf("生冷冰饮")
+        2 -> listOf("牛奶乳制品")
+        3 -> listOf("浓茶咖啡")
+        else -> emptyList()
+    }
+    val finalFoods = (addedFoods + customFoods)
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .distinct()
 
     val (dndStart, careLevel, restCareLabel) = when (choices.getOrNull(9)) {
         0 -> Triple("22:30", "moderate", "22:30 起免扰 · 适度关怀")
@@ -946,6 +1225,27 @@ private fun applyTenQuizPersonalization(
         else -> "夜间睡眠整体安稳"
     }
 
+    val energyNote = when (choices.getOrNull(1)) {
+        1 -> "午后易犯困昏沉"
+        2 -> "久坐后肩颈腰背易发紧"
+        3 -> "活动后较易疲倦气短"
+        else -> "白昼精力整体平稳"
+    }
+
+    val thermalNote = when (choices.getOrNull(2)) {
+        1 -> "手脚偏凉怕冷风"
+        2 -> "手心偏热易口干"
+        3 -> "换季易鼻肤敏感"
+        else -> "冷热适应自然"
+    }
+
+    val digestionNote = when (choices.getOrNull(3)) {
+        1 -> "食凉或饮奶后易腹胀"
+        2 -> "偏爱香辣易长痘上火"
+        3 -> "忙时三餐时间不固定"
+        else -> "三餐规律消化顺畅"
+    }
+
     val stressNote = when (choices.getOrNull(4)) {
         0 -> "遇压习惯拆成清单逐项推进"
         1 -> "高压下容易心里紧绷反复多想"
@@ -960,29 +1260,30 @@ private fun applyTenQuizPersonalization(
         else -> "闲暇喜欢随手记录心情手札"
     }
 
-    val foodMemorySuffix = if (addedFoods.isNotEmpty()) "，饮食注意$foodLabel" else ""
-    val goalMemory = "近期希望改善$focusGoal，$sleepNote。"
-    val preferenceMemory = "喜欢${toneLabel}语气，$stressNote，$relaxNote$foodMemorySuffix。"
+    val foodSummaryText = if (finalFoods.isEmpty()) "暂无特殊忌口" else finalFoods.joinToString("、")
+    val foodMemorySuffix = if (finalFoods.isNotEmpty()) "，饮食忌口避开$foodSummaryText" else ""
+    val goalMemory = "近期希望改善$focusGoal；$sleepNote，$energyNote（$thermalNote），$digestionNote。"
+    val preferenceMemory = "喜欢${toneLabel}语气（共情约${empathyRatio}%），$stressNote，$relaxNote，晚间${restCareLabel}$foodMemorySuffix。"
 
     val currentCfg = LocalCacheStore.loadConfig()
-    val mergedFoods = (currentCfg.ignoreFoods + addedFoods).distinct()
     val updatedCfg = currentCfg.copy(
         personalityTone = personalityTone,
         empathyRatio = empathyRatio,
-        ignoreFoods = mergedFoods,
+        ignoreFoods = finalFoods,
         dndStart = dndStart,
         careLevel = careLevel,
-        darkAvoid = true
+        darkAvoid = true,
+        voiceId = TokenManager.normalizeVoiceId(currentCfg.voiceId)
     )
     LocalCacheStore.saveConfig(updatedCfg)
 
-    val foodSummaryText = if (mergedFoods.isEmpty()) "暂无特殊忌口" else mergedFoods.joinToString("、")
-
-    scope.launch {
-        runCatching { repo.saveUserConfig(updatedCfg) }
-        runCatching { repo.createMemory("ongoing_goal", goalMemory) }
-        runCatching { repo.createMemory("explicit_preference", preferenceMemory) }
+    val syncJob = scope.launch {
+        withContext(NonCancellable) {
+            runCatching { repo.saveUserConfig(updatedCfg) }
+            runCatching { upsertQuizMemories(repo, goalMemory, preferenceMemory) }
+        }
     }
+    onJobCreated?.invoke(syncJob)
 
     return QuizSummarySnapshot(
         scores = scores,
@@ -996,7 +1297,40 @@ private fun applyTenQuizPersonalization(
     )
 }
 
-private fun computeNineTendenciesFromQuiz(choices: List<Int>): NineTendencyScoresDto {
+private suspend fun upsertQuizMemories(
+    repo: ConversationRepository,
+    goalMemory: String,
+    preferenceMemory: String
+) {
+    val existing = runCatching { repo.fetchMemories() }.getOrElse { LocalCacheStore.loadMemories() }
+
+    val priorGoals = existing.filter {
+        it.type == "ongoing_goal" && it.content.startsWith("近期希望改善")
+    }
+    if (priorGoals.isNotEmpty()) {
+        repo.updateMemory(priorGoals.first().id, goalMemory)
+        priorGoals.drop(1).forEach { dup -> repo.deleteMemory(dup.id) }
+    } else {
+        repo.createMemory("ongoing_goal", goalMemory)
+    }
+
+    val priorPrefs = existing.filter {
+        it.type == "explicit_preference" &&
+            (it.content.startsWith("喜欢") || it.content.startsWith("偏好")) &&
+            it.content.contains("语气")
+    }
+    if (priorPrefs.isNotEmpty()) {
+        repo.updateMemory(priorPrefs.first().id, preferenceMemory)
+        priorPrefs.drop(1).forEach { dup -> repo.deleteMemory(dup.id) }
+    } else {
+        repo.createMemory("explicit_preference", preferenceMemory)
+    }
+}
+
+private fun computeNineTendenciesFromQuiz(
+    choices: List<Int>,
+    customFoods: List<String> = emptyList()
+): NineTendencyScoresDto {
     var pinghe = 56
     var qixu = 38
     var yangxu = 34
@@ -1047,6 +1381,14 @@ private fun computeNineTendenciesFromQuiz(choices: List<Int>): NineTendencyScore
         3 -> { pinghe += 6; qiyu += 4 }
     }
 
+    // 第 6 题：沟通语气偏好微调心理与气机倾向
+    when (choices.getOrNull(5)) {
+        0 -> pinghe += 3
+        1 -> pinghe += 2
+        2 -> qiyu += 4
+        3 -> pinghe += 2
+    }
+
     // 第 7 题：最近最想改善的日常小困扰
     when (choices.getOrNull(6)) {
         0 -> { xueyu += 14; yinxu += 6 }
@@ -1055,18 +1397,40 @@ private fun computeNineTendenciesFromQuiz(choices: List<Int>): NineTendencyScore
         3 -> { qixu += 14; tanshi += 12 }
     }
 
-    // 第 9 题：饮食忌口辅助信号
+    // 第 8 题：闲暇回血放松方式信号
+    when (choices.getOrNull(7)) {
+        0 -> { pinghe += 3; yinxu += 3 }
+        1 -> { xueyu += 4; pinghe += 2 }
+        2 -> { qiyu += 3; yangxu += 3 }
+        3 -> { qiyu += 4; pinghe += 2 }
+    }
+
+    // 第 9 题：饮食忌口与自定义过敏/忌口信号
     when (choices.getOrNull(8)) {
-        0 -> pinghe += 4
+        0 -> if (customFoods.isEmpty()) pinghe += 4
         1 -> yangxu += 8
         2 -> { tebing += 10; tanshi += 6 }
         3 -> yinxu += 6
     }
+    if (customFoods.isNotEmpty()) {
+        val joined = customFoods.joinToString(" ")
+        if (listOf("海鲜", "虾", "蟹", "芒果", "花生", "坚果", "过敏", "麸质").any { joined.contains(it) }) {
+            tebing += 12
+        }
+        if (listOf("辣", "辛辣", "火锅", "烧烤", "油炸").any { joined.contains(it) }) {
+            shire += 8
+        }
+        if (listOf("冰", "凉", "生冷", "寒").any { joined.contains(it) }) {
+            yangxu += 8
+        }
+    }
 
-    // 第 10 题：晚间休息时间辅助信号
+    // 第 10 题：晚间休息时间与关怀节奏辅助信号
     when (choices.getOrNull(9)) {
         0 -> pinghe += 6
+        1 -> pinghe += 3
         2 -> { yinxu += 6; shire += 4 }
+        3 -> qiyu += 3
     }
 
     return NineTendencyScoresDto(
@@ -1097,6 +1461,8 @@ fun DeviceBindingWizardScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
 
     var step by remember(initialStep) { mutableIntStateOf(initialStep) }
     var pairCode by remember { mutableStateOf("") }
@@ -1184,7 +1550,7 @@ fun DeviceBindingWizardScreen(
             voiceUriStr = localUri.toString()
             voiceRemoteUploaded = true
             uploadingVoice = false
-            Toast.makeText(context, "✓ 10s 声纹样本已录制并同步上传", Toast.LENGTH_SHORT).show()
+            BaizeToast.show("✓ 10s 声纹样本已录制并同步上传")
         }
     }
 
@@ -1268,7 +1634,7 @@ fun DeviceBindingWizardScreen(
             mediaPlayerRef = mp
             isPlayingVoice = true
         }.onFailure {
-            Toast.makeText(context, "声纹样本正在准备或当前设备不支持音频回放", Toast.LENGTH_SHORT).show()
+            BaizeToast.show("声纹样本正在准备或当前设备不支持音频回放")
         }
     }
 
@@ -1278,7 +1644,7 @@ fun DeviceBindingWizardScreen(
         if (granted) {
             begin10sVoiceRecording()
         } else {
-            Toast.makeText(context, "需要麦克风权限以录制 10 秒声纹校准样本", Toast.LENGTH_SHORT).show()
+            BaizeToast.show("需要麦克风权限以录制 10 秒声纹校准样本")
         }
     }
 
@@ -1295,7 +1661,7 @@ fun DeviceBindingWizardScreen(
             faceUriStr = persisted.toString()
             faceRemoteUploaded = true
             uploadingFace = false
-            Toast.makeText(context, "✓ 正脸认主基准照已同步上传", Toast.LENGTH_SHORT).show()
+            BaizeToast.show("✓ 正脸认主基准照已同步上传")
         }
     }
 
@@ -1323,13 +1689,15 @@ fun DeviceBindingWizardScreen(
             val (_, uri) = MediaCaptureHelper.createTempMediaUri(context, "face_sample", "jpg")
             tempFaceCameraUri = uri
             runCatching { takeFacePhotoLauncher.launch(uri) }
-                .onFailure { Toast.makeText(context, "当前设备暂无法启动相机，可改用相册选取", Toast.LENGTH_SHORT).show() }
+                .onFailure { BaizeToast.show("当前设备暂无法启动相机，可改用相册选取") }
         } else {
-            Toast.makeText(context, "需要相机权限以拍摄正脸基准照", Toast.LENGTH_SHORT).show()
+            BaizeToast.show("需要相机权限以拍摄正脸基准照")
         }
     }
 
     BackHandler {
+        keyboardController?.hide()
+        focusManager.clearFocus()
         if (!sampleOnlyMode && step > 1) {
             step--
         } else {
@@ -1349,6 +1717,7 @@ fun DeviceBindingWizardScreen(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 16.dp)
         ) {
@@ -1369,6 +1738,8 @@ fun DeviceBindingWizardScreen(
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
                         .clickable {
+                            keyboardController?.hide()
+                            focusManager.clearFocus()
                             stopVoicePlayback()
                             releaseVoiceRecorder()
                             onDone()
@@ -1480,7 +1851,11 @@ fun DeviceBindingWizardScreen(
                                     shape = RoundedCornerShape(10.dp),
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(10.dp))
-                                        .clickable { showQrScannerDialog = true }
+                                        .clickable {
+                                            keyboardController?.hide()
+                                            focusManager.clearFocus()
+                                            showQrScannerDialog = true
+                                        }
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
@@ -1510,28 +1885,61 @@ fun DeviceBindingWizardScreen(
                                 color = Color(0xFF647882)
                             )
                             Spacer(Modifier.height(14.dp))
-                            MinimalWhiteInputField("设备编号", hardwareId, { hardwareId = it.trim().take(64) })
+                            MinimalWhiteInputField(
+                                label = "设备编号",
+                                value = hardwareId,
+                                onValueChange = { hardwareId = it.trim().take(64) },
+                                placeholder = "如 demo-desk-001",
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Ascii,
+                                    imeAction = ImeAction.Next
+                                ),
+                                keyboardActions = KeyboardActions(
+                                    onNext = { focusManager.moveFocus(FocusDirection.Down) }
+                                )
+                            )
                             Spacer(Modifier.height(10.dp))
                             MinimalWhiteInputField(
                                 label = "桌搭上的 6 位配对码",
                                 value = pairCode,
-                                onValueChange = { pairCode = it.filter { digit -> digit in '0'..'9' }.take(6) }
+                                onValueChange = { pairCode = it.filter { digit -> digit in '0'..'9' }.take(6) },
+                                placeholder = "请输入 6 位数字配对码",
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Number,
+                                    imeAction = ImeAction.Next
+                                ),
+                                keyboardActions = KeyboardActions(
+                                    onNext = { focusManager.moveFocus(FocusDirection.Down) }
+                                )
                             )
                             Spacer(Modifier.height(12.dp))
                             MinimalWhiteInputField(
                                 label = "设备名称",
                                 value = deviceName,
-                                onValueChange = { deviceName = it }
+                                onValueChange = { deviceName = it },
+                                placeholder = "给桌面上的白泽起个名字",
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Text,
+                                    imeAction = ImeAction.Done
+                                ),
+                                keyboardActions = KeyboardActions(
+                                    onDone = {
+                                        keyboardController?.hide()
+                                        focusManager.clearFocus()
+                                    }
+                                )
                             )
                             Spacer(Modifier.height(20.dp))
                             Button(
                                 onClick = {
+                                    keyboardController?.hide()
+                                    focusManager.clearFocus()
                                     scope.launch {
                                         bindingDevice = true
                                         val device = repo.bindDeskDevice(hardwareId, pairCode, deviceName)
                                         bindingDevice = false
                                         if (device == null) {
-                                            Toast.makeText(context, "绑定失败，请核对设备编号和配对码", Toast.LENGTH_SHORT).show()
+                                            BaizeToast.show("绑定失败，请核对设备编号和配对码")
                                         } else {
                                             bindMsg = if (device.onlineStatus == "online") "已绑定 · 在线" else "已绑定 · 未连接"
                                             step = 3
@@ -1551,7 +1959,13 @@ fun DeviceBindingWizardScreen(
                                 Text(if (bindingDevice) "绑定中…" else "绑定设备", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                             }
                             Spacer(Modifier.height(8.dp))
-                            TextButton(onClick = { step = 1 }) {
+                            TextButton(
+                                onClick = {
+                                    keyboardController?.hide()
+                                    focusManager.clearFocus()
+                                    step = 1
+                                }
+                            ) {
                                 Text("← 返回上一步", color = Color(0xFF647882), fontSize = 13.sp)
                             }
                         }
@@ -1849,7 +2263,7 @@ fun DeviceBindingWizardScreen(
                                                     val (_, uri) = MediaCaptureHelper.createTempMediaUri(context, "face_sample", "jpg")
                                                     tempFaceCameraUri = uri
                                                     runCatching { takeFacePhotoLauncher.launch(uri) }
-                                                        .onFailure { Toast.makeText(context, "当前设备无法调起相机，请从相册选图", Toast.LENGTH_SHORT).show() }
+                                                        .onFailure { BaizeToast.show("当前设备无法调起相机，请从相册选图") }
                                                 } else {
                                                     faceCameraPermLauncher.launch(Manifest.permission.CAMERA)
                                                 }
@@ -1943,20 +2357,36 @@ fun DeviceBindingWizardScreen(
                 pairCode = parsedCode
                 if (!parsedDeviceId.isNullOrBlank()) hardwareId = parsedDeviceId
                 showQrScannerDialog = false
-                Toast.makeText(context, "已识别配对码", Toast.LENGTH_SHORT).show()
+                BaizeToast.show("已识别配对码")
             },
             onDismiss = { showQrScannerDialog = false }
         )
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MinimalWhiteInputField(
     label: String,
     value: String,
-    onValueChange: (String) -> Unit
+    onValueChange: (String) -> Unit,
+    placeholder: String = "",
+    modifier: Modifier = Modifier,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default
 ) {
-    Column(modifier = Modifier.fillMaxWidth()) {
+    var isFocused by remember { mutableStateOf(false) }
+    val bringIntoViewRequester = remember { BringIntoViewRequester() }
+    val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
+
+    LaunchedEffect(isFocused, imeBottom > 0) {
+        if (isFocused) {
+            delay(120)
+            runCatching { bringIntoViewRequester.bringIntoView() }
+        }
+    }
+
+    Column(modifier = modifier.fillMaxWidth()) {
         Text(
             text = label,
             fontSize = 12.5.sp,
@@ -1967,28 +2397,48 @@ private fun MinimalWhiteInputField(
         Surface(
             color = Color(0xFFFFFFFF),
             shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(
+                width = if (isFocused) 1.4.dp else 1.dp,
+                color = if (isFocused) BaizeColors.TealAction else Color(0xFFE5ECF0)
+            ),
             modifier = Modifier
                 .fillMaxWidth()
                 .height(46.dp)
+                .bringIntoViewRequester(bringIntoViewRequester)
         ) {
-            Box(
-                contentAlignment = Alignment.CenterStart,
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                cursorBrush = SolidColor(BaizeColors.TealAction),
+                keyboardOptions = keyboardOptions,
+                keyboardActions = keyboardActions,
+                textStyle = TextStyle(
+                    color = Color(0xFF1F3A44),
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.Medium
+                ),
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = 14.dp)
-            ) {
-                BasicTextField(
-                    value = value,
-                    onValueChange = onValueChange,
-                    singleLine = true,
-                    textStyle = TextStyle(
-                        color = Color(0xFF1F3A44),
-                        fontSize = 14.5.sp,
-                        fontWeight = FontWeight.Medium
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
+                    .onFocusChanged { isFocused = it.isFocused },
+                decorationBox = { innerTextField ->
+                    Box(
+                        contentAlignment = Alignment.CenterStart,
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        if (value.isEmpty() && placeholder.isNotEmpty()) {
+                            Text(
+                                text = placeholder,
+                                color = Color(0xFF9AAAB3),
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Normal
+                            )
+                        }
+                        innerTextField()
+                    }
+                }
+            )
         }
     }
 }
@@ -2022,7 +2472,7 @@ private fun QrPairCodeScannerDialog(
             }
             analyzing = false
             if (extractedCode == null) {
-                Toast.makeText(context, "未识别到桌搭配对码", Toast.LENGTH_SHORT).show()
+                BaizeToast.show("未识别到桌搭配对码")
             } else onCodeResolved(extractedCode.first, extractedCode.second)
         }
     }
@@ -2047,17 +2497,37 @@ private fun QrPairCodeScannerDialog(
             val (_, uri) = MediaCaptureHelper.createTempMediaUri(context, "qr_scan", "jpg")
             tempQrCameraUri = uri
             runCatching { takeQrPhotoLauncher.launch(uri) }
-                .onFailure { Toast.makeText(context, "相机不可用", Toast.LENGTH_SHORT).show() }
+                .onFailure { BaizeToast.show("相机不可用") }
         } else {
-            Toast.makeText(context, "未授予相机权限，你可从相册选取礼盒二维码图片", Toast.LENGTH_SHORT).show()
+            BaizeToast.show("未授予相机权限，你可从相册选取礼盒二维码图片")
         }
     }
 
-    Dialog(onDismissRequest = { if (!analyzing) onDismiss() }) {
+    Dialog(
+        onDismissRequest = { if (!analyzing) onDismiss() },
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 24.dp)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = { if (!analyzing) onDismiss() }
+                )
+        ) {
         Surface(
             color = Color(0xFFFFFFFF),
             shape = RoundedCornerShape(22.dp),
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                )
         ) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -2175,7 +2645,7 @@ private fun QrPairCodeScannerDialog(
                                 val (_, uri) = MediaCaptureHelper.createTempMediaUri(context, "qr_scan", "jpg")
                                 tempQrCameraUri = uri
                                 runCatching { takeQrPhotoLauncher.launch(uri) }
-                                    .onFailure { Toast.makeText(context, "相机不可用", Toast.LENGTH_SHORT).show() }
+                                    .onFailure { BaizeToast.show("相机不可用") }
                             } else {
                                 qrCameraPermLauncher.launch(Manifest.permission.CAMERA)
                             }
@@ -2249,6 +2719,8 @@ private fun QrPairCodeScannerDialog(
                     )
                 }
             }
+        }
+        com.baize.app.ui.components.BaizeToastWindowHost(bottomOffset = 28.dp)
         }
     }
 }

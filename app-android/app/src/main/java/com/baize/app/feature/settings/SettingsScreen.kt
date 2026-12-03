@@ -14,7 +14,6 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -49,6 +48,7 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -62,6 +62,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
@@ -83,6 +84,9 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.baize.app.R
+import com.baize.app.core.audio.BAIZE_VOICE_OPTIONS
+import com.baize.app.core.audio.BaizeTtsManager
+import com.baize.app.core.audio.resolveVoiceOption
 import com.baize.app.core.auth.TokenManager
 import com.baize.app.core.network.ApiClient
 import com.baize.app.core.storage.LocalCacheStore
@@ -208,7 +212,7 @@ fun SettingsScreen(
             TokenManager.setAvatarCustomUri(savedLocalUri)
             avatarUri = savedLocalUri
             runCatching { repo.uploadUriMedia(context, sourceUri, "avatar") }
-            Toast.makeText(context, "个人头像已更新", Toast.LENGTH_SHORT).show()
+            BaizeToast.show("个人头像已更新")
         }
     }
 
@@ -237,7 +241,7 @@ fun SettingsScreen(
             pendingCameraUri = tempUri
             cameraCaptureLauncher.launch(tempUri)
         } else {
-            Toast.makeText(context, "未授予相机权限，可从相册选择图片", Toast.LENGTH_SHORT).show()
+            BaizeToast.show("未授予相机权限，可从相册选择图片")
         }
     }
 
@@ -369,7 +373,7 @@ fun SettingsScreen(
                                 curSnap.copy(weightKg = wFloat, bmi = nextBmi, updatedAt = "刚刚")
                             )
                         }
-                        Toast.makeText(context, "已保存个人与健康基础档案", Toast.LENGTH_SHORT).show()
+                        BaizeToast.show("已保存个人与健康基础档案")
                     },
                     onRetakeQuiz = onRetakeQuiz,
                     onBack = { activeSubPage = null }
@@ -382,7 +386,7 @@ fun SettingsScreen(
                             val updated = repo.createMemory(type, content)
                             memories.clear()
                             memories.addAll(updated)
-                            Toast.makeText(context, "已添加至长期记忆库", Toast.LENGTH_SHORT).show()
+                            BaizeToast.show("已添加至长期记忆库")
                         }
                     },
                     onEditMemory = { memId, newContent ->
@@ -390,7 +394,7 @@ fun SettingsScreen(
                             val updated = repo.updateMemory(memId, newContent)
                             memories.clear()
                             memories.addAll(updated)
-                            Toast.makeText(context, "记忆内容已更新", Toast.LENGTH_SHORT).show()
+                            BaizeToast.show("记忆内容已更新")
                         }
                     },
                     onDeleteMemory = { memId ->
@@ -398,7 +402,7 @@ fun SettingsScreen(
                             val updated = repo.deleteMemory(memId)
                             memories.clear()
                             memories.addAll(updated)
-                            Toast.makeText(context, "已移除该条记忆", Toast.LENGTH_SHORT).show()
+                            BaizeToast.show("已移除该条记忆")
                         }
                     },
                     onBack = { activeSubPage = null }
@@ -411,7 +415,7 @@ fun SettingsScreen(
                             val updated = repo.createReminder(isoTime, text, "strong")
                             reminders.clear()
                             reminders.addAll(updated)
-                            Toast.makeText(context, "已新建定时提醒", Toast.LENGTH_SHORT).show()
+                            BaizeToast.show("已新建定时提醒")
                         }
                     },
                     onEditReminder = { remId, newIsoTime, newText ->
@@ -419,7 +423,7 @@ fun SettingsScreen(
                             val updated = repo.updateReminderTextAndTime(remId, newIsoTime, newText)
                             reminders.clear()
                             reminders.addAll(updated)
-                            Toast.makeText(context, "提醒时间与内容已更新", Toast.LENGTH_SHORT).show()
+                            BaizeToast.show("提醒时间与内容已更新")
                         }
                     },
                     onToggleStatus = { remId, targetStatus ->
@@ -434,7 +438,7 @@ fun SettingsScreen(
                             val updated = repo.updateReminderStatus(remId, "cancelled")
                             reminders.clear()
                             reminders.addAll(updated)
-                            Toast.makeText(context, "已删除提醒事项", Toast.LENGTH_SHORT).show()
+                            BaizeToast.show("已删除提醒事项")
                         }
                     },
                     onBack = { activeSubPage = null }
@@ -452,7 +456,7 @@ fun SettingsScreen(
                             val updated = repo.unbindDeskDevice(devId)
                             devices.clear()
                             devices.addAll(updated)
-                            Toast.makeText(context, "已解除设备绑定", Toast.LENGTH_SHORT).show()
+                            BaizeToast.show("已解除设备绑定")
                         }
                     },
                     onBack = { activeSubPage = null }
@@ -537,7 +541,7 @@ fun SettingsScreen(
                 onRestoreDefault = {
                     TokenManager.setAvatarCustomUri(null)
                     avatarUri = null
-                    Toast.makeText(context, "已恢复默认头像", Toast.LENGTH_SHORT).show()
+                    BaizeToast.show("已恢复默认头像")
                 },
                 onDismiss = { showAvatarModal = false }
             )
@@ -727,7 +731,9 @@ private fun DongtianMainHome(
                 "$statePrefix · $shortName"
             }
         }
-        val personaSummary = shortPersonaName(config.personalityTone)
+        val liveVoiceId by TokenManager.voiceIdFlow.collectAsState()
+        val voiceShort = voiceShortLabel(resolveVoiceOption(liveVoiceId.ifBlank { TokenManager.voiceId() }).id)
+        val personaSummary = "${shortPersonaName(config.personalityTone)} · $voiceShort"
         val liveBgMode by TokenManager.chatBgModeFlow.collectAsState()
         val skinSummary = if (liveBgMode == "subtle_watercolor") "柔雾水彩" else "纯净白底"
 
@@ -1044,9 +1050,21 @@ private fun PersonalProfileSubPage(
                             value = editHeight,
                             onValueChange = { raw -> editHeight = raw.filter { it.isDigit() || it == '.' }.take(5) },
                             singleLine = true,
+                            cursorBrush = SolidColor(BaizeColors.TealAction),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             textStyle = TextStyle(color = BaizeColors.InkPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
-                            modifier = Modifier.fillMaxWidth().align(Alignment.CenterStart).padding(horizontal = 12.dp)
+                            decorationBox = { innerTextField ->
+                                Box(
+                                    modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                                    contentAlignment = Alignment.CenterStart
+                                ) {
+                                    if (editHeight.isEmpty()) {
+                                        Text("如 168", fontSize = 13.5.sp, color = BaizeColors.InkMuted)
+                                    }
+                                    innerTextField()
+                                }
+                            },
+                            modifier = Modifier.fillMaxSize()
                         )
                     }
                 }
@@ -1058,9 +1076,21 @@ private fun PersonalProfileSubPage(
                             value = editWeight,
                             onValueChange = { raw -> editWeight = raw.filter { it.isDigit() || it == '.' }.take(5) },
                             singleLine = true,
+                            cursorBrush = SolidColor(BaizeColors.TealAction),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             textStyle = TextStyle(color = BaizeColors.InkPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
-                            modifier = Modifier.fillMaxWidth().align(Alignment.CenterStart).padding(horizontal = 12.dp)
+                            decorationBox = { innerTextField ->
+                                Box(
+                                    modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                                    contentAlignment = Alignment.CenterStart
+                                ) {
+                                    if (editWeight.isEmpty()) {
+                                        Text("如 58.0", fontSize = 13.5.sp, color = BaizeColors.InkMuted)
+                                    }
+                                    innerTextField()
+                                }
+                            },
+                            modifier = Modifier.fillMaxSize()
                         )
                     }
                 }
@@ -1153,7 +1183,6 @@ private fun LongTermMemorySubPage(
     onDeleteMemory: (memoryId: String) -> Unit,
     onBack: () -> Unit
 ) {
-    val context = LocalContext.current
     val filterOptions = remember {
         listOf(
             "all" to "全部",
@@ -1275,7 +1304,7 @@ private fun LongTermMemorySubPage(
                     onCreateMemory(newType, newContent.trim())
                     showCreateModal = false
                 } else {
-                    Toast.makeText(context, "请输入记忆内容", Toast.LENGTH_SHORT).show()
+                    BaizeToast.show("请输入记忆内容")
                 }
             },
             onDismiss = { showCreateModal = false }
@@ -1535,7 +1564,6 @@ private fun DevicesAndCoOwnersSubPage(
     onUnbindDevice: (String) -> Unit,
     onBack: () -> Unit
 ) {
-    val context = LocalContext.current
     var defaultOwner by remember(nickname) { mutableStateOf(nickname) }
     var devicePendingUnbind by remember { mutableStateOf<DeviceDto?>(null) }
 
@@ -1687,7 +1715,7 @@ private fun DevicesAndCoOwnersSubPage(
                         .height(60.dp)
                         .clickable {
                             defaultOwner = ownerName
-                            Toast.makeText(context, "已将「$ownerName」设为默认使用人", Toast.LENGTH_SHORT).show()
+                            BaizeToast.show("已将「$ownerName」设为默认使用人")
                         }
                 ) {
                     Box(
@@ -1789,7 +1817,7 @@ private fun DevicesAndCoOwnersSubPage(
 }
 
 /**
- * 子页 5：【回复风格（严格对齐后端 user_configs.personality_tone / empathy_ratio / wake_word）】
+ * 子页 5：【回复风格与陪伴音色（严格对齐后端 user_configs.personality_tone / empathy_ratio / wake_word / voice_id）】
  */
 @Composable
 private fun PersonaAndVoiceSubPage(
@@ -1802,12 +1830,143 @@ private fun PersonaAndVoiceSubPage(
     var sliderRatio by remember(config.empathyRatio) { mutableFloatStateOf(config.empathyRatio.toFloat()) }
     var wakeWordInput by remember(config.wakeWord) { mutableStateOf(config.wakeWord) }
 
+    val ttsEnabled by TokenManager.ttsEnabledFlow.collectAsState()
+    val liveVoiceId by TokenManager.voiceIdFlow.collectAsState()
+    val activeVoiceId = resolveVoiceOption(liveVoiceId.ifBlank { TokenManager.voiceId() }).id
+
+    DisposableEffect(Unit) {
+        onDispose {
+            BaizeTtsManager.stop()
+        }
+    }
+
     val normalizedTone = if (config.personalityTone == "tcm_guofeng") "tcm_guofeng" else "normal"
 
     DongtianSubPageScaffold(
         title = "回复风格",
         onBack = onBack
     ) {
+        SubSectionLabel("白泽陪伴音色（萝莉 / 正太）")
+        FrostedJadeCard(
+            style = GlassStyle.Default,
+            cornerRadius = 18.dp,
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            JadeSwitchRow(
+                title = "回复自动语音播报",
+                subtitle = "开启后白泽陪伴回复将以所选萝莉或正太音色实时朗读",
+                checked = ttsEnabled,
+                onCheckedChange = { enabled ->
+                    TokenManager.setTtsEnabled(enabled)
+                    if (!enabled) {
+                        BaizeTtsManager.stop()
+                    }
+                }
+            )
+
+            DongtianRowDivider(startIndent = 0.dp)
+            Spacer(Modifier.height(10.dp))
+
+            val isSpeaking by BaizeTtsManager.isSpeaking.collectAsState()
+            val speakingId by BaizeTtsManager.speakingMessageId.collectAsState()
+
+            Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                BAIZE_VOICE_OPTIONS.forEachIndexed { idx, opt ->
+                    val (voiceTitle, tagLabel, voiceDesc) = voiceDisplayMeta(idx, opt.id)
+                    val isSelected = activeVoiceId == opt.id
+                    val isAuditioningThis = isSpeaking && speakingId == "audition_${opt.id}"
+                    val tagTint = if (tagLabel == "萝莉") Color(0xFFB85C7E) else Color(0xFF2E7D8F)
+                    val itemShape = RoundedCornerShape(14.dp)
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(itemShape)
+                            .background(if (isSelected) Color(0x222E7D8F) else Color(0x88F8FAFC))
+                            .border(
+                                width = 1.dp,
+                                color = if (isSelected) BaizeColors.TealAction.copy(alpha = 0.52f) else Color(0x26CBD5E1),
+                                shape = itemShape
+                            )
+                            .clickable {
+                                TokenManager.setVoiceId(opt.id)
+                                val updated = config.copy(voiceId = opt.id)
+                                onPersistConfig(updated)
+                                BaizeToast.show("已切换音色「$voiceTitle」")
+                            }
+                            .padding(horizontal = 13.dp, vertical = 11.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
+                                Text(
+                                    text = voiceTitle,
+                                    fontSize = 14.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = BaizeColors.InkPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                SmallStatusBadge(text = tagLabel, tint = tagTint)
+                            }
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                text = voiceDesc,
+                                fontSize = 11.5.sp,
+                                color = BaizeColors.InkSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        Spacer(Modifier.width(8.dp))
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(if (isAuditioningThis) BaizeColors.TealAction else Color(0xEBFFFFFF))
+                                .border(0.8.dp, BaizeColors.TealAction.copy(alpha = 0.30f), RoundedCornerShape(999.dp))
+                                .clickable {
+                                    if (isAuditioningThis) {
+                                        BaizeTtsManager.stop()
+                                    } else {
+                                        BaizeTtsManager.audition(context, opt.id)
+                                    }
+                                }
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (isAuditioningThis) Icons.Default.Close else Icons.Default.VolumeUp,
+                                contentDescription = "试听$voiceTitle",
+                                tint = if (isAuditioningThis) Color.White else BaizeColors.TealAction,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = if (isAuditioningThis) "停止" else "试听",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (isAuditioningThis) Color.White else BaizeColors.TealAction,
+                                maxLines = 1
+                            )
+                        }
+
+                        Spacer(Modifier.width(8.dp))
+
+                        RadioIndicatorDot(selected = isSelected)
+                    }
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+        }
+
+        Spacer(Modifier.height(18.dp))
+
         SubSectionLabel("对话语气")
         val personas = remember {
             listOf(
@@ -1902,8 +2061,20 @@ private fun PersonaAndVoiceSubPage(
                         value = wakeWordInput,
                         onValueChange = { wakeWordInput = it.take(10) },
                         singleLine = true,
+                        cursorBrush = SolidColor(BaizeColors.TealAction),
                         textStyle = TextStyle(color = BaizeColors.InkPrimary, fontSize = 14.sp),
-                        modifier = Modifier.fillMaxWidth().align(Alignment.CenterStart).padding(horizontal = 12.dp)
+                        decorationBox = { innerTextField ->
+                            Box(
+                                modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                if (wakeWordInput.isEmpty()) {
+                                    Text("输入唤醒词，如：白泽白泽", fontSize = 13.sp, color = BaizeColors.InkMuted)
+                                }
+                                innerTextField()
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize()
                     )
                 }
                 CompactActionPill(
@@ -1912,7 +2083,7 @@ private fun PersonaAndVoiceSubPage(
                         val safe = wakeWordInput.trim().ifBlank { "白泽白泽" }
                         wakeWordInput = safe
                         onPersistConfig(config.copy(wakeWord = safe))
-                        Toast.makeText(context, "已保存唤醒词「$safe」", Toast.LENGTH_SHORT).show()
+                        BaizeToast.show("已保存唤醒词「$safe」")
                     }
                 )
             }
@@ -2100,17 +2271,32 @@ private fun TaboosAndTopicsSubPage(
 
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                GlassInputBox(modifier = Modifier.weight(1f).height(40.dp)) {
-                    Box(Modifier.fillMaxSize().padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
-                        if (foodInput.isEmpty()) Text("输入忌口，如：乳糖不耐、海鲜过敏", fontSize = 12.5.sp, color = BaizeColors.InkMuted)
-                        BasicTextField(
-                            value = foodInput,
-                            onValueChange = { foodInput = it.take(16) },
-                            singleLine = true,
-                            textStyle = TextStyle(color = BaizeColors.InkPrimary, fontSize = 13.5.sp),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
+                GlassInputBox(modifier = Modifier.weight(1f).height(42.dp)) {
+                    BasicTextField(
+                        value = foodInput,
+                        onValueChange = { foodInput = it.take(16) },
+                        singleLine = true,
+                        cursorBrush = SolidColor(BaizeColors.TealAction),
+                        textStyle = TextStyle(color = BaizeColors.InkPrimary, fontSize = 13.5.sp),
+                        decorationBox = { innerTextField ->
+                            Box(
+                                modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                if (foodInput.isEmpty()) {
+                                    Text(
+                                        text = "输入忌口，如：乳糖不耐、海鲜过敏",
+                                        fontSize = 12.5.sp,
+                                        color = BaizeColors.InkMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                innerTextField()
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
                 }
                 CompactActionPill(
                     text = "+ 添加",
@@ -2165,17 +2351,32 @@ private fun TaboosAndTopicsSubPage(
 
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                GlassInputBox(modifier = Modifier.weight(1f).height(40.dp)) {
-                    Box(Modifier.fillMaxSize().padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
-                        if (topicInput.isEmpty()) Text("输入不想被提及的话题词", fontSize = 12.5.sp, color = BaizeColors.InkMuted)
-                        BasicTextField(
-                            value = topicInput,
-                            onValueChange = { topicInput = it.take(16) },
-                            singleLine = true,
-                            textStyle = TextStyle(color = BaizeColors.InkPrimary, fontSize = 13.5.sp),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
+                GlassInputBox(modifier = Modifier.weight(1f).height(42.dp)) {
+                    BasicTextField(
+                        value = topicInput,
+                        onValueChange = { topicInput = it.take(16) },
+                        singleLine = true,
+                        cursorBrush = SolidColor(BaizeColors.TealAction),
+                        textStyle = TextStyle(color = BaizeColors.InkPrimary, fontSize = 13.5.sp),
+                        decorationBox = { innerTextField ->
+                            Box(
+                                modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                if (topicInput.isEmpty()) {
+                                    Text(
+                                        text = "输入不想被提及的话题词",
+                                        fontSize = 12.5.sp,
+                                        color = BaizeColors.InkMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                innerTextField()
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
                 }
                 CompactActionPill(
                     text = "+ 添加",
@@ -2458,7 +2659,7 @@ private fun GeneralSettingsSubPage(
                     .clickable {
                         clearTempCacheFiles(context)
                         cacheSizeLabel = computeTempCacheSizeText(context)
-                        Toast.makeText(context, "已清理临时缓存", Toast.LENGTH_SHORT).show()
+                        BaizeToast.show("已清理临时缓存")
                     }
             ) {
                 Text("清理临时缓存", fontSize = 14.5.sp, color = BaizeColors.InkPrimary, modifier = Modifier.weight(1f))
@@ -2801,7 +3002,7 @@ private fun PersonalQrCodeDialog(
                         .clickable {
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                             cm?.setPrimaryClip(ClipData.newPlainText("白泽个人名片", qrPayload))
-                            Toast.makeText(context, "已复制名片信息", Toast.LENGTH_SHORT).show()
+                            BaizeToast.show("已复制名片信息")
                         },
                     contentAlignment = Alignment.Center
                 ) {
@@ -2819,7 +3020,7 @@ private fun PersonalQrCodeDialog(
                                 savePersonalQrCardToGallery(context, nickname, phone, effectiveMood, bmp)
                             } ?: false
                             val msg = if (ok) "名片已保存到系统相册" else "保存失败，请稍后重试"
-                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                            BaizeToast.show(msg)
                         },
                     contentAlignment = Alignment.Center
                 ) {
@@ -2907,7 +3108,6 @@ private fun ReminderEditorModal(
     onSave: (isoTime: String, text: String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val context = LocalContext.current
     val parsedInitial = remember(initialReminder) {
         val raw = initialReminder?.triggerTime.orEmpty()
         if (raw.length >= 16 && raw.contains("T")) {
@@ -2931,7 +3131,7 @@ private fun ReminderEditorModal(
                 val iso = buildIsoTriggerTime(dayOffset, hhmm)
                 onSave(iso, text.trim())
             } else {
-                Toast.makeText(context, "请输入提醒事项内容", Toast.LENGTH_SHORT).show()
+                BaizeToast.show("请输入提醒事项内容")
             }
         },
         onDismiss = onDismiss
@@ -3196,80 +3396,85 @@ private fun DongtianSubPageScaffold(
             decorFitsSystemWindows = false
         )
     ) {
-        SubPageThemeContainer { palette ->
-            CompositionLocalProvider(LocalInDongtianSubPage provides true) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .statusBarsPadding()
-                        .navigationBarsPadding()
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(54.dp)
-                            .padding(horizontal = 12.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .clickable(onClick = onBack),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.ArrowBack,
-                                contentDescription = "返回洞天",
-                                tint = palette.inkPrimary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = title,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 17.5.sp,
-                            color = palette.inkPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-
-                        if (rightActionText != null && onRightAction != null) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(palette.accentSoftBg)
-                                    .clickable(onClick = onRightAction)
-                                    .padding(horizontal = 13.dp, vertical = 6.dp)
-                            ) {
-                                Text(
-                                    text = rightActionText,
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = palette.accent
-                                )
-                            }
-                        }
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(0.8.dp)
-                            .background(palette.divider)
-                    )
-
+        Box(modifier = Modifier.fillMaxSize()) {
+            SubPageThemeContainer { palette ->
+                CompositionLocalProvider(LocalInDongtianSubPage provides true) {
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
-                            .padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 36.dp),
-                        content = content
-                    )
+                            .statusBarsPadding()
+                            .navigationBarsPadding()
+                            .imePadding()
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(54.dp)
+                                .padding(horizontal = 12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .clickable(onClick = onBack),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.ArrowBack,
+                                    contentDescription = "返回洞天",
+                                    tint = palette.inkPrimary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = title,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 17.5.sp,
+                                color = palette.inkPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+
+                            if (rightActionText != null && onRightAction != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(palette.accentSoftBg)
+                                        .clickable(onClick = onRightAction)
+                                        .padding(horizontal = 13.dp, vertical = 6.dp)
+                                ) {
+                                    Text(
+                                        text = rightActionText,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = palette.accent
+                                    )
+                                }
+                            }
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(0.8.dp)
+                                .background(palette.divider)
+                        )
+
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState())
+                                .padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 36.dp),
+                            content = content
+                        )
+                    }
                 }
             }
+            BaizeToastWindowHost(bottomOffset = 32.dp)
         }
     }
 }
@@ -3587,22 +3792,35 @@ private fun InlineProfileEditField(
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 42.dp)
     ) {
         Text(label, fontSize = 14.sp, color = BaizeColors.InkMuted, modifier = Modifier.width(76.dp))
-        Box(modifier = Modifier.weight(1f)) {
-            if (value.isEmpty()) {
-                Text(placeholder, fontSize = 14.sp, color = BaizeColors.InkMuted.copy(alpha = 0.6f))
-            }
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-                textStyle = TextStyle(color = BaizeColors.InkPrimary, fontSize = 14.5.sp),
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            singleLine = true,
+            cursorBrush = SolidColor(BaizeColors.TealAction),
+            keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+            textStyle = TextStyle(color = BaizeColors.InkPrimary, fontSize = 14.5.sp),
+            decorationBox = { innerTextField ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 42.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    if (value.isEmpty()) {
+                        Text(placeholder, fontSize = 14.sp, color = BaizeColors.InkMuted.copy(alpha = 0.6f))
+                    }
+                    innerTextField()
+                }
+            },
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(min = 42.dp)
+        )
     }
 }
 
@@ -3884,40 +4102,66 @@ private fun SettingsModalShell(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val palette = rememberSubPagePalette()
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(22.dp))
-                .background(Color.White)
-                .padding(22.dp)
-        ) {
-            Row(
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = title,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 17.sp,
-                    color = palette.inkPrimary
+                .fillMaxSize()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss
                 )
-                IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
-                    Icon(Icons.Default.Close, contentDescription = "关闭", tint = palette.inkMuted, modifier = Modifier.size(18.dp))
+                .imePadding(),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                modifier = Modifier
+                    .padding(horizontal = 24.dp, vertical = 16.dp)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(Color.White)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {}
+                    )
+                    .verticalScroll(rememberScrollState())
+                    .padding(22.dp)
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = title,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 17.sp,
+                        color = palette.inkPrimary
+                    )
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
+                        Icon(Icons.Default.Close, contentDescription = "关闭", tint = palette.inkMuted, modifier = Modifier.size(18.dp))
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                content()
+                Spacer(Modifier.height(16.dp))
+                Button(
+                    onClick = { (onConfirm ?: onDismiss).invoke() },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = BaizeColors.TealAction, contentColor = Color.White),
+                    modifier = Modifier.fillMaxWidth().height(44.dp)
+                ) {
+                    Text(confirmText)
                 }
             }
-            Spacer(Modifier.height(12.dp))
-            content()
-            Spacer(Modifier.height(16.dp))
-            Button(
-                onClick = { (onConfirm ?: onDismiss).invoke() },
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = BaizeColors.TealAction, contentColor = Color.White),
-                modifier = Modifier.fillMaxWidth().height(44.dp)
-            ) {
-                Text(confirmText)
-            }
+            BaizeToastWindowHost(bottomOffset = 32.dp)
         }
     }
 }
@@ -3937,7 +4181,11 @@ private fun persistAvatarToInternalFiles(context: Context, sourceUri: Uri): Stri
 }.getOrNull()
 
 private fun computeTempCacheSizeText(context: Context): String {
-    val dirs = listOf(File(context.cacheDir, "captured_media"), File(context.cacheDir, "reports"))
+    val dirs = listOf(
+        File(context.cacheDir, "captured_media"),
+        File(context.cacheDir, "reports"),
+        File(context.cacheDir, "baize_tts_cache")
+    )
     val totalBytes = dirs.sumOf { dir ->
         dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
     }
@@ -3949,7 +4197,11 @@ private fun computeTempCacheSizeText(context: Context): String {
 }
 
 private fun clearTempCacheFiles(context: Context) {
-    listOf(File(context.cacheDir, "captured_media"), File(context.cacheDir, "reports")).forEach { dir ->
+    listOf(
+        File(context.cacheDir, "captured_media"),
+        File(context.cacheDir, "reports"),
+        File(context.cacheDir, "baize_tts_cache")
+    ).forEach { dir ->
         if (dir.exists()) dir.deleteRecursively()
     }
 }
@@ -3984,6 +4236,39 @@ private fun memoryTypeMeta(type: String): Pair<String, Color> = when (type) {
 private fun shortPersonaName(id: String): String = when (id) {
     "tcm_guofeng" -> "中医古风"
     else -> "正常回复"
+}
+
+private fun voiceDisplayMeta(index: Int, voiceId: String): Triple<String, String, String> {
+    val lower = voiceId.lowercase(Locale.ROOT)
+    return when {
+        lower == "soft_loli" || lower.contains("naitang") ->
+            Triple("软萌幼兽 · 奶糖", "萝莉", "软糯甜美幼兽声线，温柔安抚疲惫心绪")
+        lower == "warm_shota" || lower.contains("shaonian") || lower.contains("qingfeng") ->
+            Triple("清风正太 · 少年郎", "正太", "温润清朗少年声线，沉静舒缓伴读助眠")
+        lower == "shota" || lower.contains("xiaobaize") || lower.contains("shota") || lower.contains("zhengtai") ->
+            Triple("元气正太 · 小白泽", "正太", "清亮元气少年瑞兽音，阳光陪伴活力满满")
+        lower == "loli" || lower.contains("xiaoling") ->
+            Triple("灵动萝莉 · 小苓", "萝莉", "清脆灵动少女声线，轻盈倾听日常心事")
+        index == 1 ->
+            Triple("软萌幼兽 · 奶糖", "萝莉", "软糯甜美幼兽声线，温柔安抚疲惫心绪")
+        index == 2 ->
+            Triple("元气正太 · 小白泽", "正太", "清亮元气少年瑞兽音，阳光陪伴活力满满")
+        index == 3 ->
+            Triple("清风正太 · 少年郎", "正太", "温润清朗少年声线，沉静舒缓伴读助眠")
+        else ->
+            Triple("灵动萝莉 · 小苓", "萝莉", "清脆灵动少女声线，轻盈倾听日常心事")
+    }
+}
+
+private fun voiceShortLabel(voiceId: String): String {
+    val idx = BAIZE_VOICE_OPTIONS.indexOfFirst { it.id == voiceId }
+    val lower = voiceId.lowercase(Locale.ROOT)
+    return when {
+        lower == "soft_loli" || lower.contains("naitang") || idx == 1 -> "奶糖"
+        lower == "warm_shota" || lower.contains("shaonian") || lower.contains("qingfeng") || idx == 3 -> "少年郎"
+        lower == "shota" || lower.contains("xiaobaize") || lower.contains("shota") || lower.contains("zhengtai") || idx == 2 -> "小白泽"
+        else -> "小苓"
+    }
 }
 
 private fun careLevelShortLabel(level: String): String = when (level) {

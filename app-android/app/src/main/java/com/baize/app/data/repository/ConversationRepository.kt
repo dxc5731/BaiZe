@@ -80,6 +80,9 @@ class ConversationRepository(
                 authApi.login(AuthRequest(phone = phone, password = password))
             }
             val data = res.data ?: return@withContext Result.failure(IllegalStateException(res.msg.ifBlank { "账号或密码错误" }))
+            if (TokenManager.userId() != data.user.id || TokenManager.isDemoMode()) {
+                LocalCacheStore.clearUserData()
+            }
             TokenManager.saveSession(data.token, data.user.id, data.user.phone, data.user.nickname)
             syncActionCards()
             runCatching { fetchDevices() }
@@ -98,6 +101,7 @@ class ConversationRepository(
         try {
             val res = authApi.register(AuthRequest(phone = phone, password = password, nickname = nickname))
             val data = res.data ?: return@withContext Result.failure(IllegalStateException(res.msg.ifBlank { "注册失败" }))
+            LocalCacheStore.clearUserData()
             TokenManager.saveSession(data.token, data.user.id, data.user.phone, data.user.nickname)
             syncActionCards()
             runCatching { fetchUserConfig() }
@@ -1362,20 +1366,21 @@ class ConversationRepository(
             val remote = fetchRemoteConfigCompat()
             val remoteSamples = runCatching { api.getUserSamples().data }.getOrNull()
             if (remote != null) {
+                val normalizedVoiceId = TokenManager.normalizeVoiceId(remote.voiceId)
                 val merged = UserConfigDto(
                     userId = remote.userId?.takeIf { it.isNotBlank() } ?: local.userId,
                     personalityTone = remote.personalityTone?.takeIf { it.isNotBlank() } ?: local.personalityTone,
                     empathyRatio = remote.empathyRatio ?: local.empathyRatio,
                     wakeWord = remote.wakeWord?.takeIf { it.isNotBlank() } ?: local.wakeWord,
-                    ignoreFoods = remote.ignoreFoods ?: local.ignoreFoods,
-                    sensitiveTopics = remote.sensitiveTopics ?: local.sensitiveTopics,
+                    ignoreFoods = remote.ignoreFoods ?: emptyList(),
+                    sensitiveTopics = remote.sensitiveTopics ?: emptyList(),
                     dndStart = remote.dndStart?.takeIf { it.isNotBlank() } ?: local.dndStart,
                     dndEnd = remote.dndEnd?.takeIf { it.isNotBlank() } ?: local.dndEnd,
                     careLevel = remote.careLevel?.takeIf { it.isNotBlank() } ?: local.careLevel,
                     darkAvoid = remote.darkAvoid ?: local.darkAvoid,
                     visionPrivacy = remote.visionPrivacy ?: local.visionPrivacy,
                     skinId = remote.skinId?.takeIf { it.isNotBlank() } ?: local.skinId,
-                    voiceId = remote.voiceId?.takeIf { it.isNotBlank() } ?: local.voiceId,
+                    voiceId = normalizedVoiceId,
                     pendingStarId = remote.pendingStarId ?: local.pendingStarId,
                     solarTermAuto = local.solarTermAuto,
                     chatBackgroundMode = TokenManager.chatBackgroundMode(),
@@ -1386,6 +1391,7 @@ class ConversationRepository(
                     faceSampleUri = local.faceSampleUri?.takeIf { it.isNotBlank() }
                         ?: resolveMediaUrl(remoteSamples?.faceImageUrl)
                 )
+                TokenManager.setVoiceId(merged.voiceId)
                 LocalCacheStore.saveConfig(merged)
                 return@withContext merged
             }
@@ -1395,22 +1401,24 @@ class ConversationRepository(
 
     suspend fun saveUserConfig(config: UserConfigDto) = withContext(Dispatchers.IO) {
         val prevPendingStar = LocalCacheStore.loadConfig().pendingStarId
-        LocalCacheStore.saveConfig(config)
+        val normalizedCfg = config.copy(voiceId = TokenManager.normalizeVoiceId(config.voiceId))
+        TokenManager.setVoiceId(normalizedCfg.voiceId)
+        LocalCacheStore.saveConfig(normalizedCfg)
         if (!TokenManager.get().isNullOrBlank()) {
             val req = UserConfigUpdateRequest(
-                personalityTone = config.personalityTone,
-                empathyRatio = config.empathyRatio,
-                wakeWord = config.wakeWord,
-                ignoreFoods = config.ignoreFoods,
-                sensitiveTopics = config.sensitiveTopics,
-                dndStart = config.dndStart,
-                dndEnd = config.dndEnd,
-                careLevel = config.careLevel,
-                darkAvoid = config.darkAvoid,
-                visionPrivacy = config.visionPrivacy,
-                skinId = config.skinId,
-                voiceId = config.voiceId,
-                pendingStarId = config.pendingStarId
+                personalityTone = normalizedCfg.personalityTone,
+                empathyRatio = normalizedCfg.empathyRatio,
+                wakeWord = normalizedCfg.wakeWord,
+                ignoreFoods = normalizedCfg.ignoreFoods,
+                sensitiveTopics = normalizedCfg.sensitiveTopics,
+                dndStart = normalizedCfg.dndStart,
+                dndEnd = normalizedCfg.dndEnd,
+                careLevel = normalizedCfg.careLevel,
+                darkAvoid = normalizedCfg.darkAvoid,
+                visionPrivacy = normalizedCfg.visionPrivacy,
+                skinId = normalizedCfg.skinId,
+                voiceId = normalizedCfg.voiceId,
+                pendingStarId = normalizedCfg.pendingStarId
             )
             try {
                 api.updateConfig(req)
@@ -1613,11 +1621,51 @@ class ConversationRepository(
         val remoteId = meta.remoteSessionId
         if (!TokenManager.get().isNullOrBlank() && !remoteId.isNullOrBlank() && remoteId != "local-draft-session") {
             try {
-                val remote = api.sessionMessages(remoteId).data
-                if (!remote.isNullOrEmpty()) {
-                    val localImagesById = local.associate { it.id to it.imageUris }
-                    val merged = remote.map { dto ->
-                        dto.toSafeMessageUi(overrideSessionId = meta.id, fallbackImages = localImagesById[dto.id])
+                val remoteMsgs = api.sessionMessages(remoteId).data
+                if (!remoteMsgs.isNullOrEmpty()) {
+                    if (local.isNotEmpty() && local.size >= remoteMsgs.size) {
+                        val enrichedLocal = local.mapIndexed { idx, localMsg ->
+                            val remoteMatch = remoteMsgs.getOrNull(idx)?.takeIf { it.role == localMsg.role }
+                                ?: remoteMsgs.firstOrNull { it.id == localMsg.id }
+                            if (remoteMatch == null) {
+                                localMsg
+                            } else {
+                                val remoteUi = remoteMatch.toSafeMessageUi(
+                                    overrideSessionId = meta.id,
+                                    fallbackImages = localMsg.imageUris
+                                )
+                                localMsg.copy(
+                                    content = localMsg.content.ifBlank { remoteUi.content },
+                                    expression = localMsg.expression.takeIf { it.isNotBlank() && it != "calm" }
+                                        ?: remoteUi.expression.takeIf { it.isNotBlank() }
+                                        ?: localMsg.expression,
+                                    actionCard = localMsg.actionCard ?: remoteUi.actionCard,
+                                    feedbackState = localMsg.feedbackState,
+                                    imageUris = localMsg.imageUris.ifEmpty { remoteUi.imageUris },
+                                    isSafetyAlert = localMsg.isSafetyAlert || remoteUi.isSafetyAlert
+                                )
+                            }
+                        }
+                        LocalCacheStore.saveConversationMessages(meta.id, enrichedLocal)
+                        return@withContext enrichedLocal
+                    }
+                    val localById = local.associateBy { it.id }
+                    val merged = remoteMsgs.mapIndexed { idx, dto ->
+                        val prev = localById[dto.id]
+                            ?: local.getOrNull(idx)?.takeIf { it.role == dto.role }
+                            ?: local.firstOrNull { it.role == dto.role && it.content.trim() == dto.content.trim() }
+                        val base = dto.toSafeMessageUi(overrideSessionId = meta.id, fallbackImages = prev?.imageUris)
+                        if (prev == null) {
+                            base
+                        } else {
+                            base.copy(
+                                expression = prev.expression.takeIf { it.isNotBlank() && it != "calm" } ?: base.expression,
+                                actionCard = prev.actionCard ?: base.actionCard,
+                                feedbackState = prev.feedbackState,
+                                imageUris = prev.imageUris.ifEmpty { base.imageUris },
+                                isSafetyAlert = prev.isSafetyAlert || base.isSafetyAlert
+                            )
+                        }
                     }
                     LocalCacheStore.saveConversationMessages(meta.id, merged)
                     return@withContext merged

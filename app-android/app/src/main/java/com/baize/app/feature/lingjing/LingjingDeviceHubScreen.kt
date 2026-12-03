@@ -1,14 +1,11 @@
 @file:OptIn(ExperimentalMaterial3Api::class)
 package com.baize.app.feature.lingjing
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Base64
-import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -74,6 +71,8 @@ import com.baize.app.data.model.ReminderDto
 import com.baize.app.data.model.UserConfigDto
 import com.baize.app.data.model.WearableHealthSnapshotDto
 import com.baize.app.data.repository.ConversationRepository
+import com.baize.app.ui.components.BaizeToast
+import com.baize.app.ui.components.BaizeToastWindowHost
 import com.baize.app.ui.components.BiQingHairline
 import com.baize.app.ui.components.GlassInputBox
 import com.baize.app.ui.theme.BaizeColors
@@ -114,7 +113,6 @@ fun LingjingDeviceHubScreen(
     onContinueStarInChat: () -> Unit = {},
     onOpenFiveToneModal: () -> Unit = {}
 ) {
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val repo = remember { ConversationRepository() }
 
@@ -219,7 +217,7 @@ fun LingjingDeviceHubScreen(
                 lampBrightness = brightness
             } else {
                 lampBrightness = lastSentBrightness ?: 0f
-                Toast.makeText(context, "灯光指令发送失败", Toast.LENGTH_SHORT).show()
+                BaizeToast.show("灯光指令发送失败")
             }
         }
     }
@@ -363,7 +361,7 @@ fun LingjingDeviceHubScreen(
                                 BaizeRealtimeClient.sendInteraction("poke") -> "已发送互动"
                                 else -> "互动发送失败"
                             }
-                            Toast.makeText(context, tip, Toast.LENGTH_SHORT).show()
+                            BaizeToast.show(tip)
                         },
                     contentAlignment = Alignment.Center
                 ) {
@@ -415,7 +413,7 @@ fun LingjingDeviceHubScreen(
                     snapPulse = cameraSnapPulse,
                     onEnableVisionPrivacy = {
                         persistConfig(config.copy(visionPrivacy = true))
-                        Toast.makeText(context, "已开启桌搭镜头感知", Toast.LENGTH_SHORT).show()
+                        BaizeToast.show("已开启桌搭镜头感知")
                     },
                     onRefreshCapture = {
                         val targetId = primaryDevice?.deviceId
@@ -424,7 +422,7 @@ fun LingjingDeviceHubScreen(
                             scope.launch {
                                 val freshUrl = repo.requestDeskCameraSnapshot(targetId)
                                 if (freshUrl == null) {
-                                    Toast.makeText(context, "暂无新抓拍", Toast.LENGTH_SHORT).show()
+                                    BaizeToast.show("暂无新抓拍")
                                 }
                             }
                         }
@@ -521,7 +519,7 @@ fun LingjingDeviceHubScreen(
                     label = "同步待聊话题",
                     onClick = {
                         if (isDeviceOnline) showTopicDialog = true
-                        else Toast.makeText(context, "桌搭未连接", Toast.LENGTH_SHORT).show()
+                        else BaizeToast.show("桌搭未连接")
                     }
                 )
             }
@@ -554,7 +552,7 @@ fun LingjingDeviceHubScreen(
                         .clickable {
                             watchSynced = true
                             persistWearable(wearable.copy(updatedAt = "刚刚"))
-                            Toast.makeText(context, "手表数据已同步", Toast.LENGTH_SHORT).show()
+                            BaizeToast.show("手表数据已同步")
                         }
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                 )
@@ -728,7 +726,7 @@ fun LingjingDeviceHubScreen(
                         val updated = repo.createReminder(timeText, contentText, "strong")
                         reminders.clear()
                         reminders.addAll(updated)
-                        Toast.makeText(context, "已添加定时提醒", Toast.LENGTH_SHORT).show()
+                        BaizeToast.show("已添加定时提醒")
                     }
                 },
                 onToggleReminder = { rem ->
@@ -760,10 +758,10 @@ fun LingjingDeviceHubScreen(
                         when (val result = repo.continueFromStar(st.id, "device")) {
                             is com.baize.app.data.repository.ContinueStarOutcome.PendingDevice -> {
                                 mountedStarId = st.id
-                                Toast.makeText(context, "已设为待聊话题", Toast.LENGTH_SHORT).show()
+                                BaizeToast.show("已设为待聊话题")
                             }
                             is com.baize.app.data.repository.ContinueStarOutcome.Error ->
-                                Toast.makeText(context, result.message, Toast.LENGTH_SHORT).show()
+                                BaizeToast.show(result.message)
                             else -> Unit
                         }
                     }
@@ -796,7 +794,7 @@ fun LingjingDeviceHubScreen(
                         )
                     )
                     showScaleCalibrateDialog = false
-                    Toast.makeText(context, "体重已同步至洞天与识人卷", Toast.LENGTH_SHORT).show()
+                    BaizeToast.show("体重已同步至洞天与识人卷")
                 },
                 onDismiss = { showScaleCalibrateDialog = false }
             )
@@ -1450,174 +1448,203 @@ private fun ReminderQuickDialog(
     var remTime by remember { mutableStateOf("今晚 21:30") }
     var remText by remember { mutableStateOf("") }
 
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+    ) {
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
-                .background(Color.White)
-                .padding(20.dp)
+                .fillMaxSize()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss
+                )
+                .imePadding(),
+            contentAlignment = Alignment.Center
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            Column(
+                modifier = Modifier
+                    .padding(horizontal = 24.dp)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Color.White)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {}
+                    )
+                    .padding(20.dp)
             ) {
-                Text(
-                    text = "定时提醒",
-                    fontSize = 16.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    fontFamily = FontFamily.SansSerif,
-                    color = BaizeColors.InkPrimary
-                )
-                IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
-                    Icon(Icons.Default.Close, contentDescription = "关闭", tint = BaizeColors.InkMuted, modifier = Modifier.size(18.dp))
-                }
-            }
-
-            Spacer(Modifier.height(10.dp))
-
-            if (reminders.isEmpty()) {
-                Text(
-                    text = "暂无定时提醒",
-                    fontSize = 13.sp,
-                    color = BaizeColors.InkMuted,
-                    fontFamily = FontFamily.SansSerif
-                )
-            } else {
-                reminders.take(4).forEach { rem ->
-                    val done = rem.status == "completed"
-                    val displayTime = if (rem.triggerTime.length >= 16 && rem.triggerTime.contains("T")) {
-                        rem.triggerTime.substring(5, 16).replace("T", " ")
-                    } else {
-                        rem.triggerTime
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "定时提醒",
+                        fontSize = 16.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = FontFamily.SansSerif,
+                        color = BaizeColors.InkPrimary
+                    )
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
+                        Icon(Icons.Default.Close, contentDescription = "关闭", tint = BaizeColors.InkMuted, modifier = Modifier.size(18.dp))
                     }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 3.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFFF6F8FA))
-                            .clickable { onToggleReminder(rem) }
-                            .padding(horizontal = 10.dp, vertical = 8.dp)
-                    ) {
-                        Box(
+                }
+
+                Spacer(Modifier.height(10.dp))
+
+                if (reminders.isEmpty()) {
+                    Text(
+                        text = "暂无定时提醒",
+                        fontSize = 13.sp,
+                        color = BaizeColors.InkMuted,
+                        fontFamily = FontFamily.SansSerif
+                    )
+                } else {
+                    reminders.take(4).forEach { rem ->
+                        val done = rem.status == "completed"
+                        val displayTime = if (rem.triggerTime.length >= 16 && rem.triggerTime.contains("T")) {
+                            rem.triggerTime.substring(5, 16).replace("T", " ")
+                        } else {
+                            rem.triggerTime
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
-                                .size(17.dp)
-                                .clip(CircleShape)
-                                .background(if (done) SoftSlateAccent else Color.Transparent)
-                                .border(
-                                    1.2.dp,
-                                    if (done) SoftSlateAccent else BaizeColors.InkMuted,
-                                    CircleShape
-                                ),
-                            contentAlignment = Alignment.Center
+                                .fillMaxWidth()
+                                .padding(vertical = 3.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFFF6F8FA))
+                                .clickable { onToggleReminder(rem) }
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
                         ) {
-                            if (done) {
-                                Icon(Icons.Default.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(11.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(17.dp)
+                                    .clip(CircleShape)
+                                    .background(if (done) SoftSlateAccent else Color.Transparent)
+                                    .border(
+                                        1.2.dp,
+                                        if (done) SoftSlateAccent else BaizeColors.InkMuted,
+                                        CircleShape
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (done) {
+                                    Icon(Icons.Default.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(11.dp))
+                                }
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = displayTime,
+                                    fontSize = 11.sp,
+                                    color = SoftSlateAccent,
+                                    fontFamily = FontFamily.SansSerif,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = rem.text.substringBefore("（").substringBefore("("),
+                                    fontSize = 13.sp,
+                                    color = if (done) BaizeColors.InkMuted else BaizeColors.InkPrimary,
+                                    fontFamily = FontFamily.SansSerif,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            IconButton(
+                                onClick = { onDeleteReminder(rem) },
+                                modifier = Modifier.size(26.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.DeleteOutline,
+                                    contentDescription = "删除提醒",
+                                    tint = BaizeColors.InkMuted,
+                                    modifier = Modifier.size(15.dp)
+                                )
                             }
                         }
-                        Spacer(Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = displayTime,
-                                fontSize = 11.sp,
-                                color = SoftSlateAccent,
-                                fontFamily = FontFamily.SansSerif,
-                                maxLines = 1
-                            )
-                            Text(
-                                text = rem.text.substringBefore("（").substringBefore("("),
-                                fontSize = 13.sp,
-                                color = if (done) BaizeColors.InkMuted else BaizeColors.InkPrimary,
-                                fontFamily = FontFamily.SansSerif,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        IconButton(
-                            onClick = { onDeleteReminder(rem) },
-                            modifier = Modifier.size(26.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.DeleteOutline,
-                                contentDescription = "删除提醒",
-                                tint = BaizeColors.InkMuted,
-                                modifier = Modifier.size(15.dp)
-                            )
-                        }
                     }
                 }
-            }
 
-            Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(12.dp))
 
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(38.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xFFF6F8FA))
-                    .padding(horizontal = 12.dp),
-                contentAlignment = Alignment.CenterStart
-            ) {
                 BasicTextField(
                     value = remTime,
                     onValueChange = { remTime = it.take(20) },
                     singleLine = true,
                     cursorBrush = SolidColor(SoftSlateAccent),
                     textStyle = TextStyle(color = BaizeColors.InkPrimary, fontSize = 13.sp, fontFamily = FontFamily.SansSerif),
-                    modifier = Modifier.fillMaxWidth()
+                    decorationBox = { innerTextField ->
+                        Box(
+                            modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            if (remTime.isEmpty()) {
+                                Text("触发时间，如：今晚 21:30", fontSize = 12.5.sp, color = BaizeColors.InkMuted, fontFamily = FontFamily.SansSerif, maxLines = 1)
+                            }
+                            innerTextField()
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(40.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFFF6F8FA))
                 )
-            }
 
-            Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(8.dp))
 
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(40.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xFFF6F8FA))
-                    .padding(horizontal = 12.dp),
-                contentAlignment = Alignment.CenterStart
-            ) {
-                if (remText.isEmpty()) {
-                    Text("输入提醒内容，如：温水泡脚十分钟", fontSize = 12.5.sp, color = BaizeColors.InkMuted, fontFamily = FontFamily.SansSerif, maxLines = 1)
-                }
                 BasicTextField(
                     value = remText,
                     onValueChange = { remText = it.take(40) },
                     singleLine = true,
                     cursorBrush = SolidColor(SoftSlateAccent),
                     textStyle = TextStyle(color = BaizeColors.InkPrimary, fontSize = 13.sp, fontFamily = FontFamily.SansSerif),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-
-            Spacer(Modifier.height(14.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End
-            ) {
-                Box(
-                    modifier = Modifier
-                        .height(34.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(SoftSlateAccent)
-                        .clickable {
-                            val content = remText.trim().ifBlank { "起身活动肩颈，喝一杯温水" }
-                            onAddReminder(remTime.trim().ifBlank { "今晚 21:30" }, content)
-                            remText = ""
+                    decorationBox = { innerTextField ->
+                        Box(
+                            modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            if (remText.isEmpty()) {
+                                Text("输入提醒内容，如：温水泡脚十分钟", fontSize = 12.5.sp, color = BaizeColors.InkMuted, fontFamily = FontFamily.SansSerif, maxLines = 1)
+                            }
+                            innerTextField()
                         }
-                        .padding(horizontal = 18.dp),
-                    contentAlignment = Alignment.Center
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(40.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFFF6F8FA))
+                )
+
+                Spacer(Modifier.height(14.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
                 ) {
-                    Text("添加", fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = Color.White, fontFamily = FontFamily.SansSerif)
+                    Box(
+                        modifier = Modifier
+                            .height(34.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(SoftSlateAccent)
+                            .clickable {
+                                val content = remText.trim().ifBlank { "起身活动肩颈，喝一杯温水" }
+                                onAddReminder(remTime.trim().ifBlank { "今晚 21:30" }, content)
+                                remText = ""
+                            }
+                            .padding(horizontal = 18.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("添加", fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = Color.White, fontFamily = FontFamily.SansSerif)
+                    }
                 }
             }
+            BaizeToastWindowHost(bottomOffset = 32.dp)
         }
     }
 }
@@ -1630,107 +1657,128 @@ private fun SyncTopicDialog(
     onContinueInChat: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+    ) {
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
-                .background(Color.White)
-                .padding(20.dp)
+                .fillMaxSize()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss
+                ),
+            contentAlignment = Alignment.Center
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            Column(
+                modifier = Modifier
+                    .padding(horizontal = 24.dp)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Color.White)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {}
+                    )
+                    .padding(20.dp)
             ) {
-                Text(
-                    text = "同步待聊话题",
-                    fontSize = 16.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    fontFamily = FontFamily.SansSerif,
-                    color = BaizeColors.InkPrimary
-                )
-                IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
-                    Icon(Icons.Default.Close, contentDescription = "关闭", tint = BaizeColors.InkMuted, modifier = Modifier.size(18.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "同步待聊话题",
+                        fontSize = 16.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = FontFamily.SansSerif,
+                        color = BaizeColors.InkPrimary
+                    )
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
+                        Icon(Icons.Default.Close, contentDescription = "关闭", tint = BaizeColors.InkMuted, modifier = Modifier.size(18.dp))
+                    }
                 }
-            }
 
-            Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(10.dp))
 
-            if (stars.isEmpty()) {
-                Text(
-                    text = "暂无历史话题记录",
-                    fontSize = 13.sp,
-                    color = BaizeColors.InkMuted,
-                    fontFamily = FontFamily.SansSerif
-                )
-            } else {
-                stars.forEach { st ->
-                    val selected = st.id == selectedStarId
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 3.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (selected) SoftSlateTint else Color(0xFFF6F8FA))
-                            .clickable { onSelectStar(st) }
-                            .padding(horizontal = 12.dp, vertical = 9.dp)
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = st.title.substringBefore("（").substringBefore("("),
-                                fontSize = 13.5.sp,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                color = BaizeColors.InkPrimary,
-                                fontFamily = FontFamily.SansSerif,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (!st.starHost.isNullOrBlank()) {
-                                Spacer(Modifier.height(2.dp))
+                if (stars.isEmpty()) {
+                    Text(
+                        text = "暂无历史话题记录",
+                        fontSize = 13.sp,
+                        color = BaizeColors.InkMuted,
+                        fontFamily = FontFamily.SansSerif
+                    )
+                } else {
+                    stars.forEach { st ->
+                        val selected = st.id == selectedStarId
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 3.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (selected) SoftSlateTint else Color(0xFFF6F8FA))
+                                .clickable { onSelectStar(st) }
+                                .padding(horizontal = 12.dp, vertical = 9.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = st.starHost,
-                                    fontSize = 11.sp,
-                                    color = BaizeColors.InkMuted,
+                                    text = st.title.substringBefore("（").substringBefore("("),
+                                    fontSize = 13.5.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = BaizeColors.InkPrimary,
+                                    fontFamily = FontFamily.SansSerif,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (!st.starHost.isNullOrBlank()) {
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        text = st.starHost,
+                                        fontSize = 11.sp,
+                                        color = BaizeColors.InkMuted,
+                                        fontFamily = FontFamily.SansSerif,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                            if (selected) {
+                                Text(
+                                    text = "已选",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = SoftSlateAccent,
                                     fontFamily = FontFamily.SansSerif,
                                     maxLines = 1
                                 )
                             }
                         }
-                        if (selected) {
-                            Text(
-                                text = "已选",
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = SoftSlateAccent,
-                                fontFamily = FontFamily.SansSerif,
-                                maxLines = 1
-                            )
-                        }
+                    }
+                }
+
+                Spacer(Modifier.height(14.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .height(34.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(SoftSlateAccent)
+                            .clickable(onClick = onContinueInChat)
+                            .padding(horizontal = 18.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("手机续谈", fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = Color.White, fontFamily = FontFamily.SansSerif)
                     }
                 }
             }
-
-            Spacer(Modifier.height(14.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End
-            ) {
-                Box(
-                    modifier = Modifier
-                        .height(34.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(SoftSlateAccent)
-                        .clickable(onClick = onContinueInChat)
-                        .padding(horizontal = 18.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("手机续谈", fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = Color.White, fontFamily = FontFamily.SansSerif)
-                }
-            }
+            BaizeToastWindowHost(bottomOffset = 32.dp)
         }
     }
 }

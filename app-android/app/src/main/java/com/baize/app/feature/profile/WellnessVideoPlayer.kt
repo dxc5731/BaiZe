@@ -6,6 +6,8 @@ import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
 import android.graphics.SurfaceTexture
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
@@ -14,6 +16,7 @@ import android.view.TextureView
 import android.view.ViewGroup
 import android.view.WindowManager
 import androidx.activity.ComponentDialog
+import androidx.annotation.RawRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -55,7 +58,11 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.baize.app.R
+import com.baize.app.core.audio.BaizeTtsManager
+import com.baize.app.core.util.FiveToneAudioEngine
 import java.util.Locale
+import kotlin.math.abs
 import kotlinx.coroutines.delay
 
 private val InlinePanel = Color(0xFFEDF5FE)
@@ -302,6 +309,15 @@ private class PlaybackTextureView(context: Context, private val playback: Articl
     }
 }
 
+@RawRes
+private fun companionVoiceRawResId(@RawRes videoRawResId: Int): Int? = when (videoRawResId) {
+    R.raw.wellness_vid_daoyin -> R.raw.wellness_vo_daoyin
+    R.raw.wellness_vid_tea -> R.raw.wellness_vo_tea
+    R.raw.wellness_vid_acupoint -> R.raw.wellness_vo_acupoint
+    R.raw.wellness_vid_breath -> R.raw.wellness_vo_breath
+    else -> null
+}
+
 private class ArticlePlayback {
     var playing by mutableStateOf(false)
         private set
@@ -318,26 +334,104 @@ private class ArticlePlayback {
     var aspectRatio by mutableFloatStateOf(16f / 9f)
         private set
 
+    private var appContext: Context? = null
     private var mediaPlayer: MediaPlayer? = null
+    private var voicePlayer: MediaPlayer? = null
+    private var voiceReady = false
+    private var voiceDuration = 0
+    private var hasCompanionVoice = false
     private var surface: Surface? = null
     private var startOnPrepared = true
     private var seeking = false
+    private var ducked = false
+    private var audioFocusRequest: AudioFocusRequest? = null
 
-    fun load(context: Context, rawResId: Int) {
-        val media = MediaPlayer()
-        mediaPlayer = media
+    private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
+        when (focusChange) {
+            AudioManager.AUDIOFOCUS_LOSS,
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                ducked = false
+                pause()
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                ducked = true
+                applyVolume()
+            }
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                ducked = false
+                applyVolume()
+            }
+        }
+    }
+
+    fun load(context: Context, @RawRes rawResId: Int) {
+        release()
+        val appCtx = context.applicationContext
+        appContext = appCtx
         failed = false
         startOnPrepared = true
+
+        val voResId = companionVoiceRawResId(rawResId)
+        hasCompanionVoice = voResId != null
+
+        if (voResId != null) {
+            val voice = MediaPlayer()
+            voicePlayer = voice
+            runCatching {
+                voice.setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                voice.setOnPreparedListener { vp ->
+                    voiceDuration = vp.duration.coerceAtLeast(0)
+                    voiceReady = true
+                    applyVolume()
+                    if (playing) {
+                        val cur = mediaPlayer?.currentPosition?.coerceAtLeast(0) ?: position
+                        if (cur < voiceDuration) {
+                            seekMediaPlayer(vp, cur)
+                            runCatching { vp.start() }
+                        }
+                    }
+                }
+                voice.setOnCompletionListener { vp ->
+                    runCatching { if (vp.isPlaying) vp.pause() }
+                }
+                voice.setOnErrorListener { _, _, _ ->
+                    voiceReady = false
+                    voiceDuration = 0
+                    hasCompanionVoice = false
+                    applyVolume()
+                    true
+                }
+                voice.setDataSource(appCtx, Uri.parse("android.resource://" + appCtx.packageName + "/" + voResId))
+                voice.prepareAsync()
+            }.onFailure {
+                runCatching { voice.release() }
+                voicePlayer = null
+                voiceReady = false
+                voiceDuration = 0
+                hasCompanionVoice = false
+            }
+        }
+
+        val media = MediaPlayer()
+        mediaPlayer = media
         runCatching {
-            media.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
-                .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build())
-            media.setOnPreparedListener {
-                duration = it.duration.coerceAtLeast(0)
+            media.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                    .build()
+            )
+            media.setOnPreparedListener { mp ->
+                duration = mp.duration.coerceAtLeast(0)
                 ready = true
                 applyVolume()
                 if (startOnPrepared) {
-                    it.start()
-                    playing = true
+                    startPlayback(targetPosOverride = 0)
                 }
             }
             media.setOnVideoSizeChangedListener { _, width, height ->
@@ -346,74 +440,214 @@ private class ArticlePlayback {
             media.setOnCompletionListener {
                 playing = false
                 position = duration
+                voicePlayer?.let { vp ->
+                    if (voiceReady) {
+                        runCatching { if (vp.isPlaying) vp.pause() }
+                    }
+                }
             }
             media.setOnErrorListener { _, _, _ ->
                 failed = true
                 ready = false
                 playing = false
+                voicePlayer?.let { vp ->
+                    if (voiceReady) runCatching { if (vp.isPlaying) vp.pause() }
+                }
                 true
             }
-            media.setOnSeekCompleteListener { seeking = false; updatePosition() }
-            media.setDataSource(context, Uri.parse("android.resource://" + context.packageName + "/" + rawResId))
+            media.setOnSeekCompleteListener {
+                seeking = false
+                updatePosition()
+            }
+            media.setDataSource(appCtx, Uri.parse("android.resource://" + appCtx.packageName + "/" + rawResId))
             media.setSurface(surface)
             media.prepareAsync()
-        }.onFailure { failed = true }
+        }.onFailure {
+            failed = true
+            runCatching { voicePlayer?.release() }
+            voicePlayer = null
+            voiceReady = false
+            hasCompanionVoice = false
+        }
+    }
+
+    private fun requestAudioFocusAndPauseConflicts() {
+        BaizeTtsManager.stop()
+        if (FiveToneAudioEngine.state.value.isPlaying && FiveToneAudioEngine.state.value.targetChannel == "phone") {
+            FiveToneAudioEngine.togglePlayPause()
+        }
+        val audioManager = appContext?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val req = audioFocusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                        .build()
+                )
+                .setAcceptsDelayedFocusGain(false)
+                .setOnAudioFocusChangeListener(audioFocusListener)
+                .build()
+                .also { audioFocusRequest = it }
+            audioManager.requestAudioFocus(req)
+        } else {
+            @Suppress("DEPRECATION")
+            audioManager.requestAudioFocus(
+                audioFocusListener,
+                AudioManager.STREAM_MUSIC,
+                AudioManager.AUDIOFOCUS_GAIN
+            )
+        }
+    }
+
+    private fun abandonAudioFocus() {
+        val audioManager = appContext?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
+        } else {
+            @Suppress("DEPRECATION")
+            audioManager.abandonAudioFocus(audioFocusListener)
+        }
+        audioFocusRequest = null
+    }
+
+    private fun seekMediaPlayer(mp: MediaPlayer, timeMs: Int) {
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                mp.seekTo(timeMs.toLong(), MediaPlayer.SEEK_CLOSEST)
+            } else {
+                mp.seekTo(timeMs)
+            }
+        }
+    }
+
+    private fun startPlayback(targetPosOverride: Int? = null) {
+        val media = mediaPlayer?.takeIf { ready } ?: return
+        requestAudioFocusAndPauseConflicts()
+        ducked = false
+        applyVolume()
+        runCatching { media.start() }
+        playing = true
+
+        val vp = voicePlayer
+        if (vp != null && voiceReady) {
+            val syncPos = (targetPosOverride ?: media.currentPosition).coerceAtLeast(0)
+            if (syncPos < voiceDuration) {
+                if (targetPosOverride != null || abs(vp.currentPosition - syncPos) > 280) {
+                    seekMediaPlayer(vp, syncPos)
+                }
+                runCatching { if (!vp.isPlaying) vp.start() }
+            } else {
+                runCatching { if (vp.isPlaying) vp.pause() }
+            }
+        }
     }
 
     fun attach(next: Surface) {
         surface = next
-        if (!failed) mediaPlayer?.setSurface(next)
+        if (!failed) runCatching { mediaPlayer?.setSurface(next) }
     }
 
     fun detach(old: Surface) {
         if (surface !== old) return
         surface = null
-        if (!failed) mediaPlayer?.setSurface(null)
+        if (!failed) runCatching { mediaPlayer?.setSurface(null) }
     }
 
     fun updatePosition() {
-        if (ready && !seeking) position = mediaPlayer?.currentPosition ?: position
+        if (ready && !seeking) {
+            position = mediaPlayer?.currentPosition ?: position
+        }
     }
 
     fun seekTo(time: Int) {
         val media = mediaPlayer?.takeIf { ready } ?: return
-        position = time.coerceIn(0, duration)
+        val target = time.coerceIn(0, duration)
+        position = target
         seeking = true
-        if (Build.VERSION.SDK_INT >= 26) media.seekTo(position.toLong(), MediaPlayer.SEEK_CLOSEST)
-        else media.seekTo(position)
+        seekMediaPlayer(media, target)
+
+        val vp = voicePlayer
+        if (vp != null && voiceReady) {
+            if (target < voiceDuration) {
+                seekMediaPlayer(vp, target)
+                if (playing) {
+                    runCatching { if (!vp.isPlaying) vp.start() }
+                }
+            } else {
+                runCatching { if (vp.isPlaying) vp.pause() }
+            }
+        }
     }
 
     fun togglePlayback() {
-        if (playing) pause()
-        else if (ready) {
-            if (position >= duration) seekTo(0)
-            mediaPlayer?.start()
-            playing = true
+        if (playing) {
+            pause()
+        } else if (ready) {
+            val restarting = duration > 0 && position >= duration
+            if (restarting) {
+                seekTo(0)
+            }
+            startPlayback(targetPosOverride = if (restarting) 0 else position)
         }
     }
 
     fun pause() {
         startOnPrepared = false
-        if (ready && playing) mediaPlayer?.pause()
+        if (ready && playing) {
+            runCatching { mediaPlayer?.pause() }
+        }
+        voicePlayer?.let { vp ->
+            if (voiceReady) {
+                runCatching { if (vp.isPlaying) vp.pause() }
+            }
+        }
         playing = false
     }
 
     fun toggleMute() {
         muted = !muted
-        if (ready) applyVolume()
+        applyVolume()
     }
 
     private fun applyVolume() {
-        val volume = if (muted) 0f else 1f
-        mediaPlayer?.setVolume(volume, volume)
+        val bgmVol = when {
+            muted -> 0f
+            ducked -> 0.12f
+            hasCompanionVoice -> 0.34f
+            else -> 1.0f
+        }
+        val voiceVol = when {
+            muted -> 0f
+            ducked -> 0.35f
+            else -> 1.0f
+        }
+        if (ready) {
+            runCatching { mediaPlayer?.setVolume(bgmVol, bgmVol) }
+        }
+        if (voiceReady) {
+            runCatching { voicePlayer?.setVolume(voiceVol, voiceVol) }
+        }
     }
 
     fun release() {
-        mediaPlayer?.release()
+        startOnPrepared = false
+        runCatching { voicePlayer?.stop() }
+        runCatching { voicePlayer?.release() }
+        voicePlayer = null
+        voiceReady = false
+        voiceDuration = 0
+        hasCompanionVoice = false
+
+        runCatching { mediaPlayer?.stop() }
+        runCatching { mediaPlayer?.release() }
         mediaPlayer = null
+
+        abandonAudioFocus()
         ready = false
         playing = false
         seeking = false
+        ducked = false
         duration = 0
         position = 0
     }

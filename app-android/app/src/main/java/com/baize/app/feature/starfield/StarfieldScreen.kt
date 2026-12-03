@@ -21,7 +21,6 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.Toast
 import java.io.File
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -49,6 +48,9 @@ import com.baize.app.core.webview.WebViewBridge
 import com.baize.app.data.model.StarDto
 import com.baize.app.data.repository.ContinueStarOutcome
 import com.baize.app.data.repository.ConversationRepository
+import com.baize.app.ui.components.BaizeGlassAlertDialog
+import com.baize.app.ui.components.BaizeToast
+import com.baize.app.ui.components.BaizeToastWindowHost
 import com.google.gson.Gson
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -220,7 +222,7 @@ fun StarfieldScreen(
                                 "requestNativeFeature" -> {
                                     val obj = runCatching { JSONObject(payload) }.getOrNull() ?: return@WebViewBridge
                                     when (obj.optString("feature")) {
-                                        "toast" -> Toast.makeText(ctx, obj.optString("message"), Toast.LENGTH_SHORT).show()
+                                        "toast" -> BaizeToast.show(obj.optString("message"))
                                         "haptic" -> performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                                         "reload" -> pushStarsToWeb(bridgeRef)
                                     }
@@ -234,16 +236,15 @@ fun StarfieldScreen(
                                             val title = obj.optString("title", "该记忆星辰")
                                             scope.launch {
                                                 if (!BaizeRealtimeClient.deviceTelemetry.value.online) {
-                                                    Toast.makeText(ctx, "桌搭未连接", Toast.LENGTH_SHORT).show()
+                                                    BaizeToast.show("桌搭未连接")
                                                     return@launch
                                                 }
                                                 when (val outcome = repo.continueFromStar(starId, "device")) {
-                                                    is ContinueStarOutcome.PendingDevice -> Toast.makeText(
-                                                        ctx,
+                                                    is ContinueStarOutcome.PendingDevice -> BaizeToast.show(
                                                         "已为桌面白泽点亮灵犀，下次唤醒将接续「$title」",
-                                                        Toast.LENGTH_LONG
-                                                    ).show()
-                                                    is ContinueStarOutcome.Error -> Toast.makeText(ctx, outcome.message, Toast.LENGTH_SHORT).show()
+                                                        isLong = true
+                                                    )
+                                                    is ContinueStarOutcome.Error -> BaizeToast.show(outcome.message)
                                                     else -> {}
                                                 }
                                             }
@@ -263,7 +264,7 @@ fun StarfieldScreen(
                                             scope.launch {
                                                 val updated = repo.renameStar(starId, title)
                                                 pushStarsToWeb(bridgeRef, updated)
-                                                Toast.makeText(ctx, "已更新星辰标题", Toast.LENGTH_SHORT).show()
+                                                BaizeToast.show("已更新星辰标题")
                                             }
                                         }
                                         "review_color" -> {
@@ -274,7 +275,7 @@ fun StarfieldScreen(
                                             scope.launch {
                                                 val updated = repo.reviewStarColor(starId, color, emotion, note)
                                                 pushStarsToWeb(bridgeRef, updated)
-                                                Toast.makeText(ctx, "已保存心境重评快照", Toast.LENGTH_SHORT).show()
+                                                BaizeToast.show("已保存心境重评快照")
                                             }
                                         }
                                         "toggle_fav" -> {
@@ -289,7 +290,7 @@ fun StarfieldScreen(
                                             scope.launch {
                                                 val updated = repo.toggleStarArchiveToSea(starId)
                                                 pushStarsToWeb(bridgeRef, updated)
-                                                Toast.makeText(ctx, "已更新星海归档状态", Toast.LENGTH_SHORT).show()
+                                                BaizeToast.show("已更新星海归档状态")
                                             }
                                         }
                                         "delete_star" -> {
@@ -365,38 +366,27 @@ fun StarfieldScreen(
             )
         }
 
-        // 未闭合暂存草稿冲突确认框（2.2.3）
+        // 删除星辰确认框（国风玉白毛玻璃弹窗）
         pendingDeleteStar?.let { (starId, title) ->
-            AlertDialog(
+            BaizeGlassAlertDialog(
                 onDismissRequest = { pendingDeleteStar = null },
-                containerColor = Color(0xFF132744),
-                titleContentColor = Color(0xFFF5EFE0),
-                textContentColor = Color(0xFFC8DFF2),
-                title = { Text("删除星辰「$title」？", fontFamily = FontFamily.Serif, fontSize = 17.sp) },
-                text = { Text("删除后该星辰将不再出现在星图与检索中；若只想暂时隐藏，可优先选择「沉入星海」。", fontSize = 13.5.sp) },
-                dismissButton = {
-                    TextButton(onClick = { pendingDeleteStar = null }) {
-                        Text("取消", color = Color(0xFF9BBAD4))
-                    }
-                },
-                confirmButton = {
-                    Button(
-                        onClick = {
-                            pendingDeleteStar = null
-                            scope.launch {
-                                val updated = repo.deleteStar(starId)
-                                pushStarsToWeb(bridgeRef, updated)
-                                Toast.makeText(context, "已移除星辰「$title」", Toast.LENGTH_SHORT).show()
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF47637C)),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Text("确认删除", color = Color.White, fontSize = 13.sp)
+                title = "删除星辰「$title」？",
+                subtitle = "删除后该星辰将不再出现在星图与检索中；若只想暂时隐藏，可优先选择「沉入星海」。",
+                confirmText = "确认移除",
+                dismissText = "保留",
+                isDestructive = true,
+                onConfirm = {
+                    pendingDeleteStar = null
+                    scope.launch {
+                        val updated = repo.deleteStar(starId)
+                        pushStarsToWeb(bridgeRef, updated)
+                        BaizeToast.show("已移除星辰「$title」")
                     }
                 }
             )
         }
+
+        BaizeToastWindowHost(bottomOffset = 26.dp)
     }
 }
 

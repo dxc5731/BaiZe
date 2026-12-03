@@ -1,14 +1,10 @@
 package com.baize.app.feature.spirit
 
 import android.Manifest
-import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.speech.RecognizerIntent
-import android.speech.tts.TextToSpeech
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -92,6 +88,10 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.baize.app.R
+import com.baize.app.core.audio.BaizeTtsManager
+import com.baize.app.core.audio.BaizeVoiceInputSheet
+import com.baize.app.core.audio.BaizeVoiceTimbreSheet
+import com.baize.app.core.audio.resolveVoiceOption
 import com.baize.app.core.auth.TokenManager
 import com.baize.app.core.network.BaizeRealtimeClient
 import com.baize.app.core.storage.LocalCacheStore
@@ -102,8 +102,12 @@ import com.baize.app.data.model.MessageUi
 import com.baize.app.data.model.StarDto
 import com.baize.app.data.model.TcmGuidanceItemDto
 import com.baize.app.data.repository.ConversationRepository
+import com.baize.app.ui.components.BaizeGlassAlertDialog
 import com.baize.app.ui.components.BaizeHeadAvatar
+import com.baize.app.ui.components.BaizeToast
+import com.baize.app.ui.components.BaizeToastWindowHost
 import com.baize.app.ui.components.UriBitmapImage
+import com.baize.app.ui.theme.BaizeColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -191,12 +195,13 @@ fun ChatCabinScreen(
     val continueStar = remember { mutableStateOf(LocalCacheStore.getActiveContinueStar()) }
     val chatBgMode = TokenManager.chatBgModeFlow.collectAsState()
 
-    // 图片大图预览、添加图片极简双选动作面板、中医三栏建议弹层、无系统语音服务友好面板
+    // 图片大图预览、添加图片极简双选动作面板、中医三栏建议弹层、白泽语音转字与音色面板
     var lightboxImageUri by remember { mutableStateOf<String?>(null) }
     var showImageSourceMenu by remember { mutableStateOf(false) }
     var showTcmSheet by remember { mutableStateOf(false) }
     var tcmVoteTick by remember { mutableStateOf(0) }
-    var showVoiceFallbackDialog by remember { mutableStateOf(false) }
+    var showVoiceInputSheet by remember { mutableStateOf(false) }
+    var showVoiceTimbreSheet by remember { mutableStateOf(false) }
 
     var tempCameraUri by remember { mutableStateOf<Uri?>(null) }
     var cameraTargetMode by remember { mutableStateOf("attach") }
@@ -206,28 +211,15 @@ fun ChatCabinScreen(
         if (latestReply != null) repo.buildDynamicTcmGuidance(messages, currentConvId) else emptyList()
     }
 
-    // 真 TTS 语音播报引擎（销毁时安全 shutdown）
-    var ttsEnabled by remember { mutableStateOf(false) }
-    var ttsReady by remember { mutableStateOf(false) }
-    var ttsEngine by remember { mutableStateOf<TextToSpeech?>(null) }
+    // 白泽多音色语音播报中枢（萝莉音 / 正太音 + 单条气泡朗读联动）
+    val ttsEnabled by TokenManager.ttsEnabledFlow.collectAsState()
+    val voiceId by TokenManager.voiceIdFlow.collectAsState()
+    val isSpeaking by BaizeTtsManager.isSpeaking.collectAsState()
+    val speakingMsgId by BaizeTtsManager.speakingMessageId.collectAsState()
 
-    DisposableEffect(context) {
-        var instance: TextToSpeech? = null
-        instance = TextToSpeech(context) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                val res = instance?.setLanguage(Locale.CHINA)
-                instance?.setSpeechRate(0.96f)
-                instance?.setPitch(1.03f)
-                ttsReady = res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED
-            }
-        }
-        ttsEngine = instance
+    DisposableEffect(Unit) {
         onDispose {
-            runCatching {
-                instance.stop()
-                instance.shutdown()
-            }
-            ttsEngine = null
+            BaizeTtsManager.stop()
         }
     }
 
@@ -295,7 +287,7 @@ fun ChatCabinScreen(
     fun startNewConversation() {
         streamJob?.cancel()
         streaming = false
-        runCatching { ttsEngine?.stop() }
+        BaizeTtsManager.stop()
         persistCurrentConversation()
         LocalCacheStore.setActiveContinueStar(null)
         continueStar.value = null
@@ -315,7 +307,7 @@ fun ChatCabinScreen(
     fun switchToConversation(meta: ChatConversationMetaDto) {
         streamJob?.cancel()
         streaming = false
-        runCatching { ttsEngine?.stop() }
+        BaizeTtsManager.stop()
         if (meta.id != currentConvId) {
             persistCurrentConversation()
         }
@@ -368,19 +360,9 @@ fun ChatCabinScreen(
         }
         streamJob?.cancel()
         streaming = false
-        runCatching { ttsEngine?.stop() }
+        BaizeTtsManager.stop()
         persistCurrentConversation()
         onBackKeepDraft()
-    }
-
-    fun speakIfEnabled(replyText: String) {
-        if (!ttsEnabled || replyText.isBlank()) return
-        val clean = replyText.replace(Regex("[#*`>\\[\\]]"), "").trim()
-        if (clean.isNotEmpty() && ttsReady) {
-            runCatching {
-                ttsEngine?.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "baize_tts_${System.currentTimeMillis()}")
-            }
-        }
     }
 
     fun sendOrRetry(
@@ -474,7 +456,7 @@ fun ChatCabinScreen(
                     if (aiIndex in messages.indices) {
                         messages.removeAt(aiIndex)
                     }
-                    Toast.makeText(context, chunk.errorMessage ?: "当前离线，消息已暂存本地", Toast.LENGTH_SHORT).show()
+                    BaizeToast.show(chunk.errorMessage ?: "当前离线，消息已暂存本地")
                     return@collect
                 }
                 if (userIndex in messages.indices && messages[userIndex].sendStatus != "sent") {
@@ -513,7 +495,7 @@ fun ChatCabinScreen(
                                     else -> "yu" to "羽音 · 梅花三弄"
                                 }
                                 com.baize.app.core.util.FiveToneAudioEngine.start(mapped.first, mapped.second, "phone", 30)
-                                Toast.makeText(context, "已开启五音伴眠：${mapped.second}", Toast.LENGTH_SHORT).show()
+                                BaizeToast.show("已开启五音伴眠：${mapped.second}")
                             }
                         }
                     }
@@ -525,7 +507,7 @@ fun ChatCabinScreen(
                 if (finalMsg.content.isBlank()) {
                     messages.removeAt(aiIndex)
                 } else {
-                    speakIfEnabled(finalMsg.content)
+                    BaizeTtsManager.speak(context, finalMsg.content, messageId = finalMsg.id)
                 }
             }
             streaming = false
@@ -572,9 +554,9 @@ fun ChatCabinScreen(
             val (_, uri) = MediaCaptureHelper.createTempMediaUri(context, "chat_cam", "jpg")
             tempCameraUri = uri
             runCatching { takePictureLauncher.launch(uri) }
-                .onFailure { Toast.makeText(context, "当前设备暂无法调起系统相机", Toast.LENGTH_SHORT).show() }
+                .onFailure { BaizeToast.show("当前设备暂无法调起系统相机") }
         } else {
-            Toast.makeText(context, "需要相机权限以拍摄画面", Toast.LENGTH_SHORT).show()
+            BaizeToast.show("需要相机权限以拍摄画面")
         }
     }
 
@@ -585,34 +567,9 @@ fun ChatCabinScreen(
             val (_, uri) = MediaCaptureHelper.createTempMediaUri(context, "chat_cam", "jpg")
             tempCameraUri = uri
             runCatching { takePictureLauncher.launch(uri) }
-                .onFailure { Toast.makeText(context, "当前设备暂无法调起系统相机", Toast.LENGTH_SHORT).show() }
+                .onFailure { BaizeToast.show("当前设备暂无法调起系统相机") }
         } else {
             cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-        }
-    }
-
-    // 系统语音识别面板（兼容全部真机与带语音服务的模拟器，无服务友好提示）
-    val speechRecognizerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { res ->
-        if (res.resultCode == Activity.RESULT_OK) {
-            val spoken = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-            if (!spoken.isNullOrBlank()) {
-                input = if (input.isBlank()) spoken else "$input $spoken"
-            }
-        }
-    }
-
-    fun startSystemSpeechInput() {
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "zh-CN")
-            putExtra(RecognizerIntent.EXTRA_PROMPT, "请对白泽说出你的心里话…")
-        }
-        runCatching {
-            speechRecognizerLauncher.launch(intent)
-        }.onFailure {
-            showVoiceFallbackDialog = true
         }
     }
 
@@ -620,9 +577,9 @@ fun ChatCabinScreen(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
-            startSystemSpeechInput()
+            showVoiceInputSheet = true
         } else {
-            Toast.makeText(context, "需要麦克风权限以开启语音转写输入", Toast.LENGTH_SHORT).show()
+            BaizeToast.show("需要麦克风权限以开启语音转写输入")
         }
     }
 
@@ -703,6 +660,10 @@ fun ChatCabinScreen(
             }
         }
 
+        val draftFromHome = LocalCacheStore.consumePendingChatDraftText()
+        if (draftFromHome.isNotBlank() && input.isBlank()) {
+            input = draftFromHome
+        }
         if (messages.isNotEmpty()) {
             runCatching { listState.scrollToItem(messages.lastIndex) }
         }
@@ -786,7 +747,7 @@ fun ChatCabinScreen(
                     .statusBarsPadding()
                     .imePadding()
             ) {
-                // 1. 极简防误触顶栏（最左仅放返回键 ← | 弹性留白彻底隔开 | 右侧仅留：中医 + 播报 + 凝星）
+                // 1. 极简防误触顶栏（最左仅放返回键 ← | 弹性留白彻底隔开 | 右侧：中医 + 音色胶囊 + 播报 + 凝星）
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
@@ -798,7 +759,7 @@ fun ChatCabinScreen(
                         onClick = {
                             streamJob?.cancel()
                             streaming = false
-                            runCatching { ttsEngine?.stop() }
+                            BaizeTtsManager.stop()
                             persistCurrentConversation()
                             onBackKeepDraft()
                         },
@@ -845,21 +806,43 @@ fun ChatCabinScreen(
                         }
                     }
 
+                    Spacer(Modifier.width(6.dp))
+
+                    // 白泽灵音音色胶囊（萝莉 ▾ / 正太 ▾）
+                    val voiceBadgeShort = resolveVoiceOption(voiceId).badge.removeSuffix("音")
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(MinimalChatPalette.SoftCardCool)
+                            .clickable { showVoiceTimbreSheet = true }
+                            .padding(horizontal = 9.dp, vertical = 5.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "$voiceBadgeShort ▾",
+                            color = MinimalChatPalette.InkPrimary,
+                            fontFamily = FontFamily.SansSerif,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 12.sp,
+                            maxLines = 1
+                        )
+                    }
+
                     Spacer(Modifier.width(2.dp))
 
                     // 🔈 TTS 温柔语音播报开关
                     IconButton(
                         onClick = {
                             val next = !ttsEnabled
-                            ttsEnabled = next
+                            TokenManager.setTtsEnabled(next)
                             if (!next) {
-                                runCatching { ttsEngine?.stop() }
-                                Toast.makeText(context, "已关闭语音播报", Toast.LENGTH_SHORT).show()
+                                BaizeTtsManager.stop()
+                                BaizeToast.show("已关闭语音播报")
                             } else {
-                                Toast.makeText(context, "已开启语音播报", Toast.LENGTH_SHORT).show()
+                                BaizeToast.show("已开启语音播报")
                                 val lastAi = messages.lastOrNull { it.role == "assistant" && it.content.isNotBlank() }
                                 if (lastAi != null && !streaming) {
-                                    speakIfEnabled(lastAi.content)
+                                    BaizeTtsManager.speak(context, lastAi.content, messageId = lastAi.id, forceSpeak = true)
                                 }
                             }
                         },
@@ -992,9 +975,13 @@ fun ChatCabinScreen(
                                     MinimalAssistantMessageItem(
                                         message = msg,
                                         isStreamingThis = streaming && index == messages.lastIndex,
+                                        isSpeakingThis = isSpeaking && speakingMsgId == msg.id,
+                                        onToggleSpeak = {
+                                            BaizeTtsManager.speak(context, msg.content, messageId = msg.id, forceSpeak = true)
+                                        },
                                         onCopy = {
                                             clipboard.setText(AnnotatedString(msg.content))
-                                            Toast.makeText(context, "已复制回复", Toast.LENGTH_SHORT).show()
+                                            BaizeToast.show("已复制回复")
                                         },
                                         onDial = { phoneNumber ->
                                             val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$phoneNumber"))
@@ -1156,7 +1143,7 @@ fun ChatCabinScreen(
                         )
                     }
 
-                    // 真语音输入
+                    // 真语音输入（国风玉白实时转写面板）
                     IconButton(
                         onClick = {
                             val hasMic = ContextCompat.checkSelfPermission(
@@ -1164,7 +1151,7 @@ fun ChatCabinScreen(
                                 Manifest.permission.RECORD_AUDIO
                             ) == PackageManager.PERMISSION_GRANTED
                             if (hasMic) {
-                                startSystemSpeechInput()
+                                showVoiceInputSheet = true
                             } else {
                                 micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                             }
@@ -1197,6 +1184,7 @@ fun ChatCabinScreen(
                                 if (streaming) {
                                     streamJob?.cancel()
                                     streaming = false
+                                    BaizeTtsManager.stop()
                                     persistCurrentConversation()
                                 } else {
                                     val txt = input.trim()
@@ -1307,7 +1295,7 @@ fun ChatCabinScreen(
                                 .clickable {
                                     showImageSourceMenu = false
                                     if (pendingImageUris.size >= 3) {
-                                        Toast.makeText(context, "单次最多附带 3 张图片", Toast.LENGTH_SHORT).show()
+                                        BaizeToast.show("单次最多附带 3 张图片")
                                     } else {
                                         launchCameraFor("attach")
                                     }
@@ -1343,7 +1331,7 @@ fun ChatCabinScreen(
                                 .clickable {
                                     showImageSourceMenu = false
                                     if (pendingImageUris.size >= 3) {
-                                        Toast.makeText(context, "单次最多附带 3 张图片", Toast.LENGTH_SHORT).show()
+                                        BaizeToast.show("单次最多附带 3 张图片")
                                     } else {
                                         pickImagesLauncher.launch(
                                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
@@ -1389,56 +1377,37 @@ fun ChatCabinScreen(
                         }
                     }
                 }
+                BaizeToastWindowHost(bottomOffset = 32.dp)
             }
         }
     }
 
-    // 快捷语音短句面板
-    if (showVoiceFallbackDialog) {
-        AlertDialog(
-            onDismissRequest = { showVoiceFallbackDialog = false },
-            containerColor = Color.White,
-            title = {
-                Text("快捷语音输入", fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = MinimalChatPalette.InkPrimary)
-            },
-            text = {
-                Column {
-                    Text(
-                        "当前设备未安装语音识别服务，可直接点击下方常用短句填入输入框：",
-                        fontSize = 13.5.sp,
-                        lineHeight = 20.sp,
-                        color = MinimalChatPalette.InkSecondary
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    listOf(
-                        "白泽，最近赶项目有点熬夜，肩膀发紧睡不踏实",
-                        "今天顺利把核心模块调通了，特别有成就感！",
-                        "午后有点犯困胸闷，有什么两分钟能做的小动作吗？"
-                    ).forEach { phrase ->
-                        Surface(
-                            color = MinimalChatPalette.ComposerBg,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 4.dp)
-                                .clickable {
-                                    input = phrase
-                                    showVoiceFallbackDialog = false
-                                }
-                        ) {
-                            Text(
-                                text = "🎙️ 「$phrase」",
-                                fontSize = 12.5.sp,
-                                color = MinimalChatPalette.InkPrimary,
-                                modifier = Modifier.padding(10.dp)
-                            )
-                        }
-                    }
+    // 国风玉白毛玻璃实时语音转文字面板
+    if (showVoiceInputSheet) {
+        BaizeVoiceInputSheet(
+            onDismiss = { showVoiceInputSheet = false },
+            onConfirmText = { text, sendNow ->
+                showVoiceInputSheet = false
+                if (sendNow) {
+                    val imgs = pendingImageUris.toList()
+                    pendingImageUris.clear()
+                    sendOrRetry(text = text, attachedLocalUris = imgs, triggerSource = "normal")
+                } else {
+                    input = if (input.isBlank()) text else "$input $text"
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { showVoiceFallbackDialog = false }) {
-                    Text("知道了", color = MinimalChatPalette.AccentTeal)
+            }
+        )
+    }
+
+    // 白泽灵音音色选择（萝莉 / 正太）面板
+    if (showVoiceTimbreSheet) {
+        BaizeVoiceTimbreSheet(
+            onDismiss = { showVoiceTimbreSheet = false },
+            onVoiceSynced = { newVoice ->
+                scope.launch {
+                    val cfg = LocalCacheStore.loadConfig().copy(voiceId = newVoice)
+                    LocalCacheStore.saveConfig(cfg)
+                    runCatching { repo.saveUserConfig(cfg) }
                 }
             }
         )
@@ -1476,196 +1445,123 @@ fun ChatCabinScreen(
                 ) {
                     Icon(Icons.Default.Close, contentDescription = "关闭大图", tint = Color.White)
                 }
+                BaizeToastWindowHost(bottomOffset = 32.dp)
             }
         }
     }
 
-    // 侧边栏会话重命名弹窗
+    // 侧边栏会话重命名弹窗（统一国风玉白毛玻璃弹窗）
     renamingConvMeta?.let { targetMeta ->
-        AlertDialog(
+        BaizeGlassAlertDialog(
             onDismissRequest = { renamingConvMeta = null },
-            containerColor = Color.White,
-            title = {
-                Text(
-                    text = "重命名对话",
-                    fontFamily = FontFamily.SansSerif,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 16.5.sp,
-                    color = MinimalChatPalette.InkPrimary
-                )
-            },
-            text = {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MinimalChatPalette.SoftCardCool)
-                        .padding(horizontal = 14.dp, vertical = 12.dp)
-                ) {
-                    if (renameInputText.isEmpty()) {
-                        Text(
-                            text = "输入新的会话标题…",
-                            color = MinimalChatPalette.InkMuted,
-                            fontSize = 14.sp
-                        )
-                    }
-                    BasicTextField(
-                        value = renameInputText,
-                        onValueChange = { renameInputText = it.take(28) },
-                        singleLine = true,
-                        cursorBrush = SolidColor(MinimalChatPalette.HazeIndigo),
-                        textStyle = TextStyle(
-                            color = MinimalChatPalette.InkPrimary,
-                            fontFamily = FontFamily.SansSerif,
-                            fontSize = 14.5.sp
-                        ),
-                        modifier = Modifier.fillMaxWidth()
+            title = "重命名对话",
+            confirmText = "保存",
+            dismissText = "取消",
+            confirmEnabled = renameInputText.isNotBlank(),
+            onConfirm = {
+                val nextTitle = renameInputText.trim()
+                if (nextTitle.isNotEmpty()) {
+                    LocalCacheStore.renameConversation(targetMeta.id, nextTitle)
+                    refreshConversationsList()
+                    BaizeToast.show("已更新会话标题")
+                }
+                renamingConvMeta = null
+            }
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xD8FFFFFF))
+                    .border(1.dp, Color(0x88BFD6CE), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
+            ) {
+                if (renameInputText.isEmpty()) {
+                    Text(
+                        text = "输入新的会话标题…",
+                        color = BaizeColors.InkMuted,
+                        fontFamily = FontFamily.Serif,
+                        fontSize = 14.sp
                     )
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { renamingConvMeta = null }) {
-                    Text("取消", color = MinimalChatPalette.InkSecondary)
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val nextTitle = renameInputText.trim()
-                        if (nextTitle.isNotEmpty()) {
-                            LocalCacheStore.renameConversation(targetMeta.id, nextTitle)
-                            refreshConversationsList()
-                        }
-                        renamingConvMeta = null
-                    },
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = MinimalChatPalette.HazeIndigo)
-                ) {
-                    Text("保存", color = Color.White)
-                }
+                BasicTextField(
+                    value = renameInputText,
+                    onValueChange = { renameInputText = it.take(28) },
+                    singleLine = true,
+                    cursorBrush = SolidColor(BaizeColors.TealAction),
+                    textStyle = TextStyle(
+                        color = BaizeColors.InkPrimary,
+                        fontFamily = FontFamily.Serif,
+                        fontSize = 14.5.sp
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
-        )
+        }
     }
 
-    // 侧边栏删除会话确认弹窗
+    // 侧边栏删除会话确认弹窗（统一国风玉白毛玻璃弹窗）
     deletingConvMeta?.let { targetMeta ->
-        AlertDialog(
+        BaizeGlassAlertDialog(
             onDismissRequest = { deletingConvMeta = null },
-            containerColor = Color.White,
-            title = {
-                Text(
-                    text = "删除这段对话？",
-                    fontFamily = FontFamily.SansSerif,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 16.5.sp,
-                    color = MinimalChatPalette.InkPrimary
-                )
-            },
-            text = {
-                Text(
-                    text = "将从本地对话历史中移除「${targetMeta.title}」${if (targetMeta.isCondensed) "（已凝结在星野中的星辰不受影响）" else ""}。",
-                    fontFamily = FontFamily.SansSerif,
-                    fontSize = 13.5.sp,
-                    lineHeight = 21.sp,
-                    color = MinimalChatPalette.InkSecondary
-                )
-            },
-            dismissButton = {
-                TextButton(onClick = { deletingConvMeta = null }) {
-                    Text("保留", color = MinimalChatPalette.InkSecondary)
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val deletingCurrent = targetMeta.id == currentConvId
-                        LocalCacheStore.deleteConversation(targetMeta.id)
-                        refreshConversationsList()
-                        deletingConvMeta = null
-                        if (deletingCurrent) {
-                            val freshId = "conv-${UUID.randomUUID().toString().take(8)}"
-                            currentConvId = freshId
-                            LocalCacheStore.setActiveConversationId(freshId)
-                            messages.clear()
-                            input = ""
-                            pendingImageUris.clear()
-                            scope.launch { sessionId = repo.openFreshRemoteSession() }
-                        }
-                    },
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = MinimalChatPalette.SafetyInk)
-                ) {
-                    Text("删除", color = Color.White)
+            title = "删除这段对话？",
+            subtitle = "将从本地对话历史中移除「${targetMeta.title}」${if (targetMeta.isCondensed) "（已凝结在星野中的星辰不受影响）" else ""}。",
+            confirmText = "删除",
+            dismissText = "保留",
+            isDestructive = true,
+            onConfirm = {
+                val deletingCurrent = targetMeta.id == currentConvId
+                LocalCacheStore.deleteConversation(targetMeta.id)
+                refreshConversationsList()
+                deletingConvMeta = null
+                BaizeToast.show("已删除该段对话")
+                if (deletingCurrent) {
+                    val freshId = "conv-${UUID.randomUUID().toString().take(8)}"
+                    currentConvId = freshId
+                    LocalCacheStore.setActiveConversationId(freshId)
+                    messages.clear()
+                    input = ""
+                    pendingImageUris.clear()
+                    scope.launch { sessionId = repo.openFreshRemoteSession() }
                 }
             }
         )
     }
 
-    // 手动凝星二次确认弹窗
+    // 手动凝星二次确认弹窗（统一国风玉白毛玻璃弹窗）
     if (showCondenseConfirm) {
-        AlertDialog(
+        BaizeGlassAlertDialog(
             onDismissRequest = { if (!condensing) showCondenseConfirm = false },
-            containerColor = Color.White,
-            titleContentColor = MinimalChatPalette.InkPrimary,
-            textContentColor = MinimalChatPalette.InkSecondary,
-            title = {
-                Text(
-                    text = "完成凝星",
-                    fontFamily = FontFamily.SansSerif,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 17.sp
-                )
-            },
-            text = {
-                Text(
-                    text = "本次对话将归档为一颗星辰存入星野，并保留在左侧历史对话中供随时回看或续聊。",
-                    fontFamily = FontFamily.SansSerif,
-                    fontSize = 14.sp,
-                    lineHeight = 22.sp
-                )
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { showCondenseConfirm = false },
-                    enabled = !condensing
-                ) {
-                    Text("继续聊", color = MinimalChatPalette.InkSecondary)
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        condensing = true
-                        runCatching { ttsEngine?.stop() }
-                        scope.launch {
-                            // 备份各历史会话消息以防 closeAndCondenseStar 内部 clearAllSync 误清多会话记录
-                            val currentSnap = messages.toList()
-                            val historyBackup = conversations.associate { c ->
-                                c.id to LocalCacheStore.loadConversationMessages(c.id)
-                            }
-                            val star = repo.closeAndCondenseStar(sessionId, currentSnap)
-                            historyBackup.forEach { (cid, list) ->
-                                if (cid != currentConvId && list.isNotEmpty()) {
-                                    LocalCacheStore.saveConversationMessages(cid, list)
-                                }
-                            }
-                            persistCurrentConversation(isCondensedOverride = true, condensedStar = star)
-                            LocalCacheStore.setActiveConversationId(null)
-                            condensing = false
-                            showCondenseConfirm = false
-                            if (star != null && !star.starHost.isNullOrBlank() && star.summary.isNotBlank()) {
-                                celebratingStar = star
-                            } else {
-                                Toast.makeText(context, "对话已保存", Toast.LENGTH_SHORT).show()
-                                onBackKeepDraft()
-                            }
+            title = "完成凝星",
+            subtitle = "本次对话将归档为一颗星辰存入星野，并保留在左侧历史对话中供随时回看或续聊。",
+            confirmText = if (condensing) "凝星中…" else "完成凝星",
+            dismissText = if (condensing) null else "继续聊",
+            confirmEnabled = !condensing,
+            onConfirm = {
+                condensing = true
+                BaizeTtsManager.stop()
+                scope.launch {
+                    // 备份各历史会话消息以防 closeAndCondenseStar 内部 clearAllSync 误清多会话记录
+                    val currentSnap = messages.toList()
+                    val historyBackup = conversations.associate { c ->
+                        c.id to LocalCacheStore.loadConversationMessages(c.id)
+                    }
+                    val star = repo.closeAndCondenseStar(sessionId, currentSnap)
+                    historyBackup.forEach { (cid, list) ->
+                        if (cid != currentConvId && list.isNotEmpty()) {
+                            LocalCacheStore.saveConversationMessages(cid, list)
                         }
-                    },
-                    enabled = !condensing,
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = MinimalChatPalette.HazeIndigo)
-                ) {
-                    Text(if (condensing) "凝星中…" else "完成凝星", color = Color.White)
+                    }
+                    persistCurrentConversation(isCondensedOverride = true, condensedStar = star)
+                    LocalCacheStore.setActiveConversationId(null)
+                    condensing = false
+                    showCondenseConfirm = false
+                    if (star != null && !star.starHost.isNullOrBlank() && star.summary.isNotBlank()) {
+                        celebratingStar = star
+                    } else {
+                        BaizeToast.show("对话已保存")
+                        onBackKeepDraft()
+                    }
                 }
             }
         )
@@ -1882,6 +1778,8 @@ private fun MinimalUserMessageItem(
 private fun MinimalAssistantMessageItem(
     message: MessageUi,
     isStreamingThis: Boolean,
+    isSpeakingThis: Boolean,
+    onToggleSpeak: () -> Unit,
     onCopy: () -> Unit,
     onDial: (String) -> Unit,
     onActionFeedback: (ActionCardDto, String) -> Unit
@@ -1964,14 +1862,39 @@ private fun MinimalAssistantMessageItem(
             AnimatedVisibility(visible = !isStreamingThis && message.content.isNotBlank(), enter = fadeIn(), exit = fadeOut()) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
                     modifier = Modifier.padding(top = 6.dp)
                 ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (isSpeakingThis) MinimalChatPalette.HazeIndigoSoft else Color.Transparent)
+                            .clickable(onClick = onToggleSpeak)
+                            .padding(horizontal = if (isSpeakingThis) 7.dp else 2.dp, vertical = 2.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isSpeakingThis) Icons.Default.Stop else Icons.Default.VolumeUp,
+                            contentDescription = if (isSpeakingThis) "停止朗读" else "朗读此条",
+                            tint = if (isSpeakingThis) MinimalChatPalette.HazeIndigo else MinimalChatPalette.InkMuted,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        if (isSpeakingThis) {
+                            Spacer(Modifier.width(3.dp))
+                            Text(
+                                text = "朗读中",
+                                color = MinimalChatPalette.HazeIndigo,
+                                fontFamily = FontFamily.SansSerif,
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
                     Icon(
                         imageVector = Icons.Default.ContentCopy,
                         contentDescription = "复制",
                         tint = MinimalChatPalette.InkMuted,
                         modifier = Modifier
-                            .size(16.dp)
+                            .size(15.5.dp)
                             .clickable(onClick = onCopy)
                     )
                 }
@@ -2567,6 +2490,7 @@ private fun TcmGuidanceBottomSheet(
                     }
                 }
             }
+            BaizeToastWindowHost(bottomOffset = 32.dp)
         }
     }
 }

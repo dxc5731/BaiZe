@@ -34,6 +34,8 @@ object TokenManager {
     private val KEY_GUEST_MODE = booleanPreferencesKey("guest_demo_mode")
     private val KEY_BASE_URL = stringPreferencesKey("server_base_url")
     private val KEY_CHAT_BG_MODE = stringPreferencesKey("chat_background_mode")
+    private val KEY_TTS_ENABLED = booleanPreferencesKey("baize_tts_enabled")
+    private val KEY_VOICE_ID = stringPreferencesKey("baize_voice_id")
 
     // 个人中心（洞天）扩展资料字段
     private val KEY_AVATAR_URI = stringPreferencesKey("avatar_uri")
@@ -56,6 +58,8 @@ object TokenManager {
     @Volatile private var memoryGuestMode: Boolean = false
     @Volatile private var memoryBaseUrl: String = DEFAULT_BASE_URL
     @Volatile private var memoryChatBgMode: String = "pure_white"
+    @Volatile private var memoryTtsEnabled: Boolean = true
+    @Volatile private var memoryVoiceId: String = "loli"
 
     @Volatile private var memoryAvatarUri: String? = null
     @Volatile private var memoryAvatarPreset: String = "calm"
@@ -72,11 +76,28 @@ object TokenManager {
     private val _chatBgModeFlow = MutableStateFlow("pure_white")
     val chatBgModeFlow: StateFlow<String> = _chatBgModeFlow
 
+    private val _ttsEnabledFlow = MutableStateFlow(true)
+    val ttsEnabledFlow: StateFlow<Boolean> = _ttsEnabledFlow
+
+    private val _voiceIdFlow = MutableStateFlow("loli")
+    val voiceIdFlow: StateFlow<String> = _voiceIdFlow
+
     private val _nicknameFlow = MutableStateFlow("若竹")
     val nicknameFlow: StateFlow<String> = _nicknameFlow
 
     private val _weightKgFlow = MutableStateFlow("56.5")
     val weightKgFlow: StateFlow<String> = _weightKgFlow
+
+    fun normalizeVoiceId(raw: String?): String {
+        return when (raw?.trim()) {
+            "loli", "soft_loli", "shota", "warm_shota" -> raw.trim()
+            "boy", "youth" -> "shota"
+            else -> "loli"
+        }
+    }
+
+    private fun userQuizKey(uid: String): Preferences.Key<Boolean> =
+        booleanPreferencesKey("onboarding_quiz_done_${uid.ifBlank { "demo" }}")
 
     fun init(context: Context) {
         if (dataStore != null) return
@@ -89,11 +110,15 @@ object TokenManager {
             memoryNickname = prefs[KEY_NICKNAME] ?: "若竹"
             _nicknameFlow.value = memoryNickname
             memoryPhone = prefs[KEY_PHONE] ?: "138****0000"
-            memoryQuizDone = prefs[KEY_QUIZ_DONE] ?: false
+            memoryQuizDone = prefs[userQuizKey(memoryUserId)] ?: prefs[KEY_QUIZ_DONE] ?: false
             memoryGuestMode = prefs[KEY_GUEST_MODE] ?: false
             memoryBaseUrl = normalizeBaseUrl(prefs[KEY_BASE_URL] ?: DEFAULT_BASE_URL)
             memoryChatBgMode = prefs[KEY_CHAT_BG_MODE] ?: "pure_white"
             _chatBgModeFlow.value = memoryChatBgMode
+            memoryTtsEnabled = prefs[KEY_TTS_ENABLED] ?: true
+            _ttsEnabledFlow.value = memoryTtsEnabled
+            memoryVoiceId = normalizeVoiceId(prefs[KEY_VOICE_ID])
+            _voiceIdFlow.value = memoryVoiceId
             memoryAvatarUri = prefs[KEY_AVATAR_URI]
             memoryAvatarPreset = prefs[KEY_AVATAR_PRESET] ?: "calm"
             memoryStatusMood = prefs[KEY_STATUS_MOOD] ?: "温玉安宁"
@@ -115,12 +140,30 @@ object TokenManager {
 
     fun saveSession(token: String, userId: String, phone: String, nickname: String?) {
         val safeNick = nickname?.takeIf { it.isNotBlank() } ?: "若竹"
+        val isSwitchingUser = memoryUserId != userId
         memoryToken = token
         memoryUserId = userId
         memoryPhone = phone
         memoryNickname = safeNick
         _nicknameFlow.value = safeNick
         memoryGuestMode = false
+        if (isSwitchingUser) {
+            memoryAvatarUri = null
+            memoryGender = "未填写"
+            memoryBirthday = ""
+            memoryHeightCm = ""
+            memoryWeightKg = ""
+            _weightKgFlow.value = ""
+        }
+        val store = dataStore
+        if (store != null) {
+            runBlocking(Dispatchers.IO) {
+                val prefs = runCatching { store.data.first() }.getOrNull()
+                memoryQuizDone = prefs?.get(userQuizKey(userId)) ?: false
+            }
+        } else {
+            memoryQuizDone = false
+        }
         ioScope.launch {
             dataStore?.edit { prefs ->
                 prefs[KEY_TOKEN] = token
@@ -128,6 +171,13 @@ object TokenManager {
                 prefs[KEY_PHONE] = phone
                 prefs[KEY_NICKNAME] = safeNick
                 prefs[KEY_GUEST_MODE] = false
+                if (isSwitchingUser) {
+                    prefs.remove(KEY_AVATAR_URI)
+                    prefs.remove(KEY_GENDER)
+                    prefs.remove(KEY_BIRTHDAY)
+                    prefs.remove(KEY_HEIGHT_CM)
+                    prefs.remove(KEY_WEIGHT_KG)
+                }
             }
         }
     }
@@ -175,7 +225,28 @@ object TokenManager {
     fun isQuizDone(): Boolean = memoryQuizDone
     fun markQuizDone() {
         memoryQuizDone = true
-        ioScope.launch { dataStore?.edit { it[KEY_QUIZ_DONE] = true } }
+        val uid = memoryUserId
+        ioScope.launch {
+            dataStore?.edit {
+                it[KEY_QUIZ_DONE] = true
+                it[userQuizKey(uid)] = true
+            }
+        }
+    }
+
+    fun isTtsEnabled(): Boolean = memoryTtsEnabled
+    fun setTtsEnabled(enabled: Boolean) {
+        memoryTtsEnabled = enabled
+        _ttsEnabledFlow.value = enabled
+        ioScope.launch { dataStore?.edit { it[KEY_TTS_ENABLED] = enabled } }
+    }
+
+    fun voiceId(): String = memoryVoiceId
+    fun setVoiceId(id: String) {
+        val normalized = normalizeVoiceId(id)
+        memoryVoiceId = normalized
+        _voiceIdFlow.value = normalized
+        ioScope.launch { dataStore?.edit { it[KEY_VOICE_ID] = normalized } }
     }
 
     fun baseUrl(): String = memoryBaseUrl
@@ -288,15 +359,32 @@ object TokenManager {
         memoryGuestMode = false
         memoryQuizDone = false
         memoryNickname = "若竹"
+        _nicknameFlow.value = "若竹"
         memoryPhone = "138****0000"
         memoryAvatarUri = null
+        memorySignature = "草木有本心，岁岁常安宁"
+        memoryGender = "未填写"
+        memoryBirthday = ""
+        memoryHeightCm = ""
+        memoryWeightKg = ""
+        _weightKgFlow.value = ""
         val preservedUrl = memoryBaseUrl
         val preservedBg = memoryChatBgMode
+        val preservedTts = memoryTtsEnabled
+        val preservedVoice = memoryVoiceId
         ioScope.launch {
             dataStore?.edit { prefs ->
+                val quizKeys = prefs.asMap().keys.filter { it.name.startsWith("onboarding_quiz_done_") }
+                val quizSnapshots = quizKeys.associateWith { prefs[it] }
                 prefs.clear()
                 prefs[KEY_BASE_URL] = preservedUrl
                 prefs[KEY_CHAT_BG_MODE] = preservedBg
+                prefs[KEY_TTS_ENABLED] = preservedTts
+                prefs[KEY_VOICE_ID] = preservedVoice
+                quizSnapshots.forEach { (k, v) ->
+                    @Suppress("UNCHECKED_CAST")
+                    if (v is Boolean) prefs[k as Preferences.Key<Boolean>] = v
+                }
             }
         }
     }

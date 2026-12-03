@@ -10,7 +10,6 @@ import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
 import android.widget.MediaController
-import android.widget.Toast
 import android.widget.VideoView
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -122,6 +121,8 @@ import com.baize.app.data.model.ExtractedMemoryCandidate
 import com.baize.app.data.model.StarDto
 import com.baize.app.data.repository.ConversationRepository
 import com.baize.app.ui.components.BaizeAvatar2D
+import com.baize.app.ui.components.BaizeToast
+import com.baize.app.ui.components.BaizeToastWindowHost
 import com.baize.app.ui.components.CuteMoodOrbIcon
 import com.baize.app.ui.components.SubPagePalette
 import com.baize.app.ui.components.SubPageThemeContainer
@@ -186,7 +187,6 @@ fun MultimodalDiaryScreen(
     onNavigateToStarfield: () -> Unit = {},
     initialEntry: DiaryEntryDto? = null
 ) {
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val repo = remember { ConversationRepository() }
 
@@ -246,7 +246,7 @@ fun MultimodalDiaryScreen(
                         scope.launch {
                             repo.confirmDiaryMemoryCandidate(diaryId, candidate)
                             refreshDiaries()
-                            Toast.makeText(context, "已存入长期记忆", Toast.LENGTH_SHORT).show()
+                            BaizeToast.show("已存入长期记忆")
                         }
                     },
                     onJumpStarfield = { starHost ->
@@ -275,7 +275,7 @@ fun MultimodalDiaryScreen(
                         if (createdStar != null && !createdStar.starHost.isNullOrBlank()) {
                             newlyCondensedStar = createdStar
                         } else {
-                            Toast.makeText(context, "已保存", Toast.LENGTH_SHORT).show()
+                            BaizeToast.show("已保存")
                         }
                     }
                 )
@@ -319,7 +319,7 @@ fun MultimodalDiaryScreen(
                                 pendingDeleteDiary = null
                                 scope.launch {
                                     diaries = repo.deleteDiary(delId)
-                                    Toast.makeText(context, "已删除", Toast.LENGTH_SHORT).show()
+                                    BaizeToast.show("已删除")
                                 }
                             },
                             shape = RoundedCornerShape(999.dp),
@@ -1037,7 +1037,7 @@ private fun ImmersiveDiaryEditorView(
             mediaPlayerRef = mp
             playingMediaId = item.id
         }.onFailure {
-            Toast.makeText(context, "音频暂时无法播放", Toast.LENGTH_SHORT).show()
+            BaizeToast.show("音频暂时无法播放")
         }
     }
 
@@ -1139,15 +1139,15 @@ private fun ImmersiveDiaryEditorView(
                 val (_, uri) = MediaCaptureHelper.createTempMediaUri(context, "diary_video", "mp4")
                 pendingCameraVideoUri = uri
                 runCatching { captureVideoLauncher.launch(uri) }
-                    .onFailure { Toast.makeText(context, "当前设备暂不支持录像", Toast.LENGTH_SHORT).show() }
+                    .onFailure { BaizeToast.show("当前设备暂不支持录像") }
             } else {
                 val (_, uri) = MediaCaptureHelper.createTempMediaUri(context, "diary_photo", "jpg")
                 pendingCameraImageUri = uri
                 runCatching { takePictureLauncher.launch(uri) }
-                    .onFailure { Toast.makeText(context, "当前设备暂不支持拍照", Toast.LENGTH_SHORT).show() }
+                    .onFailure { BaizeToast.show("当前设备暂不支持拍照") }
             }
         } else {
-            Toast.makeText(context, "需要相机权限", Toast.LENGTH_SHORT).show()
+            BaizeToast.show("需要相机权限")
         }
     }
 
@@ -1157,7 +1157,7 @@ private fun ImmersiveDiaryEditorView(
         if (granted) {
             startRealVoiceRecording()
         } else {
-            Toast.makeText(context, "需要麦克风权限", Toast.LENGTH_SHORT).show()
+            BaizeToast.show("需要麦克风权限")
         }
     }
 
@@ -1169,12 +1169,12 @@ private fun ImmersiveDiaryEditorView(
                 val (_, uri) = MediaCaptureHelper.createTempMediaUri(context, "diary_video", "mp4")
                 pendingCameraVideoUri = uri
                 runCatching { captureVideoLauncher.launch(uri) }
-                    .onFailure { Toast.makeText(context, "当前设备暂不支持录像", Toast.LENGTH_SHORT).show() }
+                    .onFailure { BaizeToast.show("当前设备暂不支持录像") }
             } else {
                 val (_, uri) = MediaCaptureHelper.createTempMediaUri(context, "diary_photo", "jpg")
                 pendingCameraImageUri = uri
                 runCatching { takePictureLauncher.launch(uri) }
-                    .onFailure { Toast.makeText(context, "当前设备暂不支持拍照", Toast.LENGTH_SHORT).show() }
+                    .onFailure { BaizeToast.show("当前设备暂不支持拍照") }
             }
         } else {
             cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
@@ -1302,7 +1302,7 @@ private fun ImmersiveDiaryEditorView(
                         if (isRecordingAudio) finishRealVoiceRecording(save = true)
                         val hasAnyContent = title.isNotBlank() || bodyText.isNotBlank() || checklist.isNotEmpty() || mediaItems.isNotEmpty()
                         if (!hasAnyContent) {
-                            Toast.makeText(context, "请输入内容或添加附件", Toast.LENGTH_SHORT).show()
+                            BaizeToast.show("请输入内容或添加附件")
                             return@clickable
                         }
                         saving = true
@@ -2014,7 +2014,7 @@ private fun ImmersiveDiaryEditorView(
                                     start()
                                 }
                                 setOnErrorListener { _, _, _ ->
-                                    Toast.makeText(ctx, "该视频格式暂不支持播放", Toast.LENGTH_SHORT).show()
+                                    BaizeToast.show("该视频格式暂不支持播放")
                                     true
                                 }
                             }
@@ -2040,6 +2040,7 @@ private fun ImmersiveDiaryEditorView(
                         Text("关闭", fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = palette.inkPrimary)
                     }
                 }
+                BaizeToastWindowHost(bottomOffset = 32.dp)
             }
         }
     }

@@ -2,12 +2,22 @@
 
 package com.baize.app.feature.profile
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Build
+import android.text.Selection
+import android.text.Spannable
+import android.util.TypedValue
+import android.view.ActionMode
+import android.view.Menu
+import android.view.MenuItem
 import android.view.ViewGroup
 import android.view.WindowManager
-import android.graphics.drawable.ColorDrawable
-import android.widget.Toast
+import android.widget.TextView
 import androidx.activity.ComponentDialog
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -39,6 +49,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -58,6 +69,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Air
 import androidx.compose.material.icons.outlined.CenterFocusStrong
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DirectionsWalk
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Groups
@@ -131,6 +143,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
@@ -151,6 +164,8 @@ import com.baize.app.data.model.UserConfigDto
 import com.baize.app.data.model.WearableHealthSnapshotDto
 import com.baize.app.data.repository.ConversationRepository
 import com.baize.app.ui.components.BaizeAvatar2D
+import com.baize.app.ui.components.BaizeToast
+import com.baize.app.ui.components.BaizeToastWindowHost
 import com.baize.app.ui.components.SubPageThemeContainer
 import com.baize.app.ui.components.rememberSubPagePalette
 import com.baize.app.ui.theme.BaizeColors
@@ -998,6 +1013,7 @@ private fun PureWhiteFullScreenPage(
     title: String,
     onBack: () -> Unit,
     pageBackground: Color? = null,
+    rightAction: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val page: @Composable () -> Unit = {
@@ -1008,6 +1024,7 @@ private fun PureWhiteFullScreenPage(
                     .then(if (pageBackground == null) Modifier else Modifier.background(pageBackground))
                     .statusBarsPadding()
                     .navigationBarsPadding()
+                    .imePadding()
             ) {
                 Row(
                     modifier = Modifier
@@ -1058,6 +1075,10 @@ private fun PureWhiteFullScreenPage(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
+                    if (rightAction != null) {
+                        Spacer(Modifier.width(8.dp))
+                        rightAction()
+                    }
                 }
 
                 Box(
@@ -1074,9 +1095,13 @@ private fun PureWhiteFullScreenPage(
     if (pageBackground == null) {
         Dialog(
             onDismissRequest = onBack,
-            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-            content = page
-        )
+            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                page()
+                BaizeToastWindowHost(bottomOffset = 32.dp)
+            }
+        }
     } else {
         FullscreenProfileWindow(background = pageBackground, onBack = onBack, content = page)
     }
@@ -1094,7 +1119,12 @@ private fun FullscreenProfileWindow(background: Color, onBack: () -> Unit, conte
         val window = requireNotNull(dialog.window)
         val view = ComposeView(dialog.context).apply {
             setParentCompositionContext(composition)
-            setContent { currentContent() }
+            setContent {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    currentContent()
+                    BaizeToastWindowHost(bottomOffset = 32.dp)
+                }
+            }
         }
         dialog.setContentView(view, ViewGroup.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
@@ -1106,6 +1136,8 @@ private fun FullscreenProfileWindow(background: Color, onBack: () -> Unit, conte
         window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         window.statusBarColor = backgroundArgb
         window.navigationBarColor = backgroundArgb
+        @Suppress("DEPRECATION")
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             window.attributes = window.attributes.apply {
@@ -2478,7 +2510,6 @@ private fun ConstitutionDietDetailPage(
     onRetakeQuiz: () -> Unit,
     onBack: () -> Unit
 ) {
-    val context = LocalContext.current
     var newFoodInput by remember { mutableStateOf("") }
 
     val nineOrdered = remember(tendencies) {
@@ -2649,7 +2680,7 @@ private fun ConstitutionDietDetailPage(
                                                     val next = (currentAvoidFoods + cleanName).distinct()
                                                     onUpdateIgnoreFoods(next)
                                                     onRemovePendingFood(item)
-                                                    Toast.makeText(context, "已加入少食清单", Toast.LENGTH_SHORT).show()
+                                                    BaizeToast.show("已加入少食清单")
                                                 }
                                                 .padding(horizontal = 10.dp, vertical = 5.dp)
                                         ) {
@@ -2732,40 +2763,44 @@ private fun ConstitutionDietDetailPage(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Box(
+                    BasicTextField(
+                        value = newFoodInput,
+                        onValueChange = { newFoodInput = it.take(12) },
+                        singleLine = true,
+                        textStyle = TextStyle(
+                            fontSize = 13.sp,
+                            color = InkTitleColor,
+                            fontFamily = ModernBodyFont,
+                            letterSpacing = 0.02.em
+                        ),
+                        cursorBrush = SolidColor(MistAccentBlue),
+                        decorationBox = { innerTextField ->
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 12.dp),
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                if (newFoodInput.isEmpty()) {
+                                    Text(
+                                        text = "输入需少吃的食物名称",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Normal,
+                                        fontFamily = ModernBodyFont,
+                                        letterSpacing = 0.02.em,
+                                        color = BaizeColors.InkMuted,
+                                        maxLines = 1
+                                    )
+                                }
+                                innerTextField()
+                            }
+                        },
                         modifier = Modifier
                             .weight(1f)
                             .height(40.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(SkyTint.paleSurface)
-                            .padding(horizontal = 12.dp),
-                        contentAlignment = Alignment.CenterStart
-                    ) {
-                        if (newFoodInput.isEmpty()) {
-                            Text(
-                                text = "输入需少吃的食物名称",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Normal,
-                                fontFamily = ModernBodyFont,
-                                letterSpacing = 0.02.em,
-                                color = BaizeColors.InkMuted,
-                                maxLines = 1
-                            )
-                        }
-                        BasicTextField(
-                            value = newFoodInput,
-                            onValueChange = { newFoodInput = it.take(12) },
-                            singleLine = true,
-                            textStyle = TextStyle(
-                                fontSize = 13.sp,
-                                color = InkTitleColor,
-                                fontFamily = ModernBodyFont,
-                                letterSpacing = 0.02.em
-                            ),
-                            cursorBrush = SolidColor(MistAccentBlue),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
+                    )
 
                     Box(
                         modifier = Modifier
@@ -3360,7 +3395,7 @@ private fun HealthReportDetailPage(
     }
 
     val avoidText = remember(config.ignoreFoods) {
-        config.ignoreFoods.map(::sanitizeUiText).filter { it.isNotEmpty() }.joinToString("、").ifBlank { "生冷冰饮" }
+        config.ignoreFoods.map(::sanitizeUiText).filter { it.isNotEmpty() }.joinToString("、").ifBlank { "暂无特殊忌口" }
     }
     val bmiText = remember(wearable.bmi) { String.format(Locale.CHINA, "%.1f", wearable.bmi) }
 
@@ -3734,8 +3769,9 @@ private fun HealthReportDetailPage(
                     fontWeight = FontWeight.SemiBold,
                     color = InkTitleColor
                 )
+                val avoidDisplay = if (avoidText == "暂无特殊忌口") avoidText else "避忌$avoidText"
                 Text(
-                    text = "${primaryTendency.first}倾向 · 避忌$avoidText",
+                    text = "${primaryTendency.first}倾向 · $avoidDisplay",
                     fontSize = 11.5.sp,
                     color = SkyTint.ink,
                     modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
@@ -3830,7 +3866,7 @@ private fun HealthReportDetailPage(
                                 val res = ReportExportHelper.exportPdfAndShare(context, makePayload())
                                 exportingPdf = false
                                 res.onSuccess { uri ->
-                                    Toast.makeText(context, "PDF 已生成，正在调起分享", Toast.LENGTH_SHORT).show()
+                                    BaizeToast.show("PDF 已生成，正在调起分享")
                                     runCatching {
                                         ReportExportHelper.launchSystemShare(
                                             context = context,
@@ -3840,7 +3876,7 @@ private fun HealthReportDetailPage(
                                         )
                                     }
                                 }.onFailure {
-                                    Toast.makeText(context, "导出 PDF 失败，请稍后重试", Toast.LENGTH_SHORT).show()
+                                    BaizeToast.show("导出 PDF 失败，请稍后重试")
                                 }
                             }
                         }
@@ -3871,7 +3907,7 @@ private fun HealthReportDetailPage(
                                 exportingImage = false
                                 res.onSuccess { uri ->
                                     if (reportPeriod == exportedPeriod) savedImageUri = uri
-                                    Toast.makeText(context, "高清长图已保存至相册", Toast.LENGTH_SHORT).show()
+                                    BaizeToast.show("高清长图已保存至相册")
                                     runCatching {
                                         ReportExportHelper.launchSystemShare(
                                             context = context,
@@ -3881,7 +3917,7 @@ private fun HealthReportDetailPage(
                                         )
                                     }
                                 }.onFailure {
-                                    Toast.makeText(context, "保存长图失败，请稍后重试", Toast.LENGTH_SHORT).show()
+                                    BaizeToast.show("保存长图失败，请稍后重试")
                                 }
                             }
                         }
@@ -4051,20 +4087,217 @@ private fun AllWellnessArticlesPage(
 // 详情页 8：日常养生名家深度长文与原生内嵌视频阅读器
 // ============================================================================
 
+private const val MENU_ID_COPY_FULL_ARTICLE = Menu.FIRST + 108
+
+private fun copyArticleTextToClipboard(context: Context, text: String, toastMessage: String) {
+    runCatching {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        clipboard?.setPrimaryClip(ClipData.newPlainText("白泽养生资讯", text))
+        BaizeToast.show(toastMessage)
+    }.onFailure {
+        BaizeToast.show("复制失败，请检查剪贴板权限")
+    }
+}
+
+private fun applyArticleLineHeight(view: TextView, lineHeightSp: Float) {
+    val targetLinePx = TypedValue.applyDimension(
+        TypedValue.COMPLEX_UNIT_SP,
+        lineHeightSp,
+        view.resources.displayMetrics
+    )
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        view.lineHeight = targetLinePx.roundToInt()
+    } else {
+        val fontHeight = view.paint.getFontMetricsInt(null)
+        view.setLineSpacing((targetLinePx - fontHeight).coerceAtLeast(0f), 1f)
+    }
+}
+
+@Composable
+private fun SelectableArticleText(
+    text: String,
+    fontSizeSp: Float,
+    lineHeightSp: Float,
+    textColor: Color,
+    isBold: Boolean = false,
+    onCopyFullArticle: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val currentOnCopyFull by rememberUpdatedState(onCopyFullArticle)
+    val resolvedTypeface = remember(isBold) {
+        Typeface.create(Typeface.SERIF, if (isBold) Typeface.BOLD else Typeface.NORMAL)
+    }
+    val colorArgb = textColor.toArgb()
+
+    AndroidView(
+        factory = { ctx ->
+            TextView(ctx).apply {
+                layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+                includeFontPadding = false
+                isVerticalScrollBarEnabled = false
+                isHorizontalScrollBarEnabled = false
+                typeface = resolvedTypeface
+                setTextColor(colorArgb)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, fontSizeSp)
+                applyArticleLineHeight(this, lineHeightSp)
+                highlightColor = android.graphics.Color.argb(66, 137, 183, 220)
+                setTextIsSelectable(true)
+                customSelectionActionModeCallback = object : ActionMode.Callback {
+                    override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean = true
+
+                    override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean {
+                        menu.findItem(android.R.id.copy)?.title = "复制"
+                        val selectAllItem = menu.findItem(android.R.id.selectAll)
+                        if (selectAllItem != null) {
+                            selectAllItem.title = "全选"
+                        } else {
+                            val curLen = this@apply.text?.length ?: 0
+                            val selStart = minOf(this@apply.selectionStart, this@apply.selectionEnd)
+                            val selEnd = maxOf(this@apply.selectionStart, this@apply.selectionEnd)
+                            if (curLen > 0 && (selStart > 0 || selEnd < curLen)) {
+                                menu.add(Menu.NONE, android.R.id.selectAll, 1, "全选")
+                                    .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS or MenuItem.SHOW_AS_ACTION_WITH_TEXT)
+                            }
+                        }
+                        if (menu.findItem(MENU_ID_COPY_FULL_ARTICLE) == null) {
+                            menu.add(Menu.NONE, MENU_ID_COPY_FULL_ARTICLE, Menu.CATEGORY_SECONDARY, "复制全文")
+                                .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS or MenuItem.SHOW_AS_ACTION_WITH_TEXT)
+                        }
+                        return true
+                    }
+
+                    override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
+                        return when (item.itemId) {
+                            android.R.id.copy -> {
+                                val raw = this@apply.text?.toString().orEmpty()
+                                val minSel = minOf(this@apply.selectionStart, this@apply.selectionEnd).coerceAtLeast(0)
+                                val maxSel = maxOf(this@apply.selectionStart, this@apply.selectionEnd).coerceAtMost(raw.length)
+                                val selected = if (maxSel > minSel) raw.substring(minSel, maxSel) else raw
+                                if (selected.isNotBlank()) {
+                                    copyArticleTextToClipboard(this@apply.context, selected, "已复制到剪贴板")
+                                }
+                                (this@apply.text as? Spannable)?.let { Selection.removeSelection(it) }
+                                mode.finish()
+                                true
+                            }
+                            android.R.id.selectAll -> {
+                                val handled = this@apply.onTextContextMenuItem(android.R.id.selectAll)
+                                if (!handled) {
+                                    (this@apply.text as? Spannable)?.let { Selection.selectAll(it) }
+                                }
+                                true
+                            }
+                            MENU_ID_COPY_FULL_ARTICLE -> {
+                                currentOnCopyFull()
+                                (this@apply.text as? Spannable)?.let { Selection.removeSelection(it) }
+                                mode.finish()
+                                true
+                            }
+                            else -> false
+                        }
+                    }
+
+                    override fun onDestroyActionMode(mode: ActionMode) = Unit
+                }
+                setText(text, TextView.BufferType.SPANNABLE)
+            }
+        },
+        update = { view ->
+            if (view.typeface != resolvedTypeface) {
+                view.typeface = resolvedTypeface
+            }
+            if (view.currentTextColor != colorArgb) {
+                view.setTextColor(colorArgb)
+            }
+            val expectedPx = TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_SP,
+                fontSizeSp,
+                view.resources.displayMetrics
+            )
+            if (kotlin.math.abs(view.textSize - expectedPx) > 0.5f) {
+                view.setTextSize(TypedValue.COMPLEX_UNIT_SP, fontSizeSp)
+                applyArticleLineHeight(view, lineHeightSp)
+            }
+            if (view.text?.toString() != text) {
+                view.setText(text, TextView.BufferType.SPANNABLE)
+            }
+        },
+        modifier = modifier.fillMaxWidth()
+    )
+}
+
 @Composable
 private fun WellnessArticleReaderPage(
     article: WellnessCatalogArticle,
     onBack: () -> Unit,
     onOpenAcupointMap: (String?) -> Unit
 ) {
+    val context = LocalContext.current
     val categoryTint = articleCategoryTint(article.category)
     val sourceByline = remember(article.sourceOrigin, article.authorInfo) {
         listOf(article.sourceOrigin.trim(), article.authorInfo.trim())
             .filter { it.isNotEmpty() }
             .joinToString("  ·  ")
     }
+    val fullArticleText = remember(article, sourceByline) {
+        buildString {
+            appendLine("【${article.category}】${article.title.trim()}")
+            if (sourceByline.isNotEmpty()) {
+                appendLine(sourceByline)
+            }
+            appendLine()
+            if (article.summary.isNotBlank()) {
+                appendLine("导读：${article.summary.trim()}")
+                appendLine()
+            }
+            article.sections.forEach { sec ->
+                appendLine("▌${sec.heading.trim()}")
+                appendLine(sec.body.trim())
+                appendLine()
+            }
+            if (article.quickTip.isNotBlank()) {
+                appendLine("今日实操要点：${article.quickTip.trim()}")
+            }
+        }.trim()
+    }
+    val handleCopyFullArticle: () -> Unit = {
+        copyArticleTextToClipboard(context, fullArticleText, "全文已复制到剪贴板")
+    }
 
-    PureWhiteFullScreenPage(title = "养生精读", onBack = onBack) {
+    PureWhiteFullScreenPage(
+        title = "养生精读",
+        onBack = onBack,
+        rightAction = {
+            Surface(
+                onClick = handleCopyFullArticle,
+                shape = RoundedCornerShape(999.dp),
+                color = SkyTint.paleSurface
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.ContentCopy,
+                        contentDescription = "复制全文",
+                        tint = SkyTint.ink,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = "复制全文",
+                        fontSize = 12.sp,
+                        fontFamily = ModernMediumFont,
+                        color = SkyTint.ink,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -4119,14 +4352,14 @@ private fun WellnessArticleReaderPage(
 
             Spacer(Modifier.height(10.dp))
 
-            // 文章大标题
-            Text(
+            // 文章大标题（支持长按选择/全选/复制/复制全文）
+            SelectableArticleText(
                 text = article.title,
-                fontSize = 20.5.sp,
-                fontWeight = FontWeight.Bold,
-                color = InkTitleColor,
-                fontFamily = FontFamily.SansSerif,
-                lineHeight = 28.5.sp
+                fontSizeSp = 20.5f,
+                lineHeightSp = 28.5f,
+                textColor = InkTitleColor,
+                isBold = true,
+                onCopyFullArticle = handleCopyFullArticle
             )
 
             // 真实来源出处与作者栏
@@ -4182,7 +4415,7 @@ private fun WellnessArticleReaderPage(
 
             Spacer(Modifier.height(16.dp))
 
-            // 3. 导语引言框（干净杂志级排版，无左侧竖条）
+            // 3. 导语引言框（干净杂志级排版，支持长按选择/全选/复制）
             if (article.summary.isNotBlank()) {
                 Column(
                     modifier = Modifier
@@ -4191,29 +4424,29 @@ private fun WellnessArticleReaderPage(
                         .background(Color(0xFFF6F8FA))
                         .padding(horizontal = 15.dp, vertical = 13.dp)
                 ) {
-                    Text(
+                    SelectableArticleText(
                         text = article.summary,
-                        fontSize = 14.sp,
-                        color = Color(0xFF475569),
-                        fontFamily = FontFamily.SansSerif,
-                        lineHeight = 22.5.sp
+                        fontSizeSp = 14f,
+                        lineHeightSp = 22.5f,
+                        textColor = Color(0xFF475569),
+                        isBold = false,
+                        onCopyFullArticle = handleCopyFullArticle
                     )
                 }
                 Spacer(Modifier.height(22.dp))
             }
 
-            // 4. 几千字深度长文章节排版（15.5sp 字号 + 26.5sp 宽行高 + \n\n 分段间距 + 章节实拍插图）
+            // 4. 几千字深度长文章节排版（15.5sp 字号 + 26.5sp 宽行高 + \n\n 分段间距 + 章节实拍插图 + 长按自由选词复制）
             article.sections.forEachIndexed { idx, section ->
                 if (idx > 0) Spacer(Modifier.height(26.dp))
 
-                Text(
+                SelectableArticleText(
                     text = section.heading,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = InkTitleColor,
-                    fontFamily = FontFamily.SansSerif,
-                    lineHeight = 24.sp,
-                    modifier = Modifier.fillMaxWidth()
+                    fontSizeSp = 17f,
+                    lineHeightSp = 24f,
+                    textColor = InkTitleColor,
+                    isBold = true,
+                    onCopyFullArticle = handleCopyFullArticle
                 )
 
                 Spacer(Modifier.height(10.dp))
@@ -4228,12 +4461,13 @@ private fun WellnessArticleReaderPage(
 
                 paragraphs.forEachIndexed { pIdx, paragraph ->
                     if (pIdx > 0) Spacer(Modifier.height(12.dp))
-                    Text(
+                    SelectableArticleText(
                         text = paragraph,
-                        fontSize = 15.5.sp,
-                        color = Color(0xFF2B3E49),
-                        fontFamily = FontFamily.SansSerif,
-                        lineHeight = 26.5.sp
+                        fontSizeSp = 15.5f,
+                        lineHeightSp = 26.5f,
+                        textColor = Color(0xFF2B3E49),
+                        isBold = false,
+                        onCopyFullArticle = handleCopyFullArticle
                     )
                 }
 
@@ -4279,12 +4513,13 @@ private fun WellnessArticleReaderPage(
                     maxLines = 1
                 )
                 Spacer(Modifier.height(6.dp))
-                Text(
+                SelectableArticleText(
                     text = article.quickTip,
-                    fontSize = 14.sp,
-                    color = InkTitleColor,
-                    fontFamily = FontFamily.SansSerif,
-                    lineHeight = 22.sp
+                    fontSizeSp = 14f,
+                    lineHeightSp = 22f,
+                    textColor = InkTitleColor,
+                    isBold = false,
+                    onCopyFullArticle = handleCopyFullArticle
                 )
             }
 

@@ -1,11 +1,17 @@
 @file:OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 package com.baize.app.feature.spirit
 
+import android.Manifest
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Typeface
 import android.hardware.Sensor
 import android.hardware.SensorManager
-import android.widget.Toast
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -13,10 +19,12 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -26,17 +34,29 @@ import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.VolumeOff
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -44,7 +64,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -54,6 +74,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -62,12 +83,16 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -77,8 +102,13 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
+import androidx.core.content.ContextCompat
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import com.baize.app.core.audio.BaizeTtsManager
+import com.baize.app.core.audio.BaizeVoiceInputSheet
+import com.baize.app.core.audio.BaizeVoiceTimbreSheet
+import com.baize.app.core.audio.resolveVoiceOption
 import com.baize.app.core.auth.TokenManager
 import com.baize.app.core.network.BaizeRealtimeClient
 import com.baize.app.core.storage.LocalCacheStore
@@ -86,11 +116,14 @@ import com.baize.app.core.util.FiveToneAudioEngine
 import com.baize.app.core.util.ShakeDetector
 import com.baize.app.core.util.SolarTermCalculator
 import com.baize.app.data.model.BreathingRecordDto
+import com.baize.app.data.model.ChatConversationMetaDto
 import com.baize.app.data.model.DailyLotDto
+import com.baize.app.data.model.MessageUi
 import com.baize.app.data.model.StarDto
 import com.baize.app.data.repository.ConversationRepository
 import com.baize.app.ui.components.*
 import com.baize.app.ui.theme.BaizeColors
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -100,12 +133,12 @@ import java.util.Locale
 import java.util.UUID
 
 /**
- * 3.3 / 3.4 版面一：【伴聊】（五栏之首 · 极简清爽单屏舞台）：
+ * 3.3 / 3.4 版面一：【伴聊】（五栏之首 · 极简清爽单屏舞台 + 小艺式渐进内联轻聊）：
  * - 左上角采用 Apple 人文流体质感展示动态问候「你好，某某」，搭配真实节气与设备微环境状态行；
- * - 设备微环境状态行支持点击直达【灵境】多端中枢，离线/演示态诚实标注；
+ * - 底部内置真实可交互对话胶囊（麦克风语音转字 + 实时输入 + 发送），点击输入自动上移舞台展开流式轻聊；
+ * - 对话完成至少一轮后温柔浮现「进入正式对话舱深聊」提示卡，无损交接当前会话与后端草稿 Session；
  * - 注册加速度计 ShakeDetector 支持晃动手机抽取同日锁定的真实白泽灵签；
- * - 接入 FiveToneAudioEngine 真五音合成伴眠倒计时与精确 4-7-8 正念共呼吸记录；
- * - 「白泽 · 你的身心小知己」与「执笔随记」稳居底部对话胶囊正上方，区分全新对话与继续最近对话。
+ * - 接入 FiveToneAudioEngine 真五音合成伴眠倒计时与精确 4-7-8 正念共呼吸记录。
  */
 @Composable
 fun SpiritScreen(
@@ -116,9 +149,13 @@ fun SpiritScreen(
     onResumeLatestChat: () -> Unit = onOpenChat,
     onOpenDiary: () -> Unit = {},
     onNavigateToLingjingDevices: () -> Unit = {},
-    onStarCondensedToStarfield: () -> Unit = {}
+    onStarCondensedToStarfield: () -> Unit = {},
+    onInlineChatActiveChanged: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val focusManager = LocalFocusManager.current
+    val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val repo = remember { ConversationRepository() }
 
@@ -129,6 +166,41 @@ fun SpiritScreen(
     var showBreathingModal by remember { mutableStateOf(false) }
     var showDailyLotModal by remember { mutableStateOf(false) }
     var showFiveToneModal by remember { mutableStateOf(false) }
+
+    // 首页小艺式渐进内联轻聊 + 白泽灵音状态
+    var inlineInput by remember { mutableStateOf("") }
+    var inputFocused by remember { mutableStateOf(false) }
+    val inlineMessages = remember { mutableStateListOf<MessageUi>() }
+    var inlineConvId by remember { mutableStateOf<String?>(null) }
+    var inlineRemoteSessionId by remember { mutableStateOf("local-draft-session") }
+    var inlineStreaming by remember { mutableStateOf(false) }
+    var inlineStreamJob by remember { mutableStateOf<Job?>(null) }
+    val inlineListState = rememberLazyListState()
+
+    var showVoiceInputSheet by remember { mutableStateOf(false) }
+    var showVoiceTimbreSheet by remember { mutableStateOf(false) }
+    val ttsEnabled by TokenManager.ttsEnabledFlow.collectAsState()
+    val voiceId by TokenManager.voiceIdFlow.collectAsState()
+    val isSpeaking by BaizeTtsManager.isSpeaking.collectAsState()
+    val speakingMsgId by BaizeTtsManager.speakingMessageId.collectAsState()
+
+    val imeVisible = WindowInsets.ime.getBottom(density) > 0
+    val inlineModeActive = inlineMessages.isNotEmpty() || inputFocused || imeVisible
+    val completedTurns = inlineMessages.count {
+        it.role == "assistant" && it.sendStatus == "sent" && it.content.isNotBlank()
+    }
+
+    LaunchedEffect(inlineModeActive) {
+        onInlineChatActiveChanged(inlineModeActive)
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            inlineStreamJob?.cancel()
+            BaizeTtsManager.stop()
+            onInlineChatActiveChanged(false)
+        }
+    }
 
     var config by remember { mutableStateOf(LocalCacheStore.loadConfig()) }
     var devices by remember { mutableStateOf(LocalCacheStore.loadDevices()) }
@@ -158,6 +230,252 @@ fun SpiritScreen(
     val telemetry by BaizeRealtimeClient.deviceTelemetry.collectAsState()
     val audioState by FiveToneAudioEngine.state.collectAsState()
 
+    fun persistInlineConversation() {
+        val convId = inlineConvId ?: return
+        val validMsgs = inlineMessages.filter {
+            (it.role == "user" || it.role == "assistant") && it.content.isNotBlank()
+        }
+        if (validMsgs.isEmpty()) return
+
+        val existing = LocalCacheStore.loadConversations().firstOrNull { it.id == convId }
+        val firstUserClean = validMsgs.firstOrNull { it.role == "user" }
+            ?.content
+            ?.replace(Regex("^［[^］]*］\\s*"), "")
+            ?.replace(Regex("[\\r\\n]+"), " ")
+            ?.trim()
+            .orEmpty()
+        val autoTitle = firstUserClean.take(14).ifBlank { "与白泽的倾谈" }
+        val resolvedTitle = existing?.title?.takeIf { it.isNotBlank() && it != "新对话" } ?: autoTitle
+        val previewText = validMsgs.lastOrNull()?.content.orEmpty().replace(Regex("[\\r\\n]+"), " ").trim().take(40)
+        val now = repo.nowIso()
+
+        val meta = ChatConversationMetaDto(
+            id = convId,
+            remoteSessionId = inlineRemoteSessionId.takeIf { it.isNotBlank() && it != "local-draft-session" }
+                ?: existing?.remoteSessionId,
+            title = resolvedTitle,
+            preview = previewText,
+            createdAt = existing?.createdAt ?: validMsgs.first().createdAt.ifBlank { now },
+            updatedAt = now,
+            isCondensed = existing?.isCondensed ?: false,
+            starId = existing?.starId,
+            starHost = existing?.starHost
+        )
+        val normalizedMsgs = validMsgs.map { msg ->
+            msg.copy(
+                sessionId = convId,
+                sendStatus = if (msg.sendStatus == "sending") "sent" else msg.sendStatus
+            )
+        }
+        LocalCacheStore.saveConversationMessages(convId, normalizedMsgs)
+        LocalCacheStore.upsertConversation(meta)
+        LocalCacheStore.setActiveConversationId(convId)
+    }
+
+    fun collapseInlineChat() {
+        inlineStreamJob?.cancel()
+        inlineStreaming = false
+        BaizeTtsManager.stop()
+        persistInlineConversation()
+        focusManager.clearFocus()
+        inlineMessages.clear()
+        inlineConvId = null
+        inlineRemoteSessionId = "local-draft-session"
+        inlineInput = ""
+        inputFocused = false
+        baizeExpression = "calm"
+        onInlineChatActiveChanged(false)
+    }
+
+    fun handoffToFormalChatCabin() {
+        inlineStreamJob?.cancel()
+        inlineStreaming = false
+        BaizeTtsManager.stop()
+        focusManager.clearFocus()
+        if (inlineInput.isNotBlank()) {
+            LocalCacheStore.setPendingChatDraftText(inlineInput.trim())
+        }
+        val convId = inlineConvId
+        if (convId != null && inlineMessages.isNotEmpty()) {
+            persistInlineConversation()
+            LocalCacheStore.setActiveConversationId(convId)
+            LocalCacheStore.setPendingChatOpenMode("resume")
+            inlineMessages.clear()
+            inlineConvId = null
+            inlineRemoteSessionId = "local-draft-session"
+            inlineInput = ""
+            inputFocused = false
+            baizeExpression = "calm"
+            onInlineChatActiveChanged(false)
+            onResumeLatestChat()
+        } else {
+            inlineInput = ""
+            inputFocused = false
+            onInlineChatActiveChanged(false)
+            onOpenChat()
+        }
+    }
+
+    fun sendInlineMessage(rawText: String, existingFailedUserIndex: Int? = null) {
+        val clean = rawText.trim()
+        if (clean.isEmpty() || inlineStreaming) return
+
+        val activeConvId = inlineConvId ?: "conv-${UUID.randomUUID().toString().take(8)}".also {
+            inlineConvId = it
+        }
+
+        val userIndex: Int
+        if (existingFailedUserIndex != null && existingFailedUserIndex in inlineMessages.indices) {
+            userIndex = existingFailedUserIndex
+            inlineMessages[userIndex] = inlineMessages[userIndex].copy(sendStatus = "sending")
+        } else {
+            inlineMessages.add(
+                MessageUi(
+                    id = UUID.randomUUID().toString(),
+                    sessionId = activeConvId,
+                    role = "user",
+                    content = clean,
+                    createdAt = repo.nowIso(),
+                    sendStatus = "sending"
+                )
+            )
+            userIndex = inlineMessages.lastIndex
+        }
+
+        persistInlineConversation()
+
+        val assistantId = UUID.randomUUID().toString()
+        inlineMessages.add(
+            MessageUi(
+                id = assistantId,
+                sessionId = activeConvId,
+                role = "assistant",
+                content = "",
+                createdAt = repo.nowIso(),
+                sendStatus = "sending"
+            )
+        )
+        val aiIndex = inlineMessages.lastIndex
+        inlineStreaming = true
+
+        inlineStreamJob = scope.launch {
+            if (inlineRemoteSessionId == "local-draft-session" && !TokenManager.get().isNullOrBlank()) {
+                inlineRemoteSessionId = repo.openFreshRemoteSession()
+            }
+
+            var offlineFailed = false
+            repo.streamChatReply(
+                sessionId = inlineRemoteSessionId,
+                userText = clean,
+                uploadedImageUrls = emptyList(),
+                triggerSource = "companion_inline"
+            ).collect { chunk ->
+                if (chunk.isOfflineQueued) {
+                    offlineFailed = true
+                    if (userIndex in inlineMessages.indices) {
+                        inlineMessages[userIndex] = inlineMessages[userIndex].copy(sendStatus = "failed_offline")
+                    }
+                    if (aiIndex in inlineMessages.indices) {
+                        inlineMessages.removeAt(aiIndex)
+                    }
+                    BaizeToast.show(chunk.errorMessage ?: "当前离线，消息已暂存本地")
+                    return@collect
+                }
+                if (userIndex in inlineMessages.indices && inlineMessages[userIndex].sendStatus != "sent") {
+                    inlineMessages[userIndex] = inlineMessages[userIndex].copy(sendStatus = "sent")
+                }
+                if (aiIndex in inlineMessages.indices) {
+                    val old = inlineMessages[aiIndex]
+                    val nextContent = when {
+                        chunk.errorMessage != null && old.content.isBlank() -> chunk.errorMessage
+                        else -> old.content + chunk.deltaText
+                    }
+                    baizeExpression = chunk.expression
+                    inlineMessages[aiIndex] = old.copy(
+                        id = chunk.assistantMessageId ?: old.id,
+                        content = nextContent,
+                        expression = chunk.expression,
+                        actionCard = chunk.actionCard ?: old.actionCard,
+                        isSafetyAlert = chunk.isSafetyAlert || old.isSafetyAlert,
+                        sendStatus = when {
+                            chunk.errorMessage != null -> "failed_stream"
+                            chunk.done -> "sent"
+                            else -> "sending"
+                        }
+                    )
+                    if (chunk.done && !chunk.fiveToneCode.isNullOrBlank()) {
+                        val rawCode = chunk.fiveToneCode.lowercase(Locale.ROOT)
+                        when {
+                            rawCode.contains("stop") || chunk.fiveToneCode.contains("停止") -> {
+                                FiveToneAudioEngine.stop()
+                            }
+                            else -> {
+                                val mapped = when {
+                                    rawCode.contains("gong") || chunk.fiveToneCode.contains("宫") -> "gong" to "宫音 · 秋湖月夜"
+                                    rawCode.contains("shang") || chunk.fiveToneCode.contains("商") -> "shang" to "商音 · 空山新雨"
+                                    rawCode.contains("jiao") || chunk.fiveToneCode.contains("角") -> "jiao" to "角音 · 清风竹林"
+                                    rawCode.contains("zhi") || chunk.fiveToneCode.contains("徵") -> "zhi" to "徵音 · 暖阳晴川"
+                                    else -> "yu" to "羽音 · 梅花三弄"
+                                }
+                                FiveToneAudioEngine.start(mapped.first, mapped.second, "phone", 30)
+                                BaizeToast.show("已开启五音伴眠：${mapped.second}")
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (!offlineFailed && aiIndex in inlineMessages.indices) {
+                val finalMsg = inlineMessages[aiIndex]
+                if (finalMsg.content.isBlank()) {
+                    inlineMessages.removeAt(aiIndex)
+                } else {
+                    BaizeTtsManager.speak(context, finalMsg.content, messageId = finalMsg.id)
+                }
+            }
+            inlineStreaming = false
+            persistInlineConversation()
+        }
+    }
+
+    // 流式输出与提示卡浮现时平滑跟随滚动至最新底部
+    LaunchedEffect(inlineMessages.size, inlineMessages.lastOrNull()?.content?.length, inlineStreaming, completedTurns) {
+        if (inlineModeActive) {
+            val totalItems = inlineListState.layoutInfo.totalItemsCount
+            if (totalItems > 0) {
+                runCatching { inlineListState.scrollToItem(totalItems - 1) }
+            }
+        }
+    }
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            showVoiceInputSheet = true
+        } else {
+            BaizeToast.show("需要麦克风权限以开启语音转写输入")
+        }
+    }
+
+    BackHandler(
+        enabled = inlineModeActive &&
+            !showBreathingModal &&
+            !showDailyLotModal &&
+            !showFiveToneModal &&
+            !showVoiceInputSheet &&
+            !showVoiceTimbreSheet
+    ) {
+        if (inlineStreaming) {
+            inlineStreamJob?.cancel()
+            inlineStreaming = false
+            BaizeTtsManager.stop()
+            persistInlineConversation()
+        } else {
+            collapseInlineChat()
+        }
+    }
+
     // 每次回到【伴聊】实时刷新配置、设备与手札计数，并在已登录态下向真实后端拉取最新设备与配置
     LaunchedEffect(Unit) {
         config = LocalCacheStore.loadConfig()
@@ -178,12 +496,13 @@ fun SpiritScreen(
         }
     }
 
-    // 注册摇一摇加速度计传感器监听（安全注销防泄漏）
+    // 注册摇一摇加速度计传感器监听（安全注销防泄漏，内联轻聊时防误触）
+    val currentInlineActive by rememberUpdatedState(inlineModeActive)
     DisposableEffect(context) {
         val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
         val accelerometer = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
         val detector = ShakeDetector {
-            if (!showDailyLotModal) {
+            if (!showDailyLotModal && !currentInlineActive) {
                 lastTouchZone = "摇签问吉"
                 pokeBubble = "灵签筒轻轻摇响，来看看今日天时吉言吧～"
                 showDailyLotModal = true
@@ -220,27 +539,39 @@ fun SpiritScreen(
         else -> tianShi.dateText
     }
 
+    val bottomSpace by animateDpAsState(
+        targetValue = when {
+            imeVisible -> 8.dp
+            inlineModeActive -> 12.dp
+            else -> 92.dp
+        },
+        animationSpec = tween(durationMillis = 200),
+        label = "spirit_bottom_pad"
+    )
+
     Box(modifier = modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
-                .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 92.dp)
+                .then(if (!imeVisible && inlineModeActive) Modifier.navigationBarsPadding() else Modifier)
+                .imePadding()
+                .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = bottomSpace)
         ) {
-            // 1. 顶部 Apple 人文流体风动态问候 + 节气与设备微环境状态栏 + 清雅玉白毛玻璃灵签钮
+            // 1. 顶部 Apple 人文流体风动态问候 +（常态灵签钮 / 轻聊态灵音与收起胶囊）
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                     Text(
                         text = "你好，$displayNickname",
                         style = TextStyle(
                             brush = greetingBrush,
                             fontFamily = appleGreetingFontFamily,
                             fontWeight = FontWeight.Medium,
-                            fontSize = 24.5.sp,
+                            fontSize = if (inlineModeActive) 19.5.sp else 24.5.sp,
                             letterSpacing = 0.02.em,
                             shadow = Shadow(
                                 color = Color(0x55FFFFFF),
@@ -251,42 +582,234 @@ fun SpiritScreen(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(Modifier.height(5.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = topSubLabel,
-                            color = BaizeColors.InkSecondary,
-                            fontFamily = FontFamily.Serif,
-                            fontSize = 11.5.sp,
-                            letterSpacing = 0.03.em,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Box(
-                            modifier = Modifier
-                                .padding(horizontal = 7.dp)
-                                .size(width = 1.dp, height = 10.dp)
-                                .background(BaizeColors.InkMuted.copy(alpha = 0.30f))
-                        )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { onNavigateToLingjingDevices() }
-                                .padding(vertical = 2.dp, horizontal = 3.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(6.dp)
-                                    .clip(CircleShape)
-                                    .background(if (deviceOnline) BaizeColors.ShiQing else BaizeColors.SwitchOffDot)
-                            )
-                            Spacer(Modifier.width(5.dp))
+                    if (!inlineModeActive || inlineMessages.isEmpty()) {
+                        Spacer(Modifier.height(4.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = envStatusText,
-                                color = BaizeColors.AccentText,
+                                text = topSubLabel,
+                                color = BaizeColors.InkSecondary,
                                 fontFamily = FontFamily.Serif,
                                 fontSize = 11.5.sp,
+                                letterSpacing = 0.03.em,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .padding(horizontal = 7.dp)
+                                    .size(width = 1.dp, height = 10.dp)
+                                    .background(BaizeColors.InkMuted.copy(alpha = 0.30f))
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { onNavigateToLingjingDevices() }
+                                    .padding(vertical = 2.dp, horizontal = 3.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(if (deviceOnline) BaizeColors.ShiQing else BaizeColors.SwitchOffDot)
+                                )
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    text = envStatusText,
+                                    color = BaizeColors.AccentText,
+                                    fontFamily = FontFamily.Serif,
+                                    fontSize = 11.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (!inlineModeActive) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .height(31.dp)
+                                .baizeGlass(style = GlassStyle.Default, cornerRadius = 16.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable { showDailyLotModal = true }
+                                .padding(horizontal = 11.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "今日灵签",
+                                color = BaizeColors.InkPrimary,
+                                fontFamily = FontFamily.Serif,
+                                fontWeight = FontWeight.Normal,
+                                fontSize = 11.5.sp,
+                                letterSpacing = 0.03.em
+                            )
+                        }
+                    }
+                } else {
+                    val voiceBadgeShort = resolveVoiceOption(voiceId).badge.removeSuffix("音")
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .height(29.dp)
+                                .baizeGlass(style = GlassStyle.Default, cornerRadius = 15.dp)
+                                .clip(RoundedCornerShape(15.dp))
+                                .clickable { showVoiceTimbreSheet = true }
+                                .padding(horizontal = 9.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "$voiceBadgeShort ▾",
+                                color = BaizeColors.InkPrimary,
+                                fontFamily = FontFamily.Serif,
+                                fontSize = 11.sp
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(29.dp)
+                                .baizeGlass(style = if (ttsEnabled) GlassStyle.Teal else GlassStyle.Default, cornerRadius = 15.dp)
+                                .clip(CircleShape)
+                                .clickable {
+                                    val next = !ttsEnabled
+                                    TokenManager.setTtsEnabled(next)
+                                    if (!next) {
+                                        BaizeTtsManager.stop()
+                                        BaizeToast.show("已切换为静音陪伴")
+                                    } else {
+                                        BaizeToast.show("已开启白泽语音朗读")
+                                        val lastAi = inlineMessages.lastOrNull {
+                                            it.role == "assistant" && it.sendStatus == "sent" && it.content.isNotBlank()
+                                        }
+                                        if (lastAi != null && !inlineStreaming) {
+                                            BaizeTtsManager.speak(context, lastAi.content, messageId = lastAi.id, forceSpeak = true)
+                                        }
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (ttsEnabled) Icons.Default.VolumeUp else Icons.Default.VolumeOff,
+                                contentDescription = if (ttsEnabled) "关闭朗读" else "开启朗读",
+                                tint = if (ttsEnabled) BaizeColors.TealAction else BaizeColors.InkMuted,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                        if (!inlineStreaming) {
+                            Box(
+                                modifier = Modifier
+                                    .height(29.dp)
+                                    .baizeGlass(style = GlassStyle.Strong, cornerRadius = 15.dp)
+                                    .clip(RoundedCornerShape(15.dp))
+                                    .clickable { collapseInlineChat() }
+                                    .padding(horizontal = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "收起轻聊",
+                                    color = BaizeColors.InkSecondary,
+                                    fontFamily = FontFamily.Serif,
+                                    fontSize = 11.sp
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (!inlineModeActive) {
+                Spacer(Modifier.height(26.dp))
+                Spacer(Modifier.weight(0.32f))
+
+                // 2. 核心白泽舞台（常态全尺寸 222.dp，气泡悬浮于头顶）
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        VerticalPoemColumn("向暖而生")
+                        VerticalPoemColumn("草木有灵")
+                    }
+
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        InteractiveBaizeMascot(
+                            externalExpression = baizeExpression,
+                            autoStrokeSeq = autoStrokeSeq,
+                            onTouchFeedback = { zoneTag, bubbleText, newExpr ->
+                                lastTouchZone = zoneTag
+                                baizeExpression = newExpr
+                                pokeBubble = bubbleText
+                                BaizeRealtimeClient.sendInteraction(if (zoneTag.contains("顺毛")) "stroke" else "poke")
+                                scope.launch {
+                                    val captured = bubbleText
+                                    delay(3000)
+                                    if (pokeBubble == captured) {
+                                        pokeBubble = null
+                                        baizeExpression = "calm"
+                                    }
+                                }
+                            }
+                        )
+
+                        Spacer(Modifier.height(2.dp))
+
+                        val fiveToneBtnLabel = if (audioState.isPlaying) "伴眠播放中" else "五音伴眠"
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly
+                        ) {
+                            StageLinearActionBtn(kind = "hand", label = "抚摸顺毛") {
+                                autoStrokeSeq++
+                                val msg = "绒毛软软的，白泽乖巧地蹭了蹭你的手心"
+                                lastTouchZone = null
+                                pokeBubble = msg
+                                BaizeRealtimeClient.sendInteraction("stroke")
+                                scope.launch {
+                                    delay(3000)
+                                    if (pokeBubble == msg) pokeBubble = null
+                                }
+                            }
+                            StageLinearActionBtn(kind = "wind", label = "4-7-8 共呼吸") { showBreathingModal = true }
+                            StageLinearActionBtn(
+                                kind = "music",
+                                label = fiveToneBtnLabel,
+                                highlighted = audioState.isPlaying
+                            ) { showFiveToneModal = true }
+                        }
+                    }
+
+                    // 绝对悬浮于白泽头顶上方的互动轻语（仅淡入淡出，零高度挤占）
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = !pokeBubble.isNullOrBlank(),
+                        enter = fadeIn(tween(180)),
+                        exit = fadeOut(tween(220)),
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .offset(y = (-24).dp)
+                            .zIndex(2f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .baizeGlass(style = GlassStyle.Strong, cornerRadius = 999.dp)
+                                .padding(horizontal = 14.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = pokeBubble ?: "",
+                                fontSize = 12.sp,
+                                color = BaizeColors.InkPrimary,
+                                fontFamily = FontFamily.Serif,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -294,261 +817,392 @@ fun SpiritScreen(
                     }
                 }
 
+                Spacer(Modifier.weight(1f))
+                Spacer(Modifier.height(8.dp))
+
+                // 3. 「白泽 · 你的身心小知己」与「执笔随记」稳居底部聊天输入框正上方
+                FrostedJadeCard(
+                    style = GlassStyle.Default,
+                    cornerRadius = 16.dp,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "白泽 · 你的身心小知己",
+                            fontSize = 12.sp,
+                            color = BaizeColors.AccentIcon,
+                            fontFamily = FontFamily.Serif
+                        )
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            text = "继续对话 ▸",
+                            fontSize = 12.sp,
+                            color = BaizeColors.AccentText,
+                            fontFamily = FontFamily.Serif,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onResumeLatestChat() }
+                                .padding(horizontal = 4.dp, vertical = 2.dp)
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = if (config.solarTermAuto) {
+                            "${tianShi.solarTerm}时节，${tianShi.healthTip}。"
+                        } else {
+                            "忙碌之余，也别忘了停下来温柔照顾自己。"
+                        },
+                        fontFamily = FontFamily.Serif,
+                        fontSize = 14.5.sp,
+                        lineHeight = 22.sp,
+                        color = BaizeColors.InkPrimary
+                    )
+                }
+
+                Spacer(Modifier.height(10.dp))
+
+                // 3.5 执笔随记入口栏（紧邻聊天输入框上方）
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                        .baizeGlass(style = GlassStyle.Jade, cornerRadius = 14.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable { onOpenDiary() }
+                        .padding(horizontal = 14.dp)
                 ) {
                     Box(
                         modifier = Modifier
-                            .height(31.dp)
-                            .baizeGlass(style = GlassStyle.Default, cornerRadius = 16.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .clickable { showDailyLotModal = true }
-                            .padding(horizontal = 11.dp),
+                            .size(26.dp)
+                            .clip(CircleShape)
+                            .background(Color(0x88FFFFFF)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = "今日灵签",
-                            color = BaizeColors.InkPrimary,
-                            fontFamily = FontFamily.Serif,
-                            fontWeight = FontWeight.Normal,
-                            fontSize = 11.5.sp,
-                            letterSpacing = 0.03.em
+                        Icon(
+                            imageVector = Icons.Default.Edit,
+                            contentDescription = "执笔随记",
+                            tint = BaizeColors.TealAction,
+                            modifier = Modifier.size(14.dp)
                         )
                     }
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = "执笔随记",
+                        color = BaizeColors.InkPrimary,
+                        fontFamily = FontFamily.Serif,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.5.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = if (diaryCount > 0) "共 $diaryCount 篇 ▸" else "写日记 ▸",
+                        color = BaizeColors.AccentText,
+                        fontFamily = FontFamily.Serif,
+                        fontSize = 12.sp
+                    )
                 }
-            }
 
-            Spacer(Modifier.height(26.dp))
-            Spacer(Modifier.weight(0.32f))
+                Spacer(Modifier.height(11.dp))
+            } else {
+                // 2B. 小艺式渐进上移舞台 + 向下流式生长对话流
+                val compactMascotSize by animateDpAsState(
+                    targetValue = if (inlineMessages.isNotEmpty()) 114.dp else 146.dp,
+                    animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+                    label = "inline_mascot_compact"
+                )
 
-            // 2. 核心白泽舞台（气泡绝对悬浮于神兽头顶，绝不挤压神兽与下方卡片位移）
-            Box(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                LazyColumn(
+                    state = inlineListState,
+                    contentPadding = PaddingValues(top = 6.dp, bottom = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
                 ) {
-                    VerticalPoemColumn("向暖而生")
-                    VerticalPoemColumn("草木有灵")
-                }
-
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    InteractiveBaizeMascot(
-                        externalExpression = baizeExpression,
-                        autoStrokeSeq = autoStrokeSeq,
-                        onTouchFeedback = { zoneTag, bubbleText, newExpr ->
-                            lastTouchZone = zoneTag
-                            baizeExpression = newExpr
-                            pokeBubble = bubbleText
-                            BaizeRealtimeClient.sendInteraction(if (zoneTag.contains("顺毛")) "stroke" else "poke")
-                            scope.launch {
-                                val captured = bubbleText
-                                delay(3000)
-                                if (pokeBubble == captured) {
-                                    pokeBubble = null
-                                    baizeExpression = "calm"
+                    item(key = "inline_compact_stage") {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 2.dp)
+                        ) {
+                            InteractiveBaizeMascot(
+                                externalExpression = baizeExpression,
+                                autoStrokeSeq = autoStrokeSeq,
+                                modifier = Modifier.size(compactMascotSize),
+                                onTouchFeedback = { zoneTag, bubbleText, newExpr ->
+                                    lastTouchZone = zoneTag
+                                    baizeExpression = newExpr
+                                    pokeBubble = bubbleText
+                                    BaizeRealtimeClient.sendInteraction(if (zoneTag.contains("顺毛")) "stroke" else "poke")
+                                }
+                            )
+                            if (inlineMessages.isEmpty()) {
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = "白泽正竖起耳朵，先在这里轻聊几句吧～",
+                                    color = BaizeColors.InkSecondary,
+                                    fontFamily = FontFamily.Serif,
+                                    fontSize = 13.sp
+                                )
+                                Spacer(Modifier.height(6.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .baizeGlass(style = GlassStyle.Default, cornerRadius = 999.dp)
+                                        .clickable {
+                                            focusManager.clearFocus()
+                                            inputFocused = false
+                                            onInlineChatActiveChanged(false)
+                                            onResumeLatestChat()
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 5.dp)
+                                ) {
+                                    Text(
+                                        text = "进入正式对话舱 / 查看历史对话 ▸",
+                                        color = BaizeColors.AccentText,
+                                        fontFamily = FontFamily.Serif,
+                                        fontSize = 11.5.sp
+                                    )
                                 }
                             }
                         }
-                    )
+                    }
 
-                    Spacer(Modifier.height(2.dp))
+                    itemsIndexed(inlineMessages, key = { _, m -> m.id }) { idx, msg ->
+                        if (msg.role == "user") {
+                            InlineUserBubble(
+                                message = msg,
+                                onRetry = {
+                                    if (!inlineStreaming) {
+                                        sendInlineMessage(msg.content, existingFailedUserIndex = idx)
+                                    }
+                                }
+                            )
+                        } else {
+                            InlineAssistantBubble(
+                                message = msg,
+                                isStreamingThis = inlineStreaming && idx == inlineMessages.lastIndex,
+                                isSpeakingThis = isSpeaking && speakingMsgId == msg.id,
+                                onToggleSpeak = {
+                                    BaizeTtsManager.speak(context, msg.content, messageId = msg.id, forceSpeak = true)
+                                },
+                                onCopy = {
+                                    clipboard.setText(AnnotatedString(msg.content))
+                                    BaizeToast.show("已复制白泽回复")
+                                },
+                                onDial = { phoneNumber ->
+                                    val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$phoneNumber"))
+                                    runCatching { context.startActivity(intent) }
+                                }
+                            )
+                        }
+                    }
 
-                    val fiveToneBtnLabel = if (audioState.isPlaying) "伴眠播放中" else "五音伴眠"
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly
-                    ) {
-                        StageLinearActionBtn(kind = "hand", label = "抚摸顺毛") {
-                            autoStrokeSeq++
-                            val msg = "绒毛软软的，白泽乖巧地蹭了蹭你的手心"
-                            lastTouchZone = null
-                            pokeBubble = msg
-                            BaizeRealtimeClient.sendInteraction("stroke")
-                            scope.launch {
-                                delay(3000)
-                                if (pokeBubble == msg) pokeBubble = null
+                    if (completedTurns >= 1 && !inlineStreaming) {
+                        item(key = "celia_formal_cabin_prompt") {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 2.dp)
+                                    .baizeGlass(style = GlassStyle.Jade, cornerRadius = 18.dp)
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .clickable { handoffToFormalChatCabin() }
+                                    .padding(horizontal = 14.dp, vertical = 11.dp)
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0x99FFFFFF))
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.AutoAwesome,
+                                        contentDescription = null,
+                                        tint = BaizeColors.TealAction,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                                Spacer(Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "✦ 聊得投契 · 进入正式对话舱深聊",
+                                        color = BaizeColors.InkPrimary,
+                                        fontFamily = FontFamily.Serif,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 13.5.sp
+                                    )
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        text = "无缝接续当前对话 · 支持传图 / 中医建议 / 凝星归档 ▸",
+                                        color = BaizeColors.AccentText,
+                                        fontFamily = FontFamily.Serif,
+                                        fontSize = 11.5.sp
+                                    )
+                                }
                             }
                         }
-                        StageLinearActionBtn(kind = "wind", label = "4-7-8 共呼吸") { showBreathingModal = true }
-                        StageLinearActionBtn(
-                            kind = "music",
-                            label = fiveToneBtnLabel,
-                            highlighted = audioState.isPlaying
-                        ) { showFiveToneModal = true }
-                    }
-                }
-
-                // 绝对悬浮于白泽头顶上方的互动轻语（仅淡入淡出，零高度挤占）
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = !pokeBubble.isNullOrBlank(),
-                    enter = fadeIn(tween(180)),
-                    exit = fadeOut(tween(220)),
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .offset(y = (-24).dp)
-                        .zIndex(2f)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .baizeGlass(style = GlassStyle.Strong, cornerRadius = 999.dp)
-                            .padding(horizontal = 14.dp, vertical = 6.dp)
-                    ) {
-                        Text(
-                            text = pokeBubble ?: "",
-                            fontSize = 12.sp,
-                            color = BaizeColors.InkPrimary,
-                            fontFamily = FontFamily.Serif,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
                     }
                 }
             }
 
-            Spacer(Modifier.weight(1f))
-            Spacer(Modifier.height(8.dp))
-
-            // 3. 「白泽 · 你的身心小知己」与「执笔随记」稳居底部聊天输入框正上方
-            FrostedJadeCard(
-                style = GlassStyle.Default,
-                cornerRadius = 16.dp,
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "白泽 · 你的身心小知己",
-                        fontSize = 12.sp,
-                        color = BaizeColors.AccentIcon,
-                        fontFamily = FontFamily.Serif
-                    )
-                    Spacer(Modifier.weight(1f))
-                    Text(
-                        text = "继续对话 ▸",
-                        fontSize = 12.sp,
-                        color = BaizeColors.AccentText,
-                        fontFamily = FontFamily.Serif,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { onResumeLatestChat() }
-                            .padding(horizontal = 4.dp, vertical = 2.dp)
-                    )
-                }
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = if (config.solarTermAuto) {
-                        "${tianShi.solarTerm}时节，${tianShi.healthTip}。"
-                    } else {
-                        "忙碌之余，也别忘了停下来温柔照顾自己。"
-                    },
-                    fontFamily = FontFamily.Serif,
-                    fontSize = 14.5.sp,
-                    lineHeight = 22.sp,
-                    color = BaizeColors.InkPrimary
-                )
-            }
-
-            Spacer(Modifier.height(10.dp))
-
-            // 3.5 执笔随记入口栏（紧邻聊天输入框上方）
+            // 4. 首页内联真交互对话栏（麦克风语音转字 + BasicTextField + 展开/传图 + 发送/停止）
+            val canSendInline = inlineInput.isNotBlank() && !inlineStreaming
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(44.dp)
-                    .baizeGlass(style = GlassStyle.Jade, cornerRadius = 14.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable { onOpenDiary() }
-                    .padding(horizontal = 14.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(26.dp)
-                        .clip(CircleShape)
-                        .background(Color(0x88FFFFFF)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Edit,
-                        contentDescription = "执笔随记",
-                        tint = BaizeColors.TealAction,
-                        modifier = Modifier.size(14.dp)
-                    )
-                }
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    text = "执笔随记",
-                    color = BaizeColors.InkPrimary,
-                    fontFamily = FontFamily.Serif,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 13.5.sp,
-                    modifier = Modifier.weight(1f)
-                )
-                Text(
-                    text = if (diaryCount > 0) "共 $diaryCount 篇 ▸" else "写日记 ▸",
-                    color = BaizeColors.AccentText,
-                    fontFamily = FontFamily.Serif,
-                    fontSize = 12.sp
-                )
-            }
-
-            Spacer(Modifier.height(11.dp))
-
-            // 4. 核心显露对话入口框 —— 默认开启全新对话
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
+                    .defaultMinSize(minHeight = 52.dp)
                     .baizeGlass(style = GlassStyle.Strong, cornerRadius = 26.dp)
                     .clip(RoundedCornerShape(26.dp))
-                    .clickable { onOpenChat() }
-                    .padding(start = 14.dp, end = 7.dp)
+                    .padding(start = 8.dp, end = 7.dp, top = 4.dp, bottom = 4.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Default.GraphicEq,
-                    contentDescription = "语音倾谈",
-                    tint = BaizeColors.InkSecondary,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    text = "和白泽说说心里话…",
-                    color = BaizeColors.InkMuted,
-                    fontFamily = FontFamily.Serif,
-                    fontSize = 14.5.sp,
-                    modifier = Modifier.weight(1f)
-                )
-                Icon(
-                    imageVector = Icons.Default.AddPhotoAlternate,
-                    contentDescription = "传图",
-                    tint = BaizeColors.InkSecondary,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(Modifier.width(10.dp))
                 Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .clickable {
+                            val hasMic = ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.RECORD_AUDIO
+                            ) == PackageManager.PERMISSION_GRANTED
+                            if (hasMic) {
+                                showVoiceInputSheet = true
+                            } else {
+                                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            }
+                        }
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Mic,
+                        contentDescription = "语音倾谈",
+                        tint = BaizeColors.TealAction,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                Spacer(Modifier.width(4.dp))
+
+                BasicTextField(
+                    value = inlineInput,
+                    onValueChange = { inlineInput = it },
+                    maxLines = 4,
+                    cursorBrush = SolidColor(BaizeColors.TealAction),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(
+                        onSend = {
+                            if (canSendInline) {
+                                val txt = inlineInput.trim()
+                                inlineInput = ""
+                                sendInlineMessage(txt)
+                            }
+                        }
+                    ),
+                    textStyle = TextStyle(
+                        color = BaizeColors.InkPrimary,
+                        fontFamily = FontFamily.Serif,
+                        fontSize = 14.5.sp,
+                        lineHeight = 21.sp
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 40.dp)
+                        .onFocusChanged { inputFocused = it.isFocused },
+                    decorationBox = { innerTextField ->
+                        Box(
+                            contentAlignment = Alignment.CenterStart,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 40.dp)
+                                .padding(vertical = 4.dp)
+                        ) {
+                            if (inlineInput.isEmpty()) {
+                                Text(
+                                    text = "和白泽说说心里话…",
+                                    color = BaizeColors.InkMuted,
+                                    fontFamily = FontFamily.Serif,
+                                    fontSize = 14.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            innerTextField()
+                        }
+                    }
+                )
+
+                Spacer(Modifier.width(4.dp))
+
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .size(34.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFFDCE7F2)),
+                        .clickable { handoffToFormalChatCabin() }
+                ) {
+                    Icon(
+                        imageVector = if (inlineMessages.isNotEmpty()) Icons.Default.OpenInFull else Icons.Default.AddPhotoAlternate,
+                        contentDescription = if (inlineMessages.isNotEmpty()) "进入正式对话舱" else "传图与完整对话舱",
+                        tint = BaizeColors.InkSecondary,
+                        modifier = Modifier.size(18.5.dp)
+                    )
+                }
+
+                Spacer(Modifier.width(4.dp))
+
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(
+                            when {
+                                inlineStreaming -> BaizeColors.TealAction
+                                canSendInline -> BaizeColors.TealAction
+                                else -> Color(0xFFDCE7F2)
+                            }
+                        )
+                        .clickable {
+                            when {
+                                inlineStreaming -> {
+                                    inlineStreamJob?.cancel()
+                                    inlineStreaming = false
+                                    BaizeTtsManager.stop()
+                                    persistInlineConversation()
+                                }
+                                canSendInline -> {
+                                    val txt = inlineInput.trim()
+                                    inlineInput = ""
+                                    sendInlineMessage(txt)
+                                }
+                                inlineMessages.isNotEmpty() -> {
+                                    handoffToFormalChatCabin()
+                                }
+                                inputFocused -> {
+                                    BaizeToast.show("先输入一句想和白泽说的话吧～")
+                                }
+                                else -> {
+                                    handoffToFormalChatCabin()
+                                }
+                            }
+                        },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Default.ArrowUpward,
-                        contentDescription = "进入专属倾谈",
-                        tint = Color(0xFF334C63),
-                        modifier = Modifier.size(17.dp)
+                        imageVector = if (inlineStreaming) Icons.Default.Stop else Icons.Default.ArrowUpward,
+                        contentDescription = if (inlineStreaming) "停止生成" else "发送",
+                        tint = if (inlineStreaming || canSendInline) Color.White else Color(0xFF334C63),
+                        modifier = Modifier.size(17.5.dp)
                     )
                 }
             }
 
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(5.dp))
             Text(
                 text = "温柔陪伴，不替代专业医疗建议",
                 color = BaizeColors.InkMuted,
@@ -616,6 +1270,278 @@ fun SpiritScreen(
         if (showFiveToneModal) {
             FiveToneAudioSheet(onDismiss = { showFiveToneModal = false })
         }
+        if (showVoiceInputSheet) {
+            BaizeVoiceInputSheet(
+                onDismiss = { showVoiceInputSheet = false },
+                onConfirmText = { text, sendNow ->
+                    showVoiceInputSheet = false
+                    if (sendNow) {
+                        sendInlineMessage(text)
+                    } else {
+                        inlineInput = if (inlineInput.isBlank()) text else "$inlineInput $text"
+                        inputFocused = true
+                    }
+                }
+            )
+        }
+        if (showVoiceTimbreSheet) {
+            BaizeVoiceTimbreSheet(
+                onDismiss = { showVoiceTimbreSheet = false },
+                onVoiceSynced = { newVoice ->
+                    scope.launch {
+                        val cfg = LocalCacheStore.loadConfig().copy(voiceId = newVoice)
+                        config = cfg
+                        LocalCacheStore.saveConfig(cfg)
+                        runCatching { repo.saveUserConfig(cfg) }
+                    }
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun InlineUserBubble(
+    message: MessageUi,
+    onRetry: () -> Unit
+) {
+    Column(
+        horizontalAlignment = Alignment.End,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Box(
+            modifier = Modifier
+                .widthIn(max = 278.dp)
+                .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 6.dp, bottomStart = 18.dp, bottomEnd = 18.dp))
+                .background(Color(0xD8ECF6F8))
+                .border(
+                    1.dp,
+                    Color(0x99FFFFFF),
+                    RoundedCornerShape(topStart = 18.dp, topEnd = 6.dp, bottomStart = 18.dp, bottomEnd = 18.dp)
+                )
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+        ) {
+            Text(
+                text = message.content,
+                color = BaizeColors.InkPrimary,
+                fontFamily = FontFamily.Serif,
+                fontSize = 14.5.sp,
+                lineHeight = 22.sp
+            )
+        }
+        if (message.sendStatus == "failed_offline") {
+            Spacer(Modifier.height(4.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onRetry)
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Refresh,
+                    contentDescription = "重试",
+                    tint = BaizeColors.CinnabarSeal,
+                    modifier = Modifier.size(12.5.dp)
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = "离线暂存 · 点击重发",
+                    color = BaizeColors.CinnabarSeal,
+                    fontFamily = FontFamily.Serif,
+                    fontSize = 11.sp
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun InlineAssistantBubble(
+    message: MessageUi,
+    isStreamingThis: Boolean,
+    isSpeakingThis: Boolean,
+    onToggleSpeak: () -> Unit,
+    onCopy: () -> Unit,
+    onDial: (String) -> Unit
+) {
+    Column(
+        horizontalAlignment = Alignment.Start,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(end = 12.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 18.dp))
+                .background(Color(0xE8FDFEFE))
+                .border(
+                    1.dp,
+                    Color(0xCCFFFFFF),
+                    RoundedCornerShape(topStart = 6.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 18.dp)
+                )
+                .padding(horizontal = 14.dp, vertical = 11.dp)
+        ) {
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    BaizeHeadAvatar(
+                        expression = message.expression,
+                        size = 26.dp
+                    )
+                    Spacer(Modifier.width(7.dp))
+                    Text(
+                        text = "白泽",
+                        color = BaizeColors.InkSecondary,
+                        fontFamily = FontFamily.Serif,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 12.sp
+                    )
+                }
+
+                Spacer(Modifier.height(7.dp))
+
+                if (message.isSafetyAlert) {
+                    Surface(
+                        color = Color(0xFFFDF7F5),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, Color(0xFFE8D8D2)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Text(
+                                text = "安全关怀提示",
+                                color = Color(0xFF7A4842),
+                                fontFamily = FontFamily.Serif,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 12.5.sp
+                            )
+                            Spacer(Modifier.height(5.dp))
+                            Text(
+                                text = message.content.ifEmpty { "正在为你连接安全援助信息…" },
+                                color = BaizeColors.InkPrimary,
+                                fontFamily = FontFamily.Serif,
+                                fontSize = 13.8.sp,
+                                lineHeight = 21.sp
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                InlineSafetyDialButton("12356 心理援助", "12356", onDial, Modifier.weight(1f))
+                                InlineSafetyDialButton("120 急诊急救", "120", onDial, Modifier.weight(1f))
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            InlineSafetyDialButton(
+                                label = "400-161-9995 24小时热线",
+                                phone = "400-161-9995",
+                                onDial = onDial,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                } else {
+                    Text(
+                        text = if (message.content.isEmpty() && isStreamingThis) "白泽正在轻声思索…" else message.content,
+                        color = if (message.content.isEmpty() && isStreamingThis) BaizeColors.InkMuted else BaizeColors.InkPrimary,
+                        fontFamily = FontFamily.Serif,
+                        fontSize = 14.5.sp,
+                        lineHeight = 22.5.sp
+                    )
+
+                    message.actionCard?.let { card ->
+                        Spacer(Modifier.height(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0x205CB5CE))
+                                .padding(horizontal = 11.dp, vertical = 8.dp)
+                        ) {
+                            Column {
+                                Text(
+                                    text = "轻调养 · ${card.title.substringBefore("（").substringBefore("(").ifBlank { card.code }}",
+                                    color = BaizeColors.AccentText,
+                                    fontFamily = FontFamily.Serif,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 12.5.sp
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = card.method,
+                                    color = BaizeColors.InkSecondary,
+                                    fontFamily = FontFamily.Serif,
+                                    fontSize = 12.sp,
+                                    lineHeight = 18.5.sp
+                                )
+                            }
+                        }
+                    }
+
+                    if (!isStreamingThis && message.content.isNotBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(if (isSpeakingThis) Color(0x245CB5CE) else Color.Transparent)
+                                    .clickable(onClick = onToggleSpeak)
+                                    .padding(horizontal = if (isSpeakingThis) 7.dp else 2.dp, vertical = 2.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (isSpeakingThis) Icons.Default.Stop else Icons.Default.VolumeUp,
+                                    contentDescription = if (isSpeakingThis) "停止朗读" else "朗读此条",
+                                    tint = if (isSpeakingThis) BaizeColors.TealAction else BaizeColors.InkMuted,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                if (isSpeakingThis) {
+                                    Spacer(Modifier.width(3.dp))
+                                    Text(
+                                        text = "朗读中",
+                                        color = BaizeColors.AccentText,
+                                        fontFamily = FontFamily.Serif,
+                                        fontSize = 10.5.sp
+                                    )
+                                }
+                            }
+                            Icon(
+                                imageVector = Icons.Default.ContentCopy,
+                                contentDescription = "复制",
+                                tint = BaizeColors.InkMuted,
+                                modifier = Modifier
+                                    .size(14.5.dp)
+                                    .clickable(onClick = onCopy)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InlineSafetyDialButton(
+    label: String,
+    phone: String,
+    onDial: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Button(
+        onClick = { onDial(phone) },
+        shape = RoundedCornerShape(10.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF6B4E47), contentColor = Color.White),
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+        modifier = modifier.height(34.dp)
+    ) {
+        Icon(Icons.Default.Call, contentDescription = null, modifier = Modifier.size(13.dp))
+        Spacer(Modifier.width(4.dp))
+        Text(label, fontSize = 11.5.sp, fontFamily = FontFamily.Serif, maxLines = 1)
     }
 }
 
@@ -720,14 +1646,35 @@ private fun GlassModalDialog(
     onDismiss: () -> Unit,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier
-                .fillMaxWidth()
-                .baizeGlass(style = GlassStyle.Strong, cornerRadius = 24.dp)
-                .padding(24.dp),
-            content = content
-        )
+                .fillMaxSize()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss
+                )
+        ) {
+            Column(
+                modifier = Modifier
+                    .padding(horizontal = 24.dp)
+                    .fillMaxWidth()
+                    .baizeGlass(style = GlassStyle.Strong, cornerRadius = 24.dp)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {}
+                    )
+                    .padding(24.dp),
+                content = content
+            )
+            BaizeToastWindowHost(bottomOffset = 32.dp)
+        }
     }
 }
 
@@ -736,7 +1683,6 @@ private fun GlassModalDialog(
  */
 @Composable
 private fun Breathing478Dialog(onDismiss: () -> Unit) {
-    val context = LocalContext.current
     var phaseTitle by remember { mutableStateOf("吸气") }
     var phaseHint by remember { mutableStateOf("随圆圈张开，用鼻缓缓吸气") }
     var remainingSec by remember { mutableIntStateOf(4) }
@@ -782,15 +1728,33 @@ private fun Breathing478Dialog(onDismiss: () -> Unit) {
         }
     }
 
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier
-                .widthIn(max = 288.dp)
-                .fillMaxWidth(0.88f)
-                .baizeGlass(style = GlassStyle.Strong, cornerRadius = 22.dp)
-                .padding(horizontal = 18.dp, vertical = 16.dp)
+                .fillMaxSize()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss
+                )
         ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .widthIn(max = 288.dp)
+                    .fillMaxWidth(0.88f)
+                    .baizeGlass(style = GlassStyle.Strong, cornerRadius = 22.dp)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {}
+                    )
+                    .padding(horizontal = 18.dp, vertical = 16.dp)
+            ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -948,11 +1912,7 @@ private fun Breathing478Dialog(onDismiss: () -> Unit) {
                                 durationSec = totalElapsedSec.coerceAtLeast(19)
                             )
                         )
-                        Toast.makeText(
-                            context,
-                            "已记录本次共呼吸平复数据（$preHr → $postHr BPM）",
-                            Toast.LENGTH_SHORT
-                        ).show()
+                        BaizeToast.show("已记录本次共呼吸平复数据（$preHr → $postHr BPM）")
                         onDismiss()
                     }
                     .padding(horizontal = 24.dp),
@@ -960,6 +1920,8 @@ private fun Breathing478Dialog(onDismiss: () -> Unit) {
             ) {
                 Text("完成并记录", color = Color.White, fontFamily = FontFamily.Serif, fontSize = 12.5.sp)
             }
+            }
+            BaizeToastWindowHost(bottomOffset = 32.dp)
         }
     }
 }
@@ -1003,13 +1965,13 @@ private fun DailyFortuneLotDialog(
                     indication = null,
                     onClick = onDismiss
                 )
-                .padding(horizontal = 20.dp)
         ) {
             val currentLot = lot
             if (currentLot == null) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
+                        .padding(horizontal = 20.dp)
                         .clip(RoundedCornerShape(999.dp))
                         .background(Color(0xEEFCF7EC))
                         .padding(horizontal = 22.dp, vertical = 10.dp)
@@ -1040,6 +2002,7 @@ private fun DailyFortuneLotDialog(
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
+                        .padding(horizontal = 20.dp)
                         .graphicsLayer {
                             alpha = revealAnim.value
                             translationY = slideOffsetPx
@@ -1196,26 +2159,7 @@ private fun DailyFortuneLotDialog(
 
                             Spacer(Modifier.height(14.dp))
 
-                            // 3) 底部「解签」朱砂小方印 + 两至三行温润解签短语
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(Color(0xFFA62B2B))
-                                    .padding(horizontal = 15.dp, vertical = 3.dp)
-                            ) {
-                                Text(
-                                    text = "解 签",
-                                    color = Color(0xFFFFF8EE),
-                                    fontFamily = FontFamily.Serif,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 11.5.sp,
-                                    letterSpacing = 0.14.em
-                                )
-                            }
-
-                            Spacer(Modifier.height(8.dp))
-
+                            // 3) 底部两至三行温润私语（去除冗余「解签」按钮）
                             Text(
                                 text = cleanWhisper,
                                 color = Color(0xFF5C483D),
@@ -1256,6 +2200,7 @@ private fun DailyFortuneLotDialog(
                     }
                 }
             }
+            BaizeToastWindowHost(bottomOffset = 32.dp)
         }
     }
 }
@@ -1653,14 +2598,33 @@ internal fun FiveToneAudioSheet(onDismiss: () -> Unit) {
     val displayFraction = draggingFraction ?: liveFraction
     val displayPosMs = (displayFraction * totalMs).roundToInt()
 
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier
-                .fillMaxWidth()
-                .baizeGlass(style = GlassStyle.Strong, cornerRadius = 24.dp)
-                .padding(horizontal = 20.dp, vertical = 18.dp)
+                .fillMaxSize()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss
+                )
         ) {
-            // 1. 顶部标题栏 + 右上角关闭小叉
+            Column(
+                modifier = Modifier
+                    .padding(horizontal = 20.dp)
+                    .fillMaxWidth()
+                    .baizeGlass(style = GlassStyle.Strong, cornerRadius = 24.dp)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {}
+                    )
+                    .padding(horizontal = 20.dp, vertical = 18.dp)
+            ) {
+                // 1. 顶部标题栏 + 右上角关闭小叉
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1898,6 +2862,8 @@ internal fun FiveToneAudioSheet(onDismiss: () -> Unit) {
                     )
                 }
             }
+            }
+            BaizeToastWindowHost(bottomOffset = 32.dp)
         }
     }
 }

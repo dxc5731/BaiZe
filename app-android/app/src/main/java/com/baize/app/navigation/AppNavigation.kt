@@ -1,7 +1,6 @@
 package com.baize.app.navigation
 
 import android.graphics.BlurMaskFilter
-import android.widget.Toast
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
@@ -52,6 +51,7 @@ import com.baize.app.feature.spirit.ChatCabinScreen
 import com.baize.app.feature.spirit.FiveToneAudioSheet
 import com.baize.app.feature.spirit.SpiritScreen
 import com.baize.app.feature.starfield.StarfieldScreen
+import com.baize.app.ui.components.BaizeToast
 import com.baize.app.ui.components.GlassStyle
 import com.baize.app.ui.components.LingjingWatercolorBackground
 import com.baize.app.ui.components.LocalBackdropGlass
@@ -88,20 +88,14 @@ fun AppNavigation() {
     // 【星野】竖屏温柔引导弹窗：严格仅在用户点击「横屏推门入星野」按钮后才横屏进入
     var showStarfieldPrompt by remember { mutableStateOf(false) }
     var fadingToStarfield by remember { mutableStateOf(false) }
+    var homeInlineChatActive by remember { mutableStateOf(false) }
 
+    val density = LocalDensity.current
+    val imeVisible = WindowInsets.ime.getBottom(density) > 0
     val strongBanner by BaizeRealtimeClient.strongReminderBanner.collectAsState()
 
     LaunchedEffect(loggedIn) {
-        if (loggedIn) {
-            // 若本地此前处于离线体验态（无真实 JWT），当真实后端在线时静默升级为演示实名登录态并直连 App WS
-            if (TokenManager.get().isNullOrBlank()) {
-                val repo = com.baize.app.data.repository.ConversationRepository()
-                val upgraded = repo.login("13800000000", "demo1234").isSuccess
-                if (upgraded) {
-                    repo.fetchDevices()
-                    repo.fetchUserConfig()
-                }
-            }
+        if (loggedIn && !TokenManager.get().isNullOrBlank()) {
             BaizeRealtimeClient.startIfLoggedIn()
         } else {
             BaizeRealtimeClient.stop()
@@ -112,7 +106,9 @@ fun AppNavigation() {
     LaunchedEffect(Unit) {
         val repo = com.baize.app.data.repository.ConversationRepository()
         BaizeRealtimeClient.configUpdatedEvents.collect {
-            repo.fetchUserConfig()
+            if (!TokenManager.get().isNullOrBlank()) {
+                repo.fetchUserConfig()
+            }
         }
     }
 
@@ -123,7 +119,7 @@ fun AppNavigation() {
             LocalCacheStore.clearUserData()
             loggedIn = false
             onboardingStage = "auth"
-            Toast.makeText(context, "登录态已过期，请重新登录", Toast.LENGTH_LONG).show()
+            BaizeToast.show("登录态已过期，请重新登录", isLong = true)
         }
     }
 
@@ -239,19 +235,31 @@ fun AppNavigation() {
                     condensedToastStar = condensedToastStar,
                     onDismissCondensedToast = { condensedToastStar = null },
                     onOpenChat = {
+                        homeInlineChatActive = false
                         LocalCacheStore.setPendingChatOpenMode("new")
                         route = "chat"
                     },
                     onResumeLatestChat = {
+                        homeInlineChatActive = false
                         LocalCacheStore.setPendingChatOpenMode("resume")
                         route = "chat"
                     },
                     onOpenDiary = {
+                        homeInlineChatActive = false
                         prevMainTab = "companion"
                         route = "diary"
                     },
-                    onNavigateToLingjingDevices = { route = "lingjing" },
-                    onStarCondensedToStarfield = { requestEnterStarfield("companion") }
+                    onNavigateToLingjingDevices = {
+                        homeInlineChatActive = false
+                        route = "lingjing"
+                    },
+                    onStarCondensedToStarfield = {
+                        homeInlineChatActive = false
+                        requestEnterStarfield("companion")
+                    },
+                    onInlineChatActiveChanged = { active ->
+                        homeInlineChatActive = active
+                    }
                 )
                 "profile" -> ProfileScreen(
                     modifier = Modifier.fillMaxSize(),
@@ -323,19 +331,26 @@ fun AppNavigation() {
             }
         }
 
-        // 绝对悬浮贴底清透毛玻璃五栏导航（伴聊 / 星野 / 识人卷 / 灵境 / 洞天）
-        FloatingGlassBottomNav(
-            currentRoute = route,
-            onSelectRoute = { target ->
-                if (target == "starfield") {
-                    requestEnterStarfield(route)
-                } else {
-                    prevMainTab = target
-                    route = target
-                }
-            },
+        // 绝对悬浮贴底清透毛玻璃五栏导航（软键盘弹起或伴聊内联轻聊激活时平滑退隐，消除底部空隙）
+        val hideBottomNav = imeVisible || (route == "companion" && homeInlineChatActive)
+        AnimatedVisibility(
+            visible = !hideBottomNav,
+            enter = fadeIn(tween(180)) + slideInVertically(tween(200)) { it / 2 },
+            exit = fadeOut(tween(150)) + slideOutVertically(tween(180)) { it / 2 },
             modifier = Modifier.align(Alignment.BottomCenter)
-        )
+        ) {
+            FloatingGlassBottomNav(
+                currentRoute = route,
+                onSelectRoute = { target ->
+                    if (target == "starfield") {
+                        requestEnterStarfield(route)
+                    } else {
+                        prevMainTab = target
+                        route = target
+                    }
+                }
+            )
+        }
 
         if (showSharedFiveToneModal) {
             FiveToneAudioSheet(onDismiss = { showSharedFiveToneModal = false })
