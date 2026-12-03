@@ -1,5 +1,6 @@
 """B 侧工作流公开导出入口（A 侧统一从此包导入契约与工作流实例）。"""
 
+from app.workflows.care_plan_workflow import CarePlanWorkflow, care_plan_workflow
 from app.workflows.contracts import (
     CONTRACT_VERSION,
     FOUR_SYMBOL_HOSTS,
@@ -37,7 +38,51 @@ from app.workflows.conversation_workflow import (
     ConversationWorkflow,
     conversation_workflow,
 )
+from app.workflows.empathy_kernel import (
+    EmpathyContextAnalysis,
+    analyze_conversation_context,
+    build_evidence_catalog,
+    retrieve_guidance_rules,
+    retrieve_relevant_memories,
+    validate_and_apply_fixed5_memories,
+    validate_nine_dimensions,
+    validate_situation,
+)
+from app.workflows.extended_contracts import (
+    WF4_TIMEOUT_SECONDS,
+    WF5_TIMEOUT_SECONDS,
+    WF6_TIMEOUT_SECONDS,
+    WF4CarePlanResult,
+    WF4Input,
+    WF5FortuneResult,
+    WF5Input,
+    WF6BiometricSummary,
+    WF6GuofengReportData,
+    WF6Input,
+    WF6MedicalReportData,
+    WF6ReportResult,
+    WF6StarRecord,
+)
+from app.workflows.fortune_workflow import FortuneWorkflow, fortune_workflow
+from app.workflows.knowledge_loader import (
+    get_classic_note,
+    get_solar_term,
+    match_action_card,
+    score_onboarding_quiz,
+)
+from app.workflows.llm_client import AsyncLLMClient, LLMError, ProviderEndpoint
 from app.workflows.profile_workflow import ProfileWorkflow, profile_workflow
+from app.workflows.protocol_parser import ThreePartStreamParser
+from app.workflows.report_sanitizer import (
+    ReportValidationSummary,
+    dedupe_sentences,
+    extract_concern_keywords,
+    sanitize_report_json,
+    sanitize_report_text,
+    validate_report_markdown,
+)
+from app.workflows.report_workflow import ReportWorkflow, report_workflow
+from app.workflows.safety import SafetyAssessment, assess_safety
 from app.workflows.star_archive_workflow import StarArchiveWorkflow, star_archive_workflow
 
 __all__ = [
@@ -47,6 +92,9 @@ __all__ = [
     "WF1_TOTAL_TIMEOUT_SECONDS",
     "WF2_TIMEOUT_SECONDS",
     "WF3_TIMEOUT_SECONDS",
+    "WF4_TIMEOUT_SECONDS",
+    "WF5_TIMEOUT_SECONDS",
+    "WF6_TIMEOUT_SECONDS",
     "MemoryItem",
     "WF1Input",
     "WF1Event",
@@ -71,6 +119,16 @@ __all__ = [
     "WF3ConfigSuggestion",
     "WF3EvidenceItem",
     "WF3ProfileResult",
+    "WF4Input",
+    "WF4CarePlanResult",
+    "WF5Input",
+    "WF5FortuneResult",
+    "WF6Input",
+    "WF6StarRecord",
+    "WF6BiometricSummary",
+    "WF6MedicalReportData",
+    "WF6GuofengReportData",
+    "WF6ReportResult",
     "ConversationReply",
     "ConversationWorkflow",
     "conversation_workflow",
@@ -78,4 +136,34 @@ __all__ = [
     "star_archive_workflow",
     "ProfileWorkflow",
     "profile_workflow",
+    "CarePlanWorkflow",
+    "care_plan_workflow",
+    "FortuneWorkflow",
+    "fortune_workflow",
+    "ReportWorkflow",
+    "report_workflow",
+    "AsyncLLMClient",
+    "LLMError",
+    "ProviderEndpoint",
+    "SafetyAssessment",
+    "assess_safety",
+    "ThreePartStreamParser",
+    "EmpathyContextAnalysis",
+    "analyze_conversation_context",
+    "build_evidence_catalog",
+    "validate_nine_dimensions",
+    "validate_situation",
+    "retrieve_guidance_rules",
+    "validate_and_apply_fixed5_memories",
+    "retrieve_relevant_memories",
+    "get_solar_term",
+    "get_classic_note",
+    "match_action_card",
+    "score_onboarding_quiz",
+    "ReportValidationSummary",
+    "sanitize_report_text",
+    "sanitize_report_json",
+    "dedupe_sentences",
+    "extract_concern_keywords",
+    "validate_report_markdown",
 ]
