@@ -1,11 +1,13 @@
-"""统一异步大模型客户端（OpenAI 兼容协议：通义千问主 / DeepSeek 备）。
+"""统一异步大模型客户端（OpenAI 兼容协议：通义千问主 / DeepSeek 备 + 多模态视觉路由）。
 
 特性：
 - 仅依赖后端已有的 ``httpx>=0.27``，不引入额外 SDK；
 - 主备自动降级（通义千问 DashScope -> DeepSeek），支持首字超时与总超时保护；
+- 支持多模态视觉模型路由（``qwen-vl-plus`` 等）：若仅配置纯文本模型（如 DeepSeek），
+  传入 ``image_url`` 时会自动安全降级为文字说明，避免 400 协议错误；
 - 自动脱敏 ``sk-...`` 密钥，日志与错误绝不泄露凭证；
 - 内置 JSON 围栏解包（借鉴 Empathy single_fence_json_v1）；
-- 未配置 API Key 时 ``is_configured == False``，工作流无缝回退至离线内核模式，不阻塞本地联调与测试。
+- 未配置 API Key 时 ``is_configured == False``，工作流无缝回退至离线内核模式。
 """
 
 from __future__ import annotations
@@ -40,6 +42,7 @@ class ProviderEndpoint:
     api_key: str
     model: str
     extra_body: dict[str, Any] | None = None
+    supports_vision: bool = False
 
 
 def redact_secrets(text: str, extra_secrets: tuple[str, ...] = ()) -> str:
@@ -71,76 +74,160 @@ def parse_strict_json(raw: str) -> dict[str, Any]:
     return parsed
 
 
+def _first_env(*names: str) -> str:
+    for name in names:
+        val = (os.environ.get(name) or "").strip()
+        if val:
+            return val
+    return ""
+
+
+def _downgrade_multimodal_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """当目标模型不支持视觉输入时，把 image_url 数组安全降级为纯文本说明，防止 400 报错。"""
+    converted: list[dict[str, Any]] = []
+    for msg in messages:
+        content = msg.get("content")
+        if not isinstance(content, list):
+            converted.append(msg)
+            continue
+        text_parts: list[str] = []
+        image_count = 0
+        for part in content:
+            if not isinstance(part, dict):
+                continue
+            if part.get("type") == "text" and isinstance(part.get("text"), str):
+                text_parts.append(part["text"])
+            elif part.get("type") == "image_url":
+                image_count += 1
+        merged = "\n".join(p for p in text_parts if p.strip())
+        if image_count > 0:
+            merged += (
+                f"\n（注：用户本次附带了 {image_count} 张图片，但当前模型通道不支持图像识别，"
+                "请先温柔回应文字并礼貌说明目前暂无法直接看清图片细节。）"
+            )
+        converted.append({**msg, "content": merged.strip()})
+    return converted
+
+
 def load_providers_from_env() -> list[ProviderEndpoint]:
-    """从进程环境变量加载主备模型端点（不主动扫描磁盘私有文件）。
+    """从进程环境变量加载文本主备模型端点（不主动扫描磁盘私有文件）。
 
     支持环境变量：
-    - 主模型（通义千问）：``BAIZE_LLM_PRIMARY_API_KEY`` 或 ``DASHSCOPE_API_KEY``
+    - 主模型（通义千问）：``BAIZE_LLM_PRIMARY_API_KEY`` / ``DASHSCOPE_API_KEY``
       Base URL：``BAIZE_LLM_PRIMARY_BASE_URL``（默认 DashScope 兼容模式）
       Model：``BAIZE_LLM_PRIMARY_MODEL``（默认 ``qwen-plus``）
-    - 备模型（DeepSeek）：``BAIZE_LLM_BACKUP_API_KEY`` 或 ``DEEPSEEK_API_KEY``
+    - 备模型（DeepSeek）：``BAIZE_LLM_BACKUP_API_KEY`` / ``DEEPSEEK_API_KEY``（兼容带空格别名 ``DEEPSEEK API KEY``）
       Base URL：``BAIZE_LLM_BACKUP_BASE_URL``（默认 ``https://api.deepseek.com/v1``）
       Model：``BAIZE_LLM_BACKUP_MODEL``（默认 ``deepseek-chat``）
     """
     providers: list[ProviderEndpoint] = []
 
-    primary_key = (
-        os.environ.get("BAIZE_LLM_PRIMARY_API_KEY")
-        or os.environ.get("DASHSCOPE_API_KEY")
-        or ""
-    ).strip()
+    primary_key = _first_env("BAIZE_LLM_PRIMARY_API_KEY", "DASHSCOPE_API_KEY", "DASHSCOPE API KEY")
     if primary_key:
+        model = _first_env("BAIZE_LLM_PRIMARY_MODEL") or "qwen-plus"
         providers.append(
             ProviderEndpoint(
                 name="qwen-primary",
                 base_url=(
-                    os.environ.get("BAIZE_LLM_PRIMARY_BASE_URL")
+                    _first_env("BAIZE_LLM_PRIMARY_BASE_URL")
                     or "https://dashscope.aliyuncs.com/compatible-mode/v1"
-                ).strip(),
+                ),
                 api_key=primary_key,
-                model=(os.environ.get("BAIZE_LLM_PRIMARY_MODEL") or "qwen-plus").strip(),
-                # 强制禁用 Thinking，确保 WF1 低延迟流式输出
+                model=model,
                 extra_body={"enable_thinking": False},
+                supports_vision=("vl" in model.lower()),
             )
         )
 
-    backup_key = (
-        os.environ.get("BAIZE_LLM_BACKUP_API_KEY")
-        or os.environ.get("DEEPSEEK_API_KEY")
-        or ""
-    ).strip()
+    backup_key = _first_env("BAIZE_LLM_BACKUP_API_KEY", "DEEPSEEK_API_KEY", "DEEPSEEK API KEY")
     if backup_key:
+        model = _first_env("BAIZE_LLM_BACKUP_MODEL") or "deepseek-chat"
         providers.append(
             ProviderEndpoint(
                 name="deepseek-backup",
                 base_url=(
-                    os.environ.get("BAIZE_LLM_BACKUP_BASE_URL")
+                    _first_env("BAIZE_LLM_BACKUP_BASE_URL")
                     or "https://api.deepseek.com/v1"
-                ).strip(),
+                ),
                 api_key=backup_key,
-                model=(os.environ.get("BAIZE_LLM_BACKUP_MODEL") or "deepseek-chat").strip(),
+                model=model,
                 extra_body=None,
+                supports_vision=False,
             )
         )
 
     return providers
 
 
+def load_vision_providers_from_env() -> list[ProviderEndpoint]:
+    """从进程环境变量加载多模态视觉端点（优先独立视觉配置，其次复用 DashScope + qwen-vl-plus）。"""
+    vision: list[ProviderEndpoint] = []
+
+    explicit_key = _first_env("BAIZE_LLM_VISION_API_KEY")
+    if explicit_key:
+        vision.append(
+            ProviderEndpoint(
+                name="vision-explicit",
+                base_url=(
+                    _first_env("BAIZE_LLM_VISION_BASE_URL")
+                    or "https://dashscope.aliyuncs.com/compatible-mode/v1"
+                ),
+                api_key=explicit_key,
+                model=_first_env("BAIZE_LLM_VISION_MODEL") or "qwen-vl-plus",
+                extra_body=None,
+                supports_vision=True,
+            )
+        )
+        return vision
+
+    qwen_key = _first_env("BAIZE_LLM_PRIMARY_API_KEY", "DASHSCOPE_API_KEY", "DASHSCOPE API KEY")
+    if qwen_key:
+        vision.append(
+            ProviderEndpoint(
+                name="qwen-vision",
+                base_url=(
+                    _first_env("BAIZE_LLM_PRIMARY_BASE_URL")
+                    or "https://dashscope.aliyuncs.com/compatible-mode/v1"
+                ),
+                api_key=qwen_key,
+                model=_first_env("BAIZE_LLM_VISION_MODEL") or "qwen-vl-plus",
+                extra_body=None,
+                supports_vision=True,
+            )
+        )
+
+    return vision
+
+
 class AsyncLLMClient:
-    """异步主备切换大模型客户端，支持流式文本与严格 JSON 生成。"""
+    """异步主备切换大模型客户端，支持流式文本、多模态视觉路由与严格 JSON 生成。"""
 
     def __init__(
         self,
         providers: list[ProviderEndpoint] | None = None,
         *,
+        vision_providers: list[ProviderEndpoint] | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self._providers = providers if providers is not None else load_providers_from_env()
+        self._vision_providers = (
+            vision_providers
+            if vision_providers is not None
+            else (
+                [p for p in providers if p.supports_vision]
+                if providers is not None
+                else load_vision_providers_from_env()
+            )
+        )
         self._transport = transport
 
     @property
     def is_configured(self) -> bool:
         return bool(self._providers)
+
+    @property
+    def has_vision(self) -> bool:
+        return bool(self._vision_providers)
 
     @property
     def active_model_name(self) -> str:
@@ -162,9 +249,10 @@ class AsyncLLMClient:
         stream: bool,
         json_object: bool,
     ) -> dict[str, Any]:
+        safe_messages = messages if endpoint.supports_vision else _downgrade_multimodal_messages(messages)
         body: dict[str, Any] = {
             "model": endpoint.model,
-            "messages": messages,
+            "messages": safe_messages,
             "max_tokens": max_tokens,
             "stream": stream,
         }
@@ -227,7 +315,7 @@ class AsyncLLMClient:
                 parsed = parse_strict_json(redact_secrets(content, secrets))
                 actual_model = str(payload.get("model") or endpoint.model)
                 return parsed, actual_model
-            except httpx.TimeoutException as exc:
+            except httpx.TimeoutException:
                 last_err = LLMError("wf_timeout", f"{endpoint.name} 请求超时", retryable=True)
                 continue
             except LLMError as exc:
@@ -248,19 +336,31 @@ class AsyncLLMClient:
         max_tokens: int = 1024,
         first_token_timeout: float = 10.0,
         total_timeout: float = 30.0,
+        require_vision: bool = False,
     ) -> AsyncIterator[tuple[str, str]]:
         """流式调用主备模型，逐片产出 ``(delta_text, model_name)``。
 
-        仅在尚未产出任何 token 时允许自动切换到备模型；一旦开始产出 token 后中途断开，
-        立即抛出 LLMError，避免拼接两段不同模型的回复。
+        - ``require_vision=True`` 时优先路由到视觉端点（失败则回退到常规文本端点并降级图片块）；
+        - 仅在尚未产出任何 token 时允许自动切换备模型；已产出后中途断连立即抛错防拼串。
         """
-        if not self._providers:
+        candidates: list[ProviderEndpoint] = []
+        if require_vision and self._vision_providers:
+            seen_keys: set[tuple[str, str]] = set()
+            for ep in [*self._vision_providers, *self._providers]:
+                sig = (ep.base_url, ep.model)
+                if sig not in seen_keys:
+                    seen_keys.add(sig)
+                    candidates.append(ep)
+        else:
+            candidates = list(self._providers)
+
+        if not candidates:
             raise LLMError("llm_failed", "未配置任何大模型 API Key", retryable=False)
 
         last_err: LLMError | None = None
-        secrets = tuple(p.api_key for p in self._providers)
+        secrets = tuple(p.api_key for p in candidates)
 
-        for endpoint in self._providers:
+        for endpoint in candidates:
             url = endpoint.base_url.rstrip("/") + "/chat/completions"
             body = self._build_body(
                 endpoint,

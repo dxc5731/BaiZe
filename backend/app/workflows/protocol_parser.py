@@ -75,6 +75,7 @@ class ThreePartStreamParser:
         self._header_buf = ""
         self._body_tail_buf = ""
         self._cmd_buf = ""
+        self._body_emitted = False
         self._valid_action_codes = valid_action_codes
         self.result = ParsedProtocolResult()
 
@@ -160,8 +161,11 @@ class ThreePartStreamParser:
 
         emit_part = buf[:-keep] if keep else buf
         self._body_tail_buf = buf[-keep:] if keep else ""
+        if not self._body_emitted:
+            emit_part = emit_part.lstrip("\r\n")
         clean = sanitize_spoken_chunk(emit_part)
         if clean:
+            self._body_emitted = True
             out.append(clean)
         return out
 

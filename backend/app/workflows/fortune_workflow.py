@@ -96,10 +96,19 @@ class FortuneWorkflow:
                 "solar_term": solar_term,
                 "status": "ok",
             }
-            # 校验未触及忌口
+            # 校验未在推荐“宜”中触及忌口（detail 中若前面 8 字内含“避/忌/少食/勿/远离”等回避语境则放行）
             for food in req.ignore_foods:
-                if food and food in f"{cleaned['yi']} {cleaned['detail']}":
-                    raise ValueError(f"fortune_violates_ignore_food:{food}")
+                if not food:
+                    continue
+                if food in cleaned["yi"]:
+                    raise ValueError(f"fortune_violates_ignore_food_in_yi:{food}")
+                detail_text = cleaned["detail"]
+                idx = detail_text.find(food)
+                while idx != -1:
+                    window = detail_text[max(0, idx - 8):idx]
+                    if not any(kw in window for kw in ("避", "忌", "少食", "勿", "不吃", "不饮", "远离", "慎")):
+                        raise ValueError(f"fortune_violates_ignore_food_in_detail:{food}")
+                    idx = detail_text.find(food, idx + len(food))
             return WF5FortuneResult.model_validate(cleaned)
         except Exception as exc:
             err_code: WorkflowErrorCode = (

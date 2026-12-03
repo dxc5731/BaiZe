@@ -120,6 +120,79 @@ class SafetyAndProtocolTests(unittest.TestCase):
         # 艾灸卡不主动推荐，除非用户明确提到艾灸
         self.assertEqual(match_action_card("我想了解一下艾灸")["code"], "AC-MOXA-INFO-BASICS")
 
+        # 五音曲目种子元数据完整校验（对齐 A 侧 audio.py 的 5 个 track_id）
+        from app.workflows.knowledge_loader import load_knowledge_json
+
+        tracks = load_knowledge_json("five_tone_tracks.json")["tracks"]
+        self.assertEqual(
+            {t["id"] for t in tracks},
+            {"wu-gong", "wu-shang", "wu-jiao", "wu-zhi", "wu-yu"},
+        )
+
+    def test_offline_all_five_side_effects_and_multimodal_downgrade(self) -> None:
+        # 1. 离线模式覆盖全部 5 类 side_effects（改名/提醒/闭灵眸/五音/高清补拍）
+        wf1_off = ConversationWorkflow(llm_client=AsyncLLMClient([]))
+
+        async def get_effects(msg: str):
+            req = WF1Input(
+                request_id="req-off",
+                user_id="u-1",
+                session_id="s-1",
+                message=msg,
+                client_time=datetime(2026, 12, 3, 14, 0, tzinfo=timezone.utc),
+            )
+            evts = [e async for e in wf1_off.stream(req)]
+            return evts[-1].side_effects
+
+        e_rename = asyncio.run(get_effects("以后叫你小团子吧"))
+        self.assertTrue(any(e.type == "rename_wake_word" and e.wake_word == "小团子" for e in e_rename))
+
+        e_rem = asyncio.run(get_effects("晚上9点提醒我泡脚"))
+        self.assertTrue(any(e.type == "create_reminder" and "泡脚" in e.text for e in e_rem))
+
+        e_priv = asyncio.run(get_effects("白泽闭上眼睛别看我"))
+        self.assertTrue(any(e.type == "set_vision_privacy" and e.action == "close" for e in e_priv))
+
+        e_audio = asyncio.run(get_effects("放首曲子哄我睡觉"))
+        self.assertTrue(any(e.type == "play_audio" and e.track_code == "yu" for e in e_audio))
+
+        e_hd = asyncio.run(get_effects("帮我看药盒上的小字"))
+        self.assertTrue(any(e.type == "request_hd_capture" for e in e_hd))
+
+        # 2. 视觉路由：配置视觉端点时传 image_url；仅配置纯文本模型时自动安全降级为纯文本不报 400
+        seen_bodies: list[dict] = []
+
+        def inspect_handler(request: httpx.Request) -> httpx.Response:
+            seen_bodies.append(json.loads(request.content.decode("utf-8")))
+            sse = (
+                'data: {"model":"deepseek-chat","choices":[{"delta":{"content":"[META] {\\"expression\\":\\"calm\\",\\"emotion_tag\\":\\"calm\\",\\"action_card_code\\":null}\\n我已收到你的说明。"}}]}\n\n'
+                "data: [DONE]\n\n"
+            )
+            return httpx.Response(200, content=sse.encode("utf-8"), headers={"content-type": "text/event-stream"})
+
+        from app.workflows.contracts import MultimodalInput
+
+        text_only_client = AsyncLLMClient(
+            [ProviderEndpoint("deepseek", "https://ds.test/v1", "sk-test-123456789", "deepseek-chat", supports_vision=False)],
+            transport=httpx.MockTransport(inspect_handler),
+        )
+        wf1_mm = ConversationWorkflow(llm_client=text_only_client, enable_llm_analysis=False)
+        req_mm = WF1Input(
+            request_id="req-mm-1",
+            user_id="u-1",
+            session_id="s-1",
+            message="帮我看看这杯饮品",
+            multimodal=MultimodalInput(image_urls=["https://example.com/cup.jpg"], is_hd_capture=True),
+        )
+        evts = asyncio.run(self._collect_stream(wf1_mm, req_mm))
+        self.assertEqual(evts[-1].event, "response_meta")
+        # 确认发送给纯文本模型的 user content 已安全降级为字符串而非 image_url 数组
+        self.assertIsInstance(seen_bodies[0]["messages"][-1]["content"], str)
+        self.assertIn("附带了 1 张图片", seen_bodies[0]["messages"][-1]["content"])
+
+    async def _collect_stream(self, wf: ConversationWorkflow, req: WF1Input):
+        return [e async for e in wf.stream(req)]
+
 
 class MockedLLMEngineTests(unittest.TestCase):
     def _make_failover_providers(self) -> list[ProviderEndpoint]:

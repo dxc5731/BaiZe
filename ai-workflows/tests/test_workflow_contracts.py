@@ -17,6 +17,7 @@ if str(BACKEND_DIR) not in sys.path:
 
 from app.workflows import (  # noqa: E402
     CONTRACT_VERSION,
+    AsyncLLMClient,
     ConversationWorkflow,
     ProfileWorkflow,
     StarArchiveWorkflow,
@@ -150,7 +151,8 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertEqual(reply.emotion, "calm")
 
     def test_wf1_stream_normal_safety_fallback_and_midstream_error(self) -> None:
-        wf = ConversationWorkflow()
+        offline = AsyncLLMClient([])
+        wf = ConversationWorkflow(llm_client=offline)
 
         async def collect(workflow: ConversationWorkflow, req: WF1Input):
             return [evt async for evt in workflow.stream(req)]
@@ -183,7 +185,7 @@ class WorkflowContractTests(unittest.TestCase):
             def _build_mock_chunks(self, req: WF1Input):
                 raise RuntimeError("pre-text llm failure")
 
-        pre_events = asyncio.run(collect(PreTextBrokenWF1(), normal_req))
+        pre_events = asyncio.run(collect(PreTextBrokenWF1(llm_client=offline), normal_req))
         self.assertEqual([e.event for e in pre_events], ["meta", "text_delta", "response_meta"])
         self.assertTrue(pre_events[-1].degraded)
         self.assertEqual(pre_events[-1].error_code, "llm_failed")
@@ -194,13 +196,14 @@ class WorkflowContractTests(unittest.TestCase):
                 yield chunks[0]
                 raise RuntimeError("mid-stream disconnect")
 
-        mid_events = asyncio.run(collect(MidStreamBrokenWF1(), normal_req))
+        mid_events = asyncio.run(collect(MidStreamBrokenWF1(llm_client=offline), normal_req))
         self.assertEqual([e.event for e in mid_events], ["meta", "text_delta", "error"])
         self.assertTrue(mid_events[-1].partial)
         self.assertFalse(mid_events[-1].retryable)
 
     def test_wf2_archive_guest_control_only_and_degraded(self) -> None:
-        wf = StarArchiveWorkflow()
+        offline = AsyncLLMClient([])
+        wf = StarArchiveWorkflow(llm_client=offline)
         req = WF2Input.model_validate(self.examples["wf2_input"])
 
         res = asyncio.run(wf.run(req))
@@ -226,14 +229,14 @@ class WorkflowContractTests(unittest.TestCase):
             def _classify_mock(self, combined_text: str):
                 raise RuntimeError("simulated wf2 llm error")
 
-        degraded_res = asyncio.run(BrokenWF2().run(req))
+        degraded_res = asyncio.run(BrokenWF2(llm_client=offline).run(req))
         self.assertEqual(degraded_res.status, "degraded")
         self.assertTrue(degraded_res.archived)
         self.assertEqual(degraded_res.error_code, "llm_failed")
         self.assertIsInstance(degraded_res.star.care_note, str)
 
     def test_wf3_profile_normal_and_onboarding_quiz(self) -> None:
-        wf = ProfileWorkflow()
+        wf = ProfileWorkflow(llm_client=AsyncLLMClient([]))
         req = WF3Input.model_validate(self.examples["wf3_input"])
 
         res = asyncio.run(wf.run(req))
