@@ -27,13 +27,14 @@ from app.schemas.common import ApiResponse
 from app.schemas.message import MessageOut, SendMessageRequest
 from app.services.device_gateway import device_gateway
 from app.services.workflow_orchestrator import orchestrator
-from app.workflows import WF1SideEffect
+from app.workflows import MemoryItem, WF1SideEffect
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
 _SIDE_EFFECT_ADAPTER = TypeAdapter(WF1SideEffect)
+_MEMORY_ITEM_ADAPTER = TypeAdapter(MemoryItem)
 
 
 def sse_event(event: str, data: Any) -> str:
@@ -149,6 +150,52 @@ async def _get_or_create_config(db: AsyncSession, user_id: str) -> UserConfig:
         db.add(config)
         await db.flush()
     return config
+
+
+async def _persist_memory_updates(
+    db: AsyncSession,
+    user_id: str,
+    raw_updates: list[Any],
+    *,
+    is_guest: bool,
+) -> None:
+    """将 WF1 response_meta.memory_updates 中通过契约校验的记忆落库。
+
+    - 访客不落库；
+    - 按 (user_id, type, content) 去重，已存在则跳过；
+    - 脏数据仅 warning 跳过，不影响助手消息落库。
+    """
+    if is_guest:
+        return
+
+    for raw in raw_updates or []:
+        try:
+            item = _MEMORY_ITEM_ADAPTER.validate_python(raw)
+        except ValidationError:
+            logger.warning("跳过未通过契约校验的 memory_update：%s", raw)
+            continue
+
+        exists = await db.scalar(
+            select(Memory.id).where(
+                Memory.user_id == user_id,
+                Memory.type == item.type,
+                Memory.content == item.content,
+                Memory.deleted_at.is_(None),
+            )
+        )
+        if exists is not None:
+            continue
+
+        db.add(
+            Memory(
+                user_id=user_id,
+                type=item.type,
+                content=item.content,
+                importance=item.importance,
+                evidence=item.evidence,
+                status="active",
+            )
+        )
 
 
 async def _apply_side_effects(
@@ -327,6 +374,12 @@ async def send_message(
                     emotion_tag=response_meta.get("emotion_tag"),
                 )
                 session_db.add(assistant_message)
+                await _persist_memory_updates(
+                    session_db,
+                    current_user.id,
+                    response_meta.get("memory_updates") or [],
+                    is_guest=payload.is_guest,
+                )
                 await _apply_side_effects(
                     session_db,
                     response_meta.get("side_effects") or [],

@@ -242,6 +242,27 @@ class UserProfile(Base):
     )
 
 
+class Report(Base, TimestampMixin):
+    """WF6 双风格身心健康报告（A 侧持久化 B 的无状态产出）。"""
+
+    __tablename__ = "reports"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False, index=True)
+    style: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    period_start: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    period_end: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    status: Mapped[str] = mapped_column(String(16), default="ok", nullable=False)
+    markdown_report: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    medical_data: Mapped[dict[str, Any] | None] = mapped_column(JSON_VARIANT, nullable=True)
+    guofeng_data: Mapped[dict[str, Any] | None] = mapped_column(JSON_VARIANT, nullable=True)
+    validation: Mapped[dict[str, Any] | None] = mapped_column(JSON_VARIANT, nullable=True)
+    error_code: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    generated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    user: Mapped[User] = relationship()
+
+
 class Reminder(Base, TimestampMixin):
     __tablename__ = "reminders"
 
