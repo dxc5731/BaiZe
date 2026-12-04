@@ -152,10 +152,11 @@ curl http://localhost:8000/health
 | 星域 | `GET /stars`、`GET /stars/{id}`、`PATCH /stars/{id}`、`DELETE /stars/{id}`、`GET /stars/{id}/reviews`、`POST /stars/{id}/reviews`、`POST /stars/{id}/continue` |
 | 记忆 | `GET/POST /memories`、`PATCH/DELETE /memories/{id}` |
 | 配置 | `GET/PUT /configs` |
-| 设备 | `GET /devices`、`POST /devices/provision`、`POST /devices/bind`、`GET /devices/{device_id}`、`POST /devices/{device_id}/unbind`、`GET /devices/{device_id}/recognition-base` |
+| 设备 | `GET /devices`、`POST /devices/provision`、`POST /devices/bind`、`GET /devices/{device_id}`、`PUT /devices/{device_id}/primary-user`、`POST /devices/{device_id}/unbind`、`GET /devices/{device_id}/recognition-base` |
 | 设备指令 | `POST /device-commands/{device_id}`、`GET /devices/{device_id}/online` |
-| 提醒 | `GET/POST /reminders`、`PATCH /reminders/{id}`、`PATCH /reminders/{id}/status`、`POST /reminders/{id}/cancel` |
+| 提醒 | `GET/POST /reminders`、`PATCH /reminders/{id}`、`PATCH /reminders/{id}/status`、`POST /reminders/{id}/cancel`、`POST /reminders/care-plan`、`POST /reminders/{id}/ack` |
 | 灵签 | `GET /fortunes/today` |
+| 报告 | `POST /reports`、`GET /reports`、`GET /reports/{id}` |
 | 样本 | `GET/PUT /users/me/samples` |
 | 动作卡 | `GET /actions`、`POST /actions/{id}/feedback` |
 | 五音 | `GET /audio/tracks`、`POST /devices/{device_id}/audio` |
@@ -209,6 +210,9 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000
 - 设备 WSS：`ws://<host>:8000/api/v1/device/ws?device_id=<硬件 device_id>&device_key=<设备 key>`。
 - App WSS：`ws://<host>:8000/api/v1/app/ws?token=<JWT>`（连接后先收到 `app.ready`）。
 - 设备连接后发送 `device.hello`，服务端回一条待机 `command.display`，即可用 `scripts/mock_desk_device.py` 联调。
+- **桌搭主理人切换**：`PUT /api/v1/devices/{device_id}/primary-user`，body `{"user_id": "<目标成员 user_id>"}`。权限语义：调用方必须是该设备已绑定成员（否则 403），目标用户也必须已绑定该设备（否则 400）；任意成员都可切给自己或另一名成员。成功后 `GET /devices/{device_id}` 的 `default_user_id` 与 `is_primary` 反映最新主理人（`is_primary` 相对当前调用者），并向全部绑定用户 App WS 推送 `device.primary_changed`。
+- **C 端约定**：洞天展示主理人时以 `GET /devices/{device_id}` 返回的顶层 `default_user_id` / `is_primary` 为准（`device.default_user_id` 仍保留兼容）；收到 `device.primary_changed` 后按需刷新成员状态。
+- **P1 接口联调清单**：`GET /fortunes/today`（WF5 每日灵签）、`POST /reports` + `GET /reports/{id}`（WF6 双风格报告）、`POST /reminders/care-plan`（WF4 关怀计划）。
 - 环境变量模板见 `backend/.env.example`：`DATABASE_URL`、`SECRET_KEY`（等价 `JWT_SECRET`）、`DEVICE_SERVICE_KEY`、`REMINDER_SCHEDULER_ENABLED`、`ACTION_SEED_DIR` 等。
 - **TLS 说明**：本仓库只提供明文 `ws://`/`http://` 开发联调；对外试用生产环境需在 nginx/Caddy 等反向代理终止 TLS，客户端使用 `wss://`/`https://`。
 

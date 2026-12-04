@@ -1,5 +1,6 @@
 import hashlib
 import hmac
+import logging
 import os
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -18,13 +19,17 @@ from app.schemas.device import (
     DeviceBoundUser,
     DeviceDetailOut,
     DeviceOut,
+    DevicePrimaryUserUpdate,
     DeviceProvisionRequest,
     DeviceProvisionResult,
 )
 from app.schemas.user import RecognitionBaseEntry
+from app.services.app_gateway import app_gateway
 from app.services.device_gateway import device_gateway
 
 router = APIRouter()
+
+logger = logging.getLogger(__name__)
 
 PAIR_CODE_TTL_MINUTES = 10
 
@@ -152,14 +157,12 @@ async def bind_device(
     )
 
 
-@router.get("/{device_id}", response_model=ApiResponse[DeviceDetailOut])
-async def get_device(
-    device_id: str,
-    user=Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    device = await _require_bound_device(db, device_id, user.id)
-
+async def _device_detail(
+    db: AsyncSession,
+    device: Device,
+    *,
+    viewer_id: str,
+) -> DeviceDetailOut:
     rows = (
         await db.execute(
             select(UserDevice, User)
@@ -177,14 +180,76 @@ async def get_device(
         )
         for binding, account in rows
     ]
+    return DeviceDetailOut(
+        device=DeviceOut.model_validate(device),
+        online=device_gateway.is_online(device.device_id),
+        bound_users=bound_users,
+        default_user_id=device.default_user_id,
+        is_primary=device.default_user_id == viewer_id,
+    )
 
-    return ApiResponse(
-        data=DeviceDetailOut(
-            device=DeviceOut.model_validate(device),
-            online=device_gateway.is_online(device.device_id),
-            bound_users=bound_users,
+
+@router.get("/{device_id}", response_model=ApiResponse[DeviceDetailOut])
+async def get_device(
+    device_id: str,
+    user=Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    device = await _require_bound_device(db, device_id, user.id)
+    return ApiResponse(data=await _device_detail(db, device, viewer_id=user.id))
+
+
+@router.put("/{device_id}/primary-user", response_model=ApiResponse[DeviceDetailOut])
+async def set_primary_user(
+    device_id: str,
+    payload: DevicePrimaryUserUpdate,
+    user=Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """切换桌搭主理人：任意已绑定成员可切给自己或另一名已绑定成员。"""
+    device = await _get_device(db, device_id)
+    if device is None:
+        raise HTTPException(status_code=404, detail="设备不存在")
+
+    caller_binding = await db.scalar(
+        select(UserDevice.id).where(
+            UserDevice.user_id == user.id,
+            UserDevice.device_id == device.id,
         )
     )
+    if caller_binding is None:
+        raise HTTPException(status_code=403, detail="未绑定该设备")
+
+    target_binding = await db.scalar(
+        select(UserDevice.id).where(
+            UserDevice.user_id == payload.user_id,
+            UserDevice.device_id == device.id,
+        )
+    )
+    if target_binding is None:
+        raise HTTPException(status_code=400, detail="目标用户未绑定该设备")
+
+    previous_default_user_id = device.default_user_id
+    device.default_user_id = payload.user_id
+    await db.commit()
+    await db.refresh(device)
+
+    detail = await _device_detail(db, device, viewer_id=user.id)
+
+    event_payload = {
+        "device_id": device.device_id,
+        "default_user_id": device.default_user_id,
+        "previous_default_user_id": previous_default_user_id,
+        "updated_by": user.id,
+    }
+    for member in detail.bound_users:
+        try:
+            await app_gateway.send_to_user(member.user_id, "device.primary_changed", event_payload)
+        except Exception:
+            # 推送失败不影响切换结果
+            logger.warning("主理人切换推送失败：device=%s user=%s", device.device_id, member.user_id)
+
+    return ApiResponse(data=detail)
 
 
 @router.get("/{device_id}/recognition-base", response_model=ApiResponse[list[RecognitionBaseEntry]])
