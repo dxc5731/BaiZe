@@ -58,22 +58,58 @@ uvicorn app.main:app --reload --port 8000
 
 ## Docker Compose 部署（PostgreSQL）
 
-在仓库根目录执行：
+### 全新容器首次启动
+
+在仓库根目录执行（无需预装 Python 依赖，全部在容器内完成）：
 
 ```bash
+# 1. 准备生产密钥（可选：也可写入根目录 .env，compose 会自动读取）
+export JWT_SECRET="<随机长字符串>"
+export DEVICE_SERVICE_KEY="<随机长字符串>"
+export DEVICE_PROVISION_KEY="<随机长字符串>"
+
+# 2. 构建并启动（db 健康检查通过后启动 backend，backend 启动时自动跑迁移）
 docker compose up -d --build
+
+# 3. 确认健康
+docker compose ps                       # backend 应为 healthy
+curl http://localhost:8000/health       # {"status":"ok"}
 ```
 
-- `db`：`postgres:16`，数据放在 `pgdata` 卷，`pg_isready` 健康检查通过后才启动后端；
-- `backend`：构建 `./backend`，容器启动时先 `python -m alembic upgrade head` 再 `uvicorn`，端口 `8000`；
-- 上传目录挂载为 `./backend/uploads:/app/uploads`；
-- 后端健康检查通过 Python `urllib` 请求 `http://127.0.0.1:8000/health`，不依赖 curl。
+全新容器启动时 backend 的 CMD 会先执行 `python -m alembic upgrade head`（自动建全部表），再启动 `uvicorn`，无需手动迁移。
 
 查看状态与日志：
 
 ```bash
 docker compose ps
 docker compose logs -f backend
+```
+
+### 容器外对 PostgreSQL 执行迁移（可选）
+
+已有 PostgreSQL 实例、不用 compose 的 `db` 服务时，在宿主机直接迁移：
+
+```bash
+cd backend
+pip install -r requirements.txt
+
+# 指向目标 PG（与容器内 DATABASE_URL 等价，注意主机名/端口按实际改）
+export DATABASE_URL="postgresql+asyncpg://baize:<密码>@<主机>:5432/baize"   # Windows PowerShell: $env:DATABASE_URL="..."
+
+python -m alembic upgrade head   # 应用全部迁移
+python -m alembic current        # 确认已到 head
+```
+
+在运行中的容器内补迁移：
+
+```bash
+docker compose exec backend python -m alembic upgrade head
+```
+
+部署就绪自检（依赖 / 关键环境变量 / alembic head / `/health`，只读不做迁移）：
+
+```bash
+python scripts/smoke_deploy_ready.py
 ```
 
 ## 数据库迁移（Alembic）
@@ -158,6 +194,7 @@ python scripts/seed_demo.py
 ## 生产安全
 
 - 生产环境必须覆盖默认密钥：`JWT_SECRET`、`DEVICE_SERVICE_KEY`、`DEVICE_PROVISION_KEY`，以及 PostgreSQL 账号密码，不得沿用 `dev-*-change-me` 默认值；
+- **生产必须覆盖的上传目录配置**：compose 中 `./backend/uploads:/app/uploads` 为宿主机相对路径，生产应改为持久卷或绝对路径（如 `/data/baize/uploads:/app/uploads`），并保证目录对容器内非 root 用户 `app` 可写（`chown` 或命名卷）；重建容器时上传文件不应丢失；
 - `recognition-base` 在设备未配置 `device_key_hash` 时会回退 `DEVICE_SERVICE_KEY`，该回退仅用于本地开发；
 - Docker 镜像以非 root 用户 `app` 运行，启动时仍会执行 `alembic upgrade head`；`/app/uploads` 已由 `app` 用户持有，挂载宿主机目录时需保证可写；
 - `ACTION_SEED_DIR` 在 compose 中固定为只读挂载的 `/app/ai-workflows/seeds/actions`。
