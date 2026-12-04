@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_db
-from app.models.base import ConversationSession, Device, Message, Star
+from app.models.base import ConversationSession, Device, Message, Star, UserConfig
 from app.schemas.common import ApiResponse
 from app.schemas.session import SessionCreate, SessionOut
 from app.schemas.star import StarOut
@@ -210,6 +210,11 @@ async def close_session(
                 original_locked=_build_original_locked(list(message_rows)),
             )
             db.add(star)
+
+            # 决策3：WF2 成功归档后同事务清空待续谈星标记，避免重复凝星
+            user_config = await db.get(UserConfig, user.id)
+            if user_config is not None and user_config.pending_star_id:
+                user_config.pending_star_id = None
     except Exception:
         # 凝星失败不阻断会话关闭：保留旧会话状态之外的体验，返回可诊断错误码
         logger.exception("WF2 凝星失败：session_id=%s", session_id)

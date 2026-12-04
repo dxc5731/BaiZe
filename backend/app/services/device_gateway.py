@@ -15,7 +15,9 @@ if TYPE_CHECKING:  # 仅类型标注，运行时不引入 FastAPI 依赖
 
 logger = logging.getLogger(__name__)
 
-COMMAND_TYPES = frozenset({"command.display", "command.voice", "command.light"})
+COMMAND_TYPES = frozenset(
+    {"command.display", "command.voice", "command.light", "command.config_sync"}
+)
 DEFAULT_TTL_SECONDS = 30
 
 

@@ -1,20 +1,30 @@
-from datetime import datetime, timezone
+import uuid
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_db
-from app.models.base import Device, Reminder, UserDevice
+from app.models.base import Device, Reminder, Star, UserConfig, UserDevice, UserProfile
 from app.schemas.common import ApiResponse
 from app.schemas.reminder import (
+    CarePlanOut,
+    CarePlanRequest,
+    ReminderAck,
     ReminderCreate,
     ReminderOut,
     ReminderStatusUpdate,
     ReminderUpdate,
 )
+from app.services.device_gateway import device_gateway
+from app.workflows.care_plan_workflow import care_plan_workflow
+from app.workflows.contracts import DeviceContext, RecentStarSummary, UserConfigSnapshot
+from app.workflows.extended_contracts import WF4Input
 
 router = APIRouter()
+
+_VALID_CARE_LEVELS = {"quiet", "medium", "warm"}
 
 
 # 统一按 UTC 存储；无时区的入参视为 UTC，便于调度器比较
@@ -106,6 +116,159 @@ async def create_reminder(
         related_session_id=payload.related_session_id,
     )
     db.add(reminder)
+    await db.commit()
+    await db.refresh(reminder)
+    return ApiResponse(data=await _single_out(db, reminder))
+
+
+async def _care_config_snapshot(config: UserConfig | None) -> UserConfigSnapshot | None:
+    if config is None:
+        return None
+    return UserConfigSnapshot(
+        personality_tone=config.personality_tone,
+        empathy_ratio=config.empathy_ratio,
+        wake_word=config.wake_word,
+        ignore_foods=list(config.ignore_foods or []),
+        sensitive_topics=list(config.sensitive_topics or []),
+        care_level=config.care_level,
+        dnd_start=config.dnd_start,
+        dnd_end=config.dnd_end,
+        dark_avoid=config.dark_avoid,
+        vision_privacy=config.vision_privacy,
+        skin_id=config.skin_id,
+        voice_id=config.voice_id,
+    )
+
+
+async def _care_recent_stars(db: AsyncSession, user_id: str, now: datetime) -> list[RecentStarSummary]:
+    rows = (
+        await db.execute(
+            select(Star)
+            .where(
+                Star.user_id == user_id,
+                Star.deleted_at.is_(None),
+                Star.created_at >= now - timedelta(hours=48),
+            )
+            .order_by(Star.created_at.desc())
+            .limit(5)
+        )
+    ).scalars().all()
+    return [
+        RecentStarSummary(
+            star_id=item.id,
+            title=item.title,
+            four_symbol=item.four_symbol,
+            star_host=item.star_host,
+            color=item.color,
+            emotion_type=item.emotion_type,
+            star_time=item.star_time,
+        )
+        for item in rows
+    ]
+
+
+async def _care_device_context(db: AsyncSession, user_id: str) -> DeviceContext | None:
+    row = (
+        await db.execute(
+            select(Device)
+            .join(UserDevice, UserDevice.device_id == Device.id)
+            .where(UserDevice.user_id == user_id)
+            .limit(1)
+        )
+    ).scalars().first()
+    if row is None:
+        return None
+    return DeviceContext(
+        device_id=row.device_id,
+        online=device_gateway.is_online(row.device_id),
+        firmware_version=row.firmware_version,
+    )
+
+
+async def _care_recent_care_count_72h(db: AsyncSession, user_id: str, now: datetime) -> int:
+    return (
+        await db.scalar(
+            select(func.count()).select_from(Reminder).where(
+                Reminder.user_id == user_id,
+                Reminder.type == "surprise",
+                Reminder.deleted_at.is_(None),
+                Reminder.created_at >= now - timedelta(hours=72),
+            )
+        )
+        or 0
+    )
+
+
+@router.post("/care-plan", response_model=ApiResponse[CarePlanOut])
+async def create_care_plan(
+    payload: CarePlanRequest,
+    user=Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    now = datetime.now(timezone.utc)
+    config = await db.get(UserConfig, user.id)
+    care_level = (
+        payload.care_level
+        if payload.care_level in _VALID_CARE_LEVELS
+        else (config.care_level if config and config.care_level in _VALID_CARE_LEVELS else "medium")
+    )
+    req = WF4Input(
+        request_id=str(uuid.uuid4()),
+        user_id=user.id,
+        care_level=care_level,
+        recent_stars_48h=await _care_recent_stars(db, user.id, now),
+        recent_star_summaries=[],
+        portrait=None,
+        config=await _care_config_snapshot(config),
+        device_context=await _care_device_context(db, user.id),
+        recent_care_count_72h=await _care_recent_care_count_72h(db, user.id, now),
+        client_time=now,
+    )
+    result = await care_plan_workflow.run(req)
+    if not result.should_schedule or result.scheduled_at is None:
+        return ApiResponse(
+            data=CarePlanOut(
+                care_plan_id=None,
+                should_schedule=False,
+                scheduled_at=None,
+                message=None,
+                reason=result.reason,
+            )
+        )
+    reminder = Reminder(
+        user_id=user.id,
+        type="surprise",
+        trigger_time=_to_utc(result.scheduled_at),
+        text=result.message or "",
+        related_session_id=None,
+    )
+    db.add(reminder)
+    await db.commit()
+    await db.refresh(reminder)
+    return ApiResponse(
+        data=CarePlanOut(
+            care_plan_id=reminder.id,
+            should_schedule=True,
+            scheduled_at=result.scheduled_at,
+            message=result.message,
+            reason=result.reason,
+        )
+    )
+
+
+@router.post("/{reminder_id}/ack", response_model=ApiResponse[ReminderOut])
+async def ack_reminder(
+    reminder_id: str,
+    payload: ReminderAck,
+    user=Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    reminder = await db.get(Reminder, reminder_id)
+    if reminder is None or reminder.user_id != user.id or reminder.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="提醒不存在")
+    if reminder.status == payload.status:
+        return ApiResponse(data=await _single_out(db, reminder))
+    reminder.status = payload.status or "acknowledged"
     await db.commit()
     await db.refresh(reminder)
     return ApiResponse(data=await _single_out(db, reminder))
