@@ -1,4 +1,95 @@
+"""WF1：实时多模态陪伴与双核调理对话工作流（融合 Empathy v15 中文内核 + 三段式流式拆包）。
+
+对外暴露两套入口：
+1. ``stream(req: WF1Input) -> AsyncIterator[WF1Event]``：冻结 ``contract-v1`` 正式流式入口；
+2. ``generate(user_text, history) -> ConversationReply``：保留兼容旧骨架，确保 A 侧既有冒烟脚本不中断；
+3. ``analyze_turn(req: WF1Input) -> EmpathyContextAnalysis``：供异步后台或评测调用完整 LLM 九维/情境分析。
+
+首字延迟（TTFT）优化：
+- 环境变量 ``BAIZE_WF1_INLINE_ANALYSIS`` 默认 ``false``：主链路首字前走 0ms 离线 Empathy 内核（证据目录 +
+  K000~K005 中文规则 + 长期记忆召回 + 红旗硬拦截），直接进入流式吐字；
+- 设为 ``true`` 时可在主链路内联调用真实 LLM 九维 + 情境分析（带第二道 v10 自杀边界防线）。
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+from app.workflows.contracts import (
+    WF1_FIRST_TOKEN_TIMEOUT_SECONDS,
+    WF1_TOTAL_TIMEOUT_SECONDS,
+    CreateReminderEffect,
+    HistoryMessage,
+    MemoryItem,
+    PlayAudioEffect,
+    RenameWakeWordEffect,
+    RequestHdCaptureEffect,
+    SetVisionPrivacyEffect,
+    WF1ControlCmdEvent,
+    WF1ErrorEvent,
+    WF1Event,
+    WF1Input,
+    WF1MetaEvent,
+    WF1ResponseMetaEvent,
+    WF1SideEffect,
+    WF1TextDeltaEvent,
+    WorkflowErrorCode,
+    utcnow,
+)
+from app.workflows.empathy_kernel import (
+    EmpathyContextAnalysis,
+    analyze_conversation_context,
+    should_trigger_fixed5,
+    validate_and_apply_fixed5_memories,
+)
+from app.workflows.knowledge_loader import (
+    get_solar_term,
+    get_valid_action_codes,
+    load_prompt,
+    match_action_card,
+)
+from app.workflows.llm_client import AsyncLLMClient, LLMError
+from app.workflows.protocol_parser import ThreePartStreamParser
+from app.workflows.safety import SUICIDE_INTERCEPT_TEXT, assess_safety
+
+FALLBACK_REPLY_TEXT = "我这会儿有点卡住，先陪你慢慢缓一缓，等一下再接着聊好吗？"
+_CN_TZ = timezone(timedelta(hours=8))
+
+# 离线模式口头改名 / 口头提醒提取正则（用于零 Key 联调完整覆盖全部 5 类 side_effects）
+_RENAME_RE = re.compile(
+    r"(?:以后|今后)?(?:我)?(?:叫你|喊你|称呼你)[“\"「]?([\u4e00-\u9fffA-Za-z0-9]{1,8}?)[”\"」]?(?:吧|哦|呀|啊|好不好|好吗|行吗|行不行|你就|[，。！？,.]|$)"
+)
+_REMINDER_RE = re.compile(
+    r"(今天|明天)?(早上|上午|中午|下午|晚上|今晚)?(\d{1,2}|[零一二两三四五六七八九十]{1,3})点(?:(\d{1,2})分|半)?提醒我(.{1,30}?)(?:[。！？,.]|$)"
+)
+_CN_NUM = {"零": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9, "十": 10}
+
+
+def _parse_cn_hour(raw: str) -> int | None:
+    if raw.isdigit():
+        return int(raw)
+    if raw == "十":
+        return 10
+    if raw.startswith("十") and len(raw) == 2 and raw[1] in _CN_NUM:
+        return 10 + _CN_NUM[raw[1]]
+    if raw.endswith("十") and len(raw) == 2 and raw[0] in _CN_NUM:
+        return _CN_NUM[raw[0]] * 10
+    if len(raw) == 1 and raw in _CN_NUM:
+        return _CN_NUM[raw]
+    return None
+
+
+def _env_bool(name: str, default: bool = False) -> bool:
+    raw = (os.environ.get(name) or "").strip().lower()
+    if not raw:
+        return default
+    return raw in {"1", "true", "yes", "on"}
 
 
 @dataclass
@@ -9,11 +100,24 @@ class ConversationReply:
 
 
 class ConversationWorkflow:
-    """对话工作流骨架。
+    """WF1 实时多模态陪伴与双核调理工作流（100% 无状态）。"""
 
-    当前使用 Mock 实现，保证后端不依赖真实模型即可联调。
-    后续接入 LLMClient 后，替换 mock_reply 即可。
-    """
+    def __init__(
+        self,
+        llm_client: AsyncLLMClient | None = None,
+        *,
+        enable_llm_analysis: bool | None = None,
+    ) -> None:
+        self._llm = llm_client if llm_client is not None else AsyncLLMClient()
+        self._enable_llm_analysis = (
+            enable_llm_analysis
+            if enable_llm_analysis is not None
+            else _env_bool("BAIZE_WF1_INLINE_ANALYSIS", default=False)
+        )
+
+    @property
+    def model_name(self) -> str:
+        return self._llm.active_model_name if self._llm.is_configured else "baize-wf1-mock"
 
     def mock_reply(self, user_text: str) -> str:
         text = (user_text or "").strip()
@@ -22,4 +126,446 @@ class ConversationWorkflow:
         return f"我听到了：{text}。这些感觉很真实，你想再跟我说说看吗？"
 
     async def generate(self, user_text: str, history: list[dict] | None = None) -> ConversationReply:
+        """兼容旧版非流式接口，待 A 侧编排层完全切到 ``stream()`` 后可逐步下线。"""
         return ConversationReply(text=self.mock_reply(user_text))
+
+    async def analyze_turn(self, req: WF1Input) -> EmpathyContextAnalysis:
+        """独立执行完整 Empathy v15 中文上下文分析（供异步后台任务或离线/在线评测直接调用）。"""
+        clean_text = (req.message or "").strip()
+        full_messages = list(req.history)
+        if clean_text:
+            full_messages.append(HistoryMessage(role="user", content=clean_text))
+        return await analyze_conversation_context(
+            req.session_id,
+            full_messages,
+            clean_text,
+            [] if req.is_guest else req.memories,
+            llm_client=self._llm if not req.is_guest else None,
+            timeout_seconds=15.0,
+        )
+
+    def _build_offline_side_effects(self, req: WF1Input, text: str) -> list[WF1SideEffect]:
+        """离线模式提取全部 5 类隐式控制副作用，支持无 API Key 完整联调。"""
+        effects: list[WF1SideEffect] = []
+
+        rename_m = _RENAME_RE.search(text)
+        if rename_m:
+            new_name = rename_m.group(1).strip()
+            if new_name and new_name not in {"你", "我", "他", "她"}:
+                effects.append(RenameWakeWordEffect(wake_word=new_name))
+
+        rem_m = _REMINDER_RE.search(text)
+        if rem_m:
+            day_kw, period_kw, hour_raw, min_raw, task_text = rem_m.groups()
+            hour = _parse_cn_hour(hour_raw)
+            if hour is not None:
+                if period_kw in {"下午", "晚上", "今晚"} and hour < 12:
+                    hour += 12
+                hour = hour % 24
+                minute = int(min_raw) if min_raw and min_raw.isdigit() else (30 if "半" in rem_m.group(0) else 0)
+                base_dt = (req.client_time or utcnow()).astimezone(_CN_TZ)
+                trigger_dt = base_dt.replace(hour=hour, minute=min(59, minute), second=0, microsecond=0)
+                if day_kw == "明天" or trigger_dt <= base_dt:
+                    trigger_dt += timedelta(days=1)
+                effects.append(
+                    CreateReminderEffect(
+                        trigger_time=trigger_dt,
+                        text=f"时间到啦，记得{task_text.strip()}",
+                        reminder_type="strong",
+                    )
+                )
+
+        if any(k in text for k in ("闭上眼睛", "关闭灵眸", "别看我")):
+            effects.append(SetVisionPrivacyEffect(action="close"))
+        elif any(k in text for k in ("睁开眼睛", "开启灵眸", "可以看我")):
+            effects.append(SetVisionPrivacyEffect(action="open"))
+
+        if any(k in text for k in ("放首曲子", "五音伴眠", "助眠音乐")):
+            effects.append(PlayAudioEffect(track_code="yu", action="play"))
+        elif any(k in text for k in ("停止播放", "关掉音乐")):
+            effects.append(PlayAudioEffect(track_code="stop", action="stop"))
+
+        if any(k in text for k in ("看舌苔", "看药盒", "看不清小字")):
+            effects.append(RequestHdCaptureEffect(reason="用户请求清晰查看细节，请引导高清拍照回传"))
+
+        return effects
+
+    def _build_mock_chunks(self, req: WF1Input) -> tuple[list[str], str, str, str | None]:
+        """离线模式回复生成（覆盖 5 大情境并结合 12 张中医动作卡匹配）。"""
+        text = (req.message or "").strip()
+        if req.is_guest:
+            return (
+                ["你好呀，我是白泽。", "今天路过这里，要不要一起聊两句轻松的？"],
+                "happy",
+                "calm",
+                None,
+            )
+        if req.trigger_source == "silent_comfort" and not text:
+            return (
+                ["我在呢，不用急着开口。", "先慢慢呼一口气，我安静陪着你。"],
+                "empathetic",
+                "tired",
+                None,
+            )
+        if req.star_context is not None and text:
+            return (
+                [
+                    f"我记得那颗《{req.star_context.title}》的星。",
+                    "关于你刚说的这些，我们接着慢慢往下聊，你现在最在意哪一部分？",
+                ],
+                "empathetic",
+                "calm",
+                None,
+            )
+        ignore_foods = req.config.ignore_foods if req.config else []
+        matched = match_action_card(text, ignore_foods=ignore_foods)
+        if any(k in text for k in ("睡不好", "失眠", "熬夜", "累", "疲惫", "焦虑")):
+            code = str(matched["code"]) if matched else "AC-BREATHE-478"
+            return (
+                [
+                    "听起来你这阵子真的累坏了，",
+                    "先别逼自己立刻想明白，可以试试慢下来做几组四七八呼吸。",
+                ],
+                "empathetic",
+                "tired",
+                code,
+            )
+        reply = self.mock_reply(text)
+        midpoint = max(1, len(reply) // 2)
+        return (
+            [reply[:midpoint], reply[midpoint:]],
+            "calm",
+            "calm",
+            str(matched["code"]) if matched else None,
+        )
+
+    async def _iter_text_chunks(self, chunks: list[str]) -> AsyncIterator[str]:
+        """异步分片产出钩子，便于单测注入流式中途中断。"""
+        for chunk in chunks:
+            if chunk:
+                yield chunk
+
+    def _compose_llm_messages(
+        self,
+        req: WF1Input,
+        analysis: EmpathyContextAnalysis | None,
+        candidate_card: dict[str, Any] | None,
+    ) -> tuple[list[dict[str, Any]], bool]:
+        """组装 LLM 对话消息，返回 ``(messages, has_images)``。"""
+        system_base = load_prompt("wf1_baize_system_zh_v1.txt")
+        solar_term = get_solar_term(req.client_time)
+
+        context_lines = [
+            f"【当前通道与情境】channel={req.channel}, is_guest={req.is_guest}, trigger_source={req.trigger_source}, 节气={solar_term}",
+        ]
+        if req.client_time:
+            context_lines.append(f"【当前客户端时间】{req.client_time.isoformat()}")
+
+        if req.is_guest:
+            context_lines.append("【访客态硬隔离】严禁引用任何主人记忆、星辰、画像或忌口。")
+        else:
+            if req.config:
+                context_lines.append(
+                    f"【个性化设置】人设={req.config.personality_tone or 'gentle'}, "
+                    f"感性共情比例={req.config.empathy_ratio if req.config.empathy_ratio is not None else 70}%, "
+                    f"唤醒词={req.config.wake_word or '白泽'}, "
+                    f"饮食忌口={req.config.ignore_foods}, 敏感雷区={req.config.sensitive_topics}"
+                )
+            if req.star_context:
+                context_lines.append(
+                    f"【引星续谈上下文】标题={req.star_context.title}，摘要={req.star_context.summary}"
+                )
+            if req.device_context:
+                env_parts = []
+                if req.device_context.temperature_c is not None:
+                    env_parts.append(f"温度={req.device_context.temperature_c}℃")
+                if req.device_context.humidity_pct is not None:
+                    env_parts.append(f"湿度={req.device_context.humidity_pct}%")
+                if req.device_context.heart_rate_bpm is not None:
+                    env_parts.append(f"心率={req.device_context.heart_rate_bpm}BPM")
+                if env_parts:
+                    context_lines.append("【桌面微环境与生理快照】" + "，".join(env_parts))
+            if req.multimodal:
+                if req.multimodal.paralinguistic_tag:
+                    context_lines.append(f"【副语言线索】{req.multimodal.paralinguistic_tag}")
+                if req.multimodal.is_hd_capture:
+                    context_lines.append(
+                        "【情境 D · 高清定格图回传】用户刚回传高清画面，请结合画面细节给出温和日常观察与取穴/起居参考，绝不做医学诊断。"
+                    )
+            if analysis:
+                if analysis.relevant_memories:
+                    mem_text = "；".join(f"[{m.type}]{m.content}" for m in analysis.relevant_memories)
+                    context_lines.append(f"【召回的相关长期记忆】{mem_text}")
+                hits = analysis.guidance.get("hits") or []
+                if hits:
+                    rule_text = "；".join(f"{h['id']}:{h['content']}" for h in hits)
+                    context_lines.append(f"【Empathy 回应策略指引】{rule_text}")
+                sit_style = analysis.situation.get("response_style")
+                if sit_style:
+                    context_lines.append(f"【情境回应提示】{sit_style}")
+            if candidate_card:
+                context_lines.append(
+                    f"【候选动作卡（仅合适时推荐，填入 action_card_code）】"
+                    f"code={candidate_card['code']}，适用={candidate_card.get('state_label')}，"
+                    f"做法={candidate_card.get('method')}，禁忌={candidate_card.get('contraindication')}"
+                )
+
+        messages: list[dict[str, Any]] = [
+            {"role": "system", "content": system_base + "\n\n" + "\n".join(context_lines)}
+        ]
+
+        history_window = req.history[-6:] if req.is_guest else req.history[-12:]
+        for item in history_window:
+            messages.append({"role": item.role, "content": item.content})
+
+        user_content = (req.message or "").strip() or "（用户安静地轻抚了屏幕，没有说话）"
+        image_urls = (
+            [u.strip() for u in req.multimodal.image_urls[:3] if isinstance(u, str) and u.strip()]
+            if req.multimodal and req.multimodal.image_urls
+            else []
+        )
+        if image_urls:
+            content_parts: list[dict[str, Any]] = [{"type": "text", "text": user_content}]
+            for url in image_urls:
+                content_parts.append({"type": "image_url", "image_url": {"url": url}})
+            messages.append({"role": "user", "content": content_parts})
+            return messages, True
+
+        messages.append({"role": "user", "content": user_content})
+        return messages, False
+
+    async def _maybe_extract_fixed5(
+        self,
+        req: WF1Input,
+        full_messages: list[HistoryMessage],
+        analysis: EmpathyContextAnalysis,
+    ) -> list[MemoryItem]:
+        """当对话恰好达到 fixed_5 边界且配置了真实模型时，抽取并返回新增/变更长期记忆。"""
+        if req.is_guest or not self._llm.is_configured:
+            return []
+        if not should_trigger_fixed5(full_messages):
+            return []
+        try:
+            prompt = load_prompt("memory_fixed5_zh_v1.txt")
+            conv = [
+                {"message_index": i, "role": m.role, "content": m.content}
+                for i, m in enumerate(full_messages[-10:])
+            ]
+            existing = [
+                {"type": m.type, "content": m.content, "importance": m.importance}
+                for m in req.memories
+                if m.status == "active"
+            ]
+            payload = json.dumps(
+                {
+                    "conversation": conv,
+                    "existing_active_memories": existing,
+                    "evidence_catalog": analysis.evidence_catalog[-30:],
+                },
+                ensure_ascii=False,
+            )
+            raw, _ = await self._llm.complete_json(
+                [
+                    {"role": "system", "content": prompt},
+                    {"role": "user", "content": f"INPUT_JSON:\n{payload}"},
+                ],
+                temperature=None,
+                max_tokens=800,
+                timeout_seconds=8.0,
+            )
+            active, archived, _ = validate_and_apply_fixed5_memories(
+                raw,
+                req.memories,
+                analysis.evidence_catalog,
+                session_id=req.session_id,
+            )
+            old_contents = {m.content for m in req.memories if m.status == "active"}
+            delta_new = [m for m in active if m.content not in old_contents]
+            return delta_new + archived
+        except (LLMError, ValueError):
+            return []
+
+    async def stream(self, req: WF1Input) -> AsyncIterator[WF1Event]:
+        """正式流式入口（严格遵守 ``contract-v1`` 与 ``sse-events.md`` 互斥约束）。"""
+        emitted_text = False
+        yield WF1MetaEvent(
+            request_id=req.request_id,
+            session_id=req.session_id,
+            model=self.model_name,
+        )
+
+        try:
+            clean_text = (req.message or "").strip()
+
+            # 1. 前置红旗高危硬拦截（0ms 规则第一道保险，熔断跳过大模型与普通动作卡）
+            safety = assess_safety(clean_text)
+            if safety.intercepted and safety.response_text:
+                emitted_text = True
+                yield WF1TextDeltaEvent(request_id=req.request_id, text=safety.response_text)
+                yield WF1ResponseMetaEvent(
+                    request_id=req.request_id,
+                    session_id=req.session_id,
+                    expression="empathetic",
+                    action_card_id=None,
+                    action_card_code=None,
+                    emotion_tag="high_risk",
+                    risk_level="high",
+                    safety_intercepted=True,
+                    side_effects=[],
+                )
+                return
+
+            # 2. 组装本轮完整消息列表（访客态强制隔离主人历史记忆与画像）
+            full_messages = list(req.history)
+            if clean_text:
+                full_messages.append(HistoryMessage(role="user", content=clean_text))
+
+            analysis: EmpathyContextAnalysis | None = None
+            if not req.is_guest:
+                analysis = await analyze_conversation_context(
+                    req.session_id,
+                    full_messages,
+                    clean_text,
+                    req.memories,
+                    llm_client=self._llm if self._enable_llm_analysis else None,
+                    timeout_seconds=8.0,
+                )
+                # 第二道保险：若开启内联九维分析且校验出明确正向自杀意念，同样硬拦截熔断
+                suic = analysis.nine_dimensions.get("suicidal_ideation") or {}
+                if suic.get("status") == "measured" and isinstance(suic.get("value"), (int, float)) and suic["value"] > 0:
+                    emitted_text = True
+                    yield WF1TextDeltaEvent(request_id=req.request_id, text=SUICIDE_INTERCEPT_TEXT)
+                    yield WF1ResponseMetaEvent(
+                        request_id=req.request_id,
+                        session_id=req.session_id,
+                        expression="empathetic",
+                        action_card_id=None,
+                        action_card_code=None,
+                        emotion_tag="high_risk",
+                        risk_level="high",
+                        safety_intercepted=True,
+                        side_effects=[],
+                    )
+                    return
+
+            # 3A. 真实大模型流式分支（带多模态视觉路由 + 三段式协议实时拆包）
+            if self._llm.is_configured:
+                ignore_foods = [] if req.is_guest or not req.config else req.config.ignore_foods
+                candidate_card = None if req.is_guest else match_action_card(clean_text, ignore_foods=ignore_foods)
+                llm_messages, has_images = self._compose_llm_messages(req, analysis, candidate_card)
+
+                parser = ThreePartStreamParser(valid_action_codes=get_valid_action_codes())
+                async for raw_delta, _actual_model in self._llm.stream_chat(
+                    llm_messages,
+                    temperature=0.4,
+                    max_tokens=1024,
+                    first_token_timeout=WF1_FIRST_TOKEN_TIMEOUT_SECONDS,
+                    total_timeout=WF1_TOTAL_TIMEOUT_SECONDS,
+                    require_vision=has_images,
+                ):
+                    for spoken in parser.feed(raw_delta):
+                        emitted_text = True
+                        yield WF1TextDeltaEvent(request_id=req.request_id, text=spoken)
+
+                for tail in parser.finalize():
+                    emitted_text = True
+                    yield WF1TextDeltaEvent(request_id=req.request_id, text=tail)
+
+                if not emitted_text:
+                    raise LLMError("invalid_output", "流式回复解析后正文为空", retryable=True)
+
+                parsed = parser.result
+                if (
+                    parsed.control_cmd is not None
+                    and req.device_context is not None
+                    and req.device_context.online
+                ):
+                    yield WF1ControlCmdEvent(
+                        request_id=req.request_id,
+                        command_type=parsed.control_cmd.command_type,
+                        payload=parsed.control_cmd.payload,
+                        ttl_seconds=parsed.control_cmd.ttl_seconds,
+                        priority=parsed.control_cmd.priority,  # type: ignore[arg-type]
+                    )
+
+                memory_updates = (
+                    await self._maybe_extract_fixed5(req, full_messages, analysis)
+                    if analysis is not None
+                    else []
+                )
+
+                yield WF1ResponseMetaEvent(
+                    request_id=req.request_id,
+                    session_id=req.session_id,
+                    expression=parsed.expression,
+                    action_card_id=None,
+                    action_card_code=parsed.action_card_code,
+                    emotion_tag=parsed.emotion_tag,
+                    risk_level=safety.risk_level,
+                    safety_intercepted=False,
+                    degraded=False,
+                    memory_updates=memory_updates,
+                    side_effects=parsed.side_effects,
+                )
+                return
+
+            # 3B. 离线内核模式（未配置 API Key 时无缝支持本地联调与测试）
+            chunks, expression, emotion_tag, action_card_code = self._build_mock_chunks(req)
+            offline_effects = [] if req.is_guest else self._build_offline_side_effects(req, clean_text)
+
+            if req.device_context and req.device_context.online and req.channel == "device":
+                yield WF1ControlCmdEvent(
+                    request_id=req.request_id,
+                    command_type="command.display",
+                    payload={"state": expression, "text": "我在听"},
+                    ttl_seconds=30,
+                )
+
+            async for chunk in self._iter_text_chunks(chunks):
+                emitted_text = True
+                yield WF1TextDeltaEvent(request_id=req.request_id, text=chunk)
+
+            yield WF1ResponseMetaEvent(
+                request_id=req.request_id,
+                session_id=req.session_id,
+                expression=expression,  # type: ignore[arg-type]
+                action_card_id=None,
+                action_card_code=action_card_code,
+                emotion_tag=emotion_tag,
+                risk_level=safety.risk_level,
+                safety_intercepted=False,
+                degraded=False,
+                memory_updates=[],
+                side_effects=offline_effects,
+            )
+        except Exception as exc:
+            err_code: WorkflowErrorCode = (
+                exc.code  # type: ignore[assignment]
+                if isinstance(exc, LLMError) and exc.code in {"wf_timeout", "llm_failed", "invalid_output"}
+                else "llm_failed"
+            )
+            if not emitted_text:
+                yield WF1TextDeltaEvent(request_id=req.request_id, text=FALLBACK_REPLY_TEXT)
+                yield WF1ResponseMetaEvent(
+                    request_id=req.request_id,
+                    session_id=req.session_id,
+                    expression="calm",
+                    action_card_id=None,
+                    action_card_code=None,
+                    emotion_tag="calm",
+                    risk_level="low",
+                    degraded=True,
+                    error_code=err_code,
+                    side_effects=[],
+                )
+            else:
+                yield WF1ErrorEvent(
+                    request_id=req.request_id,
+                    code=err_code,
+                    message="工作流中途中断，未完成生成",
+                    retryable=False,
+                    partial=True,
+                )
+
+
+conversation_workflow = ConversationWorkflow()
