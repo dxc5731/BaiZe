@@ -159,7 +159,7 @@ curl http://localhost:8000/health
 | 样本 | `GET/PUT /users/me/samples` |
 | 动作卡 | `GET /actions`、`POST /actions/{id}/feedback` |
 | 五音 | `GET /audio/tracks`、`POST /devices/{device_id}/audio` |
-| 上传 | `POST /uploads`、静态访问 `GET /static/{kind}/{filename}` |
+| 上传 | `POST /uploads`、受控访问 `GET /static/{kind}/{filename}`（所有者 JWT 或绑定设备凭证） |
 | 设备 WS | `WS /api/v1/device/ws?device_id=&device_key=` |
 | App WS | `WS /api/v1/app/ws?token=` |
 
@@ -191,9 +191,31 @@ python scripts/seed_demo.py
 - 可用 JWT
 - 硬件 `device_id`（`demo-desk-001`）与演示设备 key（仅演示用，禁止用于生产）
 
+## 对外试用联调环境
+
+```bash
+# 全新环境启动（postgres + backend；backend 启动前自动执行 alembic upgrade head）
+docker compose up -d
+docker compose ps
+docker compose logs -f backend
+
+# 或本地 SQLite 启动
+python -m alembic upgrade head
+python scripts/seed_demo.py
+uvicorn app.main:app --host 0.0.0.0 --port 8000
+```
+
+- 后端端口：`8000`；HTTP 基础路径：`http://<host>:8000/api/v1`；健康检查：`GET /health`。
+- 设备 WSS：`ws://<host>:8000/api/v1/device/ws?device_id=<硬件 device_id>&device_key=<设备 key>`。
+- App WSS：`ws://<host>:8000/api/v1/app/ws?token=<JWT>`（连接后先收到 `app.ready`）。
+- 设备连接后发送 `device.hello`，服务端回一条待机 `command.display`，即可用 `scripts/mock_desk_device.py` 联调。
+- 环境变量模板见 `backend/.env.example`：`DATABASE_URL`、`SECRET_KEY`（等价 `JWT_SECRET`）、`DEVICE_SERVICE_KEY`、`REMINDER_SCHEDULER_ENABLED`、`ACTION_SEED_DIR` 等。
+- **TLS 说明**：本仓库只提供明文 `ws://`/`http://` 开发联调；对外试用生产环境需在 nginx/Caddy 等反向代理终止 TLS，客户端使用 `wss://`/`https://`。
+
 ## 生产安全
 
-- 生产环境必须覆盖默认密钥：`JWT_SECRET`、`DEVICE_SERVICE_KEY`、`DEVICE_PROVISION_KEY`，以及 PostgreSQL 账号密码，不得沿用 `dev-*-change-me` 默认值；
+- 生产环境必须覆盖默认密钥：`SECRET_KEY`（或 `JWT_SECRET`）、`DEVICE_SERVICE_KEY`、`DEVICE_PROVISION_KEY`，以及 PostgreSQL 账号密码，不得沿用 `dev-*-change-me` 默认值；
+- 上传附件按 `uploaded_files.user_id` 隔离：`GET /static/{kind}/{filename}` 仅附件所有者本人或其绑定设备可读；其他账号 403，未携带凭证 404；
 - **生产必须覆盖的上传目录配置**：compose 中 `./backend/uploads:/app/uploads` 为宿主机相对路径，生产应改为持久卷或绝对路径（如 `/data/baize/uploads:/app/uploads`），并保证目录对容器内非 root 用户 `app` 可写（`chown` 或命名卷）；重建容器时上传文件不应丢失；
 - `recognition-base` 在设备未配置 `device_key_hash` 时会回退 `DEVICE_SERVICE_KEY`，该回退仅用于本地开发；
 - Docker 镜像以非 root 用户 `app` 运行，启动时仍会执行 `alembic upgrade head`；`/app/uploads` 已由 `app` 用户持有，挂载宿主机目录时需保证可写；
@@ -214,8 +236,8 @@ curl http://localhost:8000/api/v1/fortunes/today \
 ```
 
 - 按东八区本地日期取当日缓存；每用户每天一支签，同一天重复请求返回同一支签；
-- 无缓存时使用内置离线国风签库 + `sha256(user_id + date)` 确定性选签并落库，`source="fallback"`；
-- 后续接入 WF5 生成服务后，仅需替换选签/生成函数，缓存表结构不变。
+- 无缓存时调用 B 侧 WF5（`FortuneWorkflow`）生成并落库，`source="baize-wf5"`；B 侧降级/异常时才回退内置离线签库，`source="fallback"`；
+- 手机与桌搭读取同一条 `daily_fortunes` 缓存，保证同人同日同签。
 
 ### 认主底库样本同步
 
@@ -238,6 +260,9 @@ curl http://localhost:8000/api/v1/devices/<DEVICE_ID>/recognition-base \
 
 `recognition-base` 返回该设备全部绑定用户中至少有一个样本的条目：
 `[{user_id, face_image_url, voiceprint_url}]`。设备不存在返回 404，密钥错误返回 401。
+
+附件 URL（`POST /uploads` 返回的 `/static/{kind}/{filename}`）需携带所有者 JWT，或设备侧
+`X-Device-Id` + `X-Device-Key` 头（也可用同名 query 参数）访问；跨账号访问返回 403，未携带凭证返回 404。
 
 ### 五音伴眠遥控
 

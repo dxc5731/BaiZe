@@ -1,5 +1,6 @@
 from functools import lru_cache
 
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -12,7 +13,11 @@ class Settings(BaseSettings):
     database_url: str = "sqlite+aiosqlite:///./baize.db"
     auto_create_tables: bool = False
 
-    jwt_secret: str = "dev-secret-change-me"
+    # 生产可用 SECRET_KEY，兼容历史 JWT_SECRET；两者都未配置时回落开发默认值
+    jwt_secret: str = Field(
+        default="dev-secret-change-me",
+        validation_alias=AliasChoices("JWT_SECRET", "SECRET_KEY"),
+    )
     jwt_algorithm: str = "HS256"
     jwt_expires_minutes: int = 10080
 
