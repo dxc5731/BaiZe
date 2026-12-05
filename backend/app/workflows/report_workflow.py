@@ -22,6 +22,7 @@ from pydantic import ValidationError
 from app.workflows.contracts import RiskLevel, WorkflowErrorCode, utcnow
 from app.workflows.extended_contracts import (
     WF6_TIMEOUT_SECONDS,
+    ReportDataGap,
     WF6EvidenceRef,
     WF6GuardianAcupointCard,
     WF6GuofengReportData,
@@ -364,16 +365,69 @@ class ReportWorkflow:
             f"{data.disclaimer}\n"
         )
 
+    def _compute_data_gaps_and_sources(
+        self, req: WF6Input, stats: dict[str, Any]
+    ) -> tuple[list[ReportDataGap], dict[str, Any]]:
+        gaps: list[ReportDataGap] = []
+        if not req.stars:
+            gaps.append("no_stars")
+        if req.portrait is None:
+            gaps.append("no_portrait")
+        if not stats["measured_nine_dims"]:
+            gaps.append("no_nine_dimensions")
+
+        bio = req.biometrics
+        has_bio_metrics = bool(
+            bio is not None
+            and any(
+                val is not None
+                for val in (
+                    bio.resting_hr_min_bpm,
+                    bio.resting_hr_max_bpm,
+                    bio.avg_spo2_pct,
+                    bio.avg_temperature_c,
+                    bio.avg_humidity_pct,
+                )
+            )
+        )
+        if not has_bio_metrics:
+            gaps.append("no_biometrics")
+
+        has_breathing = bool(bio is not None and bio.breathing_sessions_count > 0)
+        if not has_breathing:
+            gaps.append("no_breathing_records")
+
+        sources: dict[str, Any] = {
+            "period_start": req.period_start.isoformat(),
+            "period_end": req.period_end.isoformat(),
+            "stars_count": len(req.stars),
+            "star_ids": [s.star_id for s in req.stars],
+            "total_sessions": stats["total_sessions"],
+            "has_portrait": req.portrait is not None,
+            "has_nine_dimensions": bool(stats["measured_nine_dims"]),
+            "has_biometrics": has_bio_metrics,
+            "has_breathing_records": has_breathing,
+        }
+        return gaps, sources
+
     async def run(self, req: WF6Input) -> WF6ReportResult:
         """生成双风格身心健康报告并执行强制医学清洗与质控校验，永不向外抛未捕获异常。"""
         stats = self._compute_stats(req)
         has_evidence = bool(req.stars)
+        data_gaps, data_sources = self._compute_data_gaps_and_sources(req, stats)
 
         if req.style == "medical_reference":
-            return await self._run_medical(req, stats, has_evidence)
-        return await self._run_guofeng(req, stats, has_evidence)
+            return await self._run_medical(req, stats, has_evidence, data_gaps, data_sources)
+        return await self._run_guofeng(req, stats, has_evidence, data_gaps, data_sources)
 
-    async def _run_medical(self, req: WF6Input, stats: dict[str, Any], has_evidence: bool) -> WF6ReportResult:
+    async def _run_medical(
+        self,
+        req: WF6Input,
+        stats: dict[str, Any],
+        has_evidence: bool,
+        data_gaps: list[ReportDataGap],
+        data_sources: dict[str, Any],
+    ) -> WF6ReportResult:
         status = "ok"
         error_code: WorkflowErrorCode | None = None
         data: WF6MedicalReportData
@@ -386,6 +440,7 @@ class ReportWorkflow:
                         "period_start": req.period_start.isoformat(),
                         "period_end": req.period_end.isoformat(),
                         "stats": stats,
+                        "data_gaps": data_gaps,
                         "stars": [s.model_dump(mode="json") for s in req.stars[:20]],
                         "portrait": req.portrait.model_dump(mode="json") if req.portrait else None,
                         "biometrics": req.biometrics.model_dump(mode="json") if req.biometrics else None,
@@ -440,6 +495,8 @@ class ReportWorkflow:
             medical_data=cleaned_data,
             guofeng_data=None,
             markdown_report=markdown,
+            data_gaps=data_gaps,
+            data_sources=data_sources,
             validation=WF6ValidationMeta(
                 passed=check.passed,
                 errors=check.errors,
@@ -449,7 +506,14 @@ class ReportWorkflow:
             generated_at=utcnow(),
         )
 
-    async def _run_guofeng(self, req: WF6Input, stats: dict[str, Any], has_evidence: bool) -> WF6ReportResult:
+    async def _run_guofeng(
+        self,
+        req: WF6Input,
+        stats: dict[str, Any],
+        has_evidence: bool,
+        data_gaps: list[ReportDataGap],
+        data_sources: dict[str, Any],
+    ) -> WF6ReportResult:
         status = "ok"
         error_code: WorkflowErrorCode | None = None
         dt = datetime(req.period_end.year, req.period_end.month, req.period_end.day, tzinfo=timezone.utc)
@@ -465,6 +529,7 @@ class ReportWorkflow:
                         "period_end": req.period_end.isoformat(),
                         "solar_term": solar_term,
                         "stats": stats,
+                        "data_gaps": data_gaps,
                         "ignore_foods": req.config.ignore_foods if req.config else [],
                         "stars": [s.model_dump(mode="json") for s in req.stars[:15]],
                     },
@@ -511,6 +576,8 @@ class ReportWorkflow:
             medical_data=None,
             guofeng_data=cleaned_data,
             markdown_report=markdown,
+            data_gaps=data_gaps,
+            data_sources=data_sources,
             validation=WF6ValidationMeta(
                 passed=check.passed,
                 errors=check.errors,

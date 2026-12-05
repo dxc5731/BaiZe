@@ -31,6 +31,8 @@ WF3_TIMEOUT_SECONDS = 30
 # ============================================================================
 
 ChannelType = Literal["app", "device"]
+StarSourceType = Literal["app", "device", "diary"]
+TcmGuidanceCategory = Literal["action", "drink", "lore"]
 TriggerSource = Literal["chat", "silent_comfort", "reminder_reply", "hd_capture_followup"]
 
 FourSymbol = Literal["qinglong", "zhuque", "baihu", "xuanwu"]
@@ -278,6 +280,15 @@ WF1SideEffect = Annotated[
 ]
 
 
+class TcmGuidanceItem(ContractBase):
+    """白泽本次回复实际表达的结构化中医建议（逐字原句来自回复正文）。"""
+
+    category: TcmGuidanceCategory
+    title: str = Field(min_length=1, max_length=64)
+    quote: str = Field(min_length=1)
+    action_card_code: str | None = None
+
+
 class WF1ResponseMetaEvent(WF1EventBase):
     """正常或首字前降级兜底时的收尾元信息（与 WF1ErrorEvent 互斥，不同时出现）。"""
 
@@ -294,6 +305,7 @@ class WF1ResponseMetaEvent(WF1EventBase):
     error_code: WorkflowErrorCode | None = None
     memory_updates: list[MemoryItem] = Field(default_factory=list)
     side_effects: list[WF1SideEffect] = Field(default_factory=list)
+    tcm_guidance: list[TcmGuidanceItem] = Field(default_factory=list)
     finished_at: datetime = Field(default_factory=utcnow)
 
 
@@ -337,7 +349,7 @@ class WF2Input(ContractBase):
     request_id: str
     user_id: str
     session_id: str
-    source: ChannelType = "app"
+    source: StarSourceType = "app"
     is_guest: bool = False
     messages: list[HistoryMessage] = Field(default_factory=list)
     recent_stars: list[RecentStarSummary] = Field(default_factory=list)
@@ -378,11 +390,13 @@ class WF2StarPayload(ContractBase):
     emotion_type: EmotionType
     scene_tag: str | None = None
     tags: list[str] = Field(default_factory=list)
-    source: Literal["app", "device", "workflow"] = "app"
+    source: Literal["app", "device", "diary", "workflow"] = "app"
     star_time: datetime
     classic_note: str | None = None
     care_note: str | None = None
     care_detail: WF2CareDetail | None = None
+    # 场景照片引用：严格只从 WF2Input.messages[].attachments 真实图片白名单挑选，无图必须为 []
+    scene_image_urls: list[str] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _validate_host_belongs_to_symbol(self) -> "WF2StarPayload":

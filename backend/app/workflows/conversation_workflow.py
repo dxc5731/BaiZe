@@ -57,6 +57,7 @@ from app.workflows.knowledge_loader import (
 from app.workflows.llm_client import AsyncLLMClient, LLMError
 from app.workflows.protocol_parser import ThreePartStreamParser
 from app.workflows.safety import SUICIDE_INTERCEPT_TEXT, assess_safety
+from app.workflows.tcm_guidance import extract_tcm_guidance
 
 FALLBACK_REPLY_TEXT = "我这会儿有点卡住，先陪你慢慢缓一缓，等一下再接着聊好吗？"
 _CN_TZ = timezone(timedelta(hours=8))
@@ -214,6 +215,21 @@ class ConversationWorkflow:
                     "关于你刚说的这些，我们接着慢慢往下聊，你现在最在意哪一部分？",
                 ],
                 "empathetic",
+                "calm",
+                None,
+            )
+        if req.multimodal and req.multimodal.image_urls:
+            note = (
+                "我看到你回传的高清画面了，"
+                if req.multimodal.is_hd_capture
+                else "我看到你发来的照片了，"
+            )
+            return (
+                [
+                    note,
+                    "从日常养生观察来看可以先慢慢缓一缓、喝点温水，也别急着自己下结论；如需明确医学判断请以线下医生面诊为准。",
+                ],
+                "calm",
                 "calm",
                 None,
             )
@@ -411,6 +427,7 @@ class ConversationWorkflow:
                     emotion_tag="high_risk",
                     risk_level="high",
                     safety_intercepted=True,
+                    tcm_guidance=[],
                     side_effects=[],
                 )
                 return
@@ -444,6 +461,7 @@ class ConversationWorkflow:
                         emotion_tag="high_risk",
                         risk_level="high",
                         safety_intercepted=True,
+                        tcm_guidance=[],
                         side_effects=[],
                     )
                     return
@@ -455,6 +473,7 @@ class ConversationWorkflow:
                 llm_messages, has_images = self._compose_llm_messages(req, analysis, candidate_card)
 
                 parser = ThreePartStreamParser(valid_action_codes=get_valid_action_codes())
+                reply_chunks: list[str] = []
                 async for raw_delta, _actual_model in self._llm.stream_chat(
                     llm_messages,
                     temperature=0.4,
@@ -465,10 +484,12 @@ class ConversationWorkflow:
                 ):
                     for spoken in parser.feed(raw_delta):
                         emitted_text = True
+                        reply_chunks.append(spoken)
                         yield WF1TextDeltaEvent(request_id=req.request_id, text=spoken)
 
                 for tail in parser.finalize():
                     emitted_text = True
+                    reply_chunks.append(tail)
                     yield WF1TextDeltaEvent(request_id=req.request_id, text=tail)
 
                 if not emitted_text:
@@ -493,6 +514,13 @@ class ConversationWorkflow:
                     if analysis is not None
                     else []
                 )
+                tcm_guidance = extract_tcm_guidance(
+                    "".join(reply_chunks),
+                    user_text=clean_text,
+                    ignore_foods=ignore_foods,
+                    safety_intercepted=False,
+                    recommended_action_card_code=parsed.action_card_code,
+                )
 
                 yield WF1ResponseMetaEvent(
                     request_id=req.request_id,
@@ -505,6 +533,7 @@ class ConversationWorkflow:
                     safety_intercepted=False,
                     degraded=False,
                     memory_updates=memory_updates,
+                    tcm_guidance=tcm_guidance,
                     side_effects=parsed.side_effects,
                 )
                 return
@@ -512,6 +541,7 @@ class ConversationWorkflow:
             # 3B. 离线内核模式（未配置 API Key 时无缝支持本地联调与测试）
             chunks, expression, emotion_tag, action_card_code = self._build_mock_chunks(req)
             offline_effects = [] if req.is_guest else self._build_offline_side_effects(req, clean_text)
+            ignore_foods = [] if req.is_guest or not req.config else req.config.ignore_foods
 
             if req.device_context and req.device_context.online and req.channel == "device":
                 yield WF1ControlCmdEvent(
@@ -521,9 +551,19 @@ class ConversationWorkflow:
                     ttl_seconds=30,
                 )
 
+            offline_reply_chunks: list[str] = []
             async for chunk in self._iter_text_chunks(chunks):
                 emitted_text = True
+                offline_reply_chunks.append(chunk)
                 yield WF1TextDeltaEvent(request_id=req.request_id, text=chunk)
+
+            tcm_guidance = extract_tcm_guidance(
+                "".join(offline_reply_chunks),
+                user_text=clean_text,
+                ignore_foods=ignore_foods,
+                safety_intercepted=False,
+                recommended_action_card_code=action_card_code,
+            )
 
             yield WF1ResponseMetaEvent(
                 request_id=req.request_id,
@@ -536,6 +576,7 @@ class ConversationWorkflow:
                 safety_intercepted=False,
                 degraded=False,
                 memory_updates=[],
+                tcm_guidance=tcm_guidance,
                 side_effects=offline_effects,
             )
         except Exception as exc:
@@ -556,6 +597,7 @@ class ConversationWorkflow:
                     risk_level="low",
                     degraded=True,
                     error_code=err_code,
+                    tcm_guidance=[],
                     side_effects=[],
                 )
             else:

@@ -35,6 +35,13 @@ WF6_TIMEOUT_SECONDS = 35
 
 CareLevelType = Literal["quiet", "medium", "warm"]
 ReportStyleType = Literal["medical_reference", "guofeng_scroll"]
+ReportDataGap = Literal[
+    "no_stars",
+    "no_portrait",
+    "no_nine_dimensions",
+    "no_biometrics",
+    "no_breathing_records",
+]
 
 
 # ============================================================================
@@ -209,5 +216,8 @@ class WF6ReportResult(ContractBase):
     guofeng_data: WF6GuofengReportData | None = None
     markdown_report: str
     validation: WF6ValidationMeta
+    # 显式列出当前周期缺失的数据源（如 no_biometrics / no_stars / no_portrait），严禁造假数据
+    data_gaps: list[ReportDataGap] = Field(default_factory=list)
+    data_sources: dict[str, Any] = Field(default_factory=dict)
     error_code: WorkflowErrorCode | None = None
     generated_at: datetime = Field(default_factory=utcnow)

@@ -14,6 +14,9 @@ from app.workflows.contracts import (
     RenameWakeWordEffect,
     RequestHdCaptureEffect,
     SetVisionPrivacyEffect,
+    StarSourceType,
+    TcmGuidanceCategory,
+    TcmGuidanceItem,
     WF1ControlCmdEvent,
     WF1ErrorEvent,
     WF1Event,
@@ -52,6 +55,7 @@ from app.workflows.extended_contracts import (
     WF4_TIMEOUT_SECONDS,
     WF5_TIMEOUT_SECONDS,
     WF6_TIMEOUT_SECONDS,
+    ReportDataGap,
     WF4CarePlanResult,
     WF4Input,
     WF5FortuneResult,
@@ -84,6 +88,7 @@ from app.workflows.report_sanitizer import (
 from app.workflows.report_workflow import ReportWorkflow, report_workflow
 from app.workflows.safety import SafetyAssessment, assess_safety
 from app.workflows.star_archive_workflow import StarArchiveWorkflow, star_archive_workflow
+from app.workflows.tcm_guidance import extract_tcm_guidance
 
 __all__ = [
     "CONTRACT_VERSION",
@@ -96,6 +101,9 @@ __all__ = [
     "WF5_TIMEOUT_SECONDS",
     "WF6_TIMEOUT_SECONDS",
     "MemoryItem",
+    "StarSourceType",
+    "TcmGuidanceCategory",
+    "TcmGuidanceItem",
     "WF1Input",
     "WF1Event",
     "WF1MetaEvent",
@@ -129,6 +137,7 @@ __all__ = [
     "WF6MedicalReportData",
     "WF6GuofengReportData",
     "WF6ReportResult",
+    "ReportDataGap",
     "ConversationReply",
     "ConversationWorkflow",
     "conversation_workflow",
@@ -147,6 +156,7 @@ __all__ = [
     "ProviderEndpoint",
     "SafetyAssessment",
     "assess_safety",
+    "extract_tcm_guidance",
     "ThreePartStreamParser",
     "EmpathyContextAnalysis",
     "analyze_conversation_context",

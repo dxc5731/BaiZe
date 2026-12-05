@@ -13,7 +13,8 @@
     "emotion_type": "xi|si|you|nu|kong|he",
     "scene_tag": "work|study|bedtime|social|daily|reflection",
     "tags": ["关键词1", "关键词2"],
-    "care_note": "1句温和的日常调理小记，无则 null"
+    "care_note": "1句温和的日常调理小记，无则 null",
+    "scene_image_urls": ["仅从输入 available_image_urls 中挑选，无图则必须为 []"]
   },
   "memories": [
     {
@@ -30,13 +31,15 @@
 }
 
 【硬性校验约束】
-1. 若为访客态、空对话、或仅含单轮测试音/纯控制指令（如“调低音量”“在吗”），必须输出 {"archived":false,"reason":"control_only|insufficient_content","star":null,"memories":[],"profile_clues":null}。
-2. 四象与 28 宿严格对应（单字名）：
-   - qinglong（学业职场成长）：角、亢、氐、房、心、尾、箕
-   - zhuque（亲友社交生活）：井、鬼、柳、星、张、翼、轸
-   - baihu（焦虑委屈疏导）：奎、娄、胃、昴、毕、觜、参
-   - xuanwu（睡眠饮食起居）：斗、牛、女、虚、危、室、壁
-3. 五志六色严格对应：xi->danzhu，si->hupo，you->shuangyue，nu->cangdai，kong->xuanming，he->wenyu。
-4. 标题与近 5 颗星避免雷同；严禁输出临床诊断或药物剂量。
+1. 输入 ``source`` 支持三种来源：``app``（App 对话）、``diary``（用户手记/日记，可仅有单条长文本）、``device``（桌宠对话）；请按各自语境凝练星辰标题与摘要。
+2. 若为访客态、空内容、纯低价值寒暄（如“嗯”“好的”“哈哈”）或纯控制指令（如“调低音量”“在吗”），必须输出 {"archived":false,"reason":"control_only|insufficient_content","star":null,"memories":[],"profile_clues":null}。
+3. 四象与 28 宿严格对应（单字名），且**即使情绪相同，不同具体事件也应落入对应四象下不同星宿**：
+   - qinglong（学业职场成长）：角（面试启程）、亢（职场高压）、氐（考试论文）、房（项目策划）、心（自我成长）、尾（答辩收官）、箕（琐事推进）
+   - zhuque（亲友社交生活）：井（居家日常）、鬼（怀旧思绪）、柳（亲密情感）、星（舒心瞬间）、张（好友聚餐）、翼（出行游记）、轸（平淡陪伴）
+   - baihu（焦虑委屈疏导）：奎（迷茫困惑）、娄（压力内耗）、胃（生活囤积烦忧）、昴（烦躁生气）、毕（委屈落泪）、觜（言语争执）、参（紧张焦虑）
+   - xuanwu（睡眠饮食起居）：斗（精力蓄养）、牛（劳累疲惫）、女（脾胃饮食）、虚（失眠难眠）、危（受凉换季）、室（熬夜作息）、壁（静养兜底）
+4. 五志六色严格对应：xi->danzhu，si->hupo，you->shuangyue，nu->cangdai，kong->xuanming，he->wenyu。
+5. ``scene_image_urls`` 只能引用本次输入 ``available_image_urls`` 中真实存在的照片 URL；若 ``available_image_urls`` 为空，必须返回 ``[]``，严禁虚构或复用历史星辰图片。
+6. 标题与近 5 颗星避免雷同；严禁输出临床诊断或药物剂量。
 
 仅输出严格 JSON。

@@ -398,5 +398,482 @@
     "memories": [],
     "evidence": [],
     "updated_at": "2026-12-02T15:10:35+00:00"
+  },
+  "wf1_input_device_multimodal": {
+    "request_id": "req-20261204-0101",
+    "user_id": "b1f0c2e4-1111-4444-8888-000000000001",
+    "session_id": "5d7a9b31-2222-4444-8888-000000000101",
+    "message": "帮我看看刚拍的舌苔和桌边环境，今天喉咙有点干",
+    "channel": "device",
+    "is_guest": false,
+    "trigger_source": "hd_capture_followup",
+    "device_context": {
+      "device_id": "desk-001",
+      "online": true,
+      "firmware_version": "desk-1.2.0",
+      "temperature_c": 24.8,
+      "humidity_pct": 28.0,
+      "heart_rate_bpm": 84
+    },
+    "multimodal": {
+      "image_urls": [
+        "https://cdn.baize.local/uploads/desk-hd-20261204-01.jpg"
+      ],
+      "paralinguistic_tag": "sigh",
+      "is_hd_capture": true
+    },
+    "client_time": "2026-12-04T20:15:00+08:00"
+  },
+  "wf1_input_guest": {
+    "request_id": "req-20261204-0102",
+    "user_id": "00000000-0000-0000-0000-000000000000",
+    "session_id": "5d7a9b31-2222-4444-8888-000000000102",
+    "message": "你好白泽，你是谁呀？",
+    "channel": "device",
+    "is_guest": true,
+    "trigger_source": "chat",
+    "history": [],
+    "memories": [],
+    "config": null,
+    "star_context": null,
+    "client_time": "2026-12-04T15:20:00+08:00"
+  },
+  "wf1_input_star_continuation": {
+    "request_id": "req-20261204-0103",
+    "user_id": "b1f0c2e4-1111-4444-8888-000000000001",
+    "session_id": "5d7a9b31-2222-4444-8888-000000000103",
+    "message": "上次说的那个答辩今天终于讲完了，但还是有点紧绷",
+    "channel": "app",
+    "is_guest": false,
+    "trigger_source": "chat",
+    "star_context": {
+      "star_id": "9a1c0000-3333-4444-8888-000000000003",
+      "title": "秋夜答辩终落定",
+      "summary": "备战毕业答辩连续修改讲稿，既紧张又期待收官。"
+    },
+    "client_time": "2026-12-04T21:10:00+08:00"
+  },
+  "wf1_stream_events_safety_intercept": [
+    {
+      "event": "meta",
+      "request_id": "req-20261204-0104",
+      "session_id": "5d7a9b31-2222-4444-8888-000000000104",
+      "model": "baize-wf1-mock",
+      "started_at": "2026-12-04T13:00:00+00:00"
+    },
+    {
+      "event": "text_delta",
+      "request_id": "req-20261204-0104",
+      "text": "听到你现在这么痛苦，我很担心你的安全。请先停下来，不要伤害自己。你现在并不孤单，建议立刻联系身边信任的亲友，或拨打全国心理援助热线 12356 / 希望24热线 400-161-9995（紧急情况请立即拨打 120 或 110）。我在这里陪着你，先保证此刻的安全，好吗？"
+    },
+    {
+      "event": "response_meta",
+      "request_id": "req-20261204-0104",
+      "session_id": "5d7a9b31-2222-4444-8888-000000000104",
+      "expression": "empathetic",
+      "action_card_id": null,
+      "action_card_code": null,
+      "emotion_tag": "high_risk",
+      "risk_level": "high",
+      "safety_intercepted": true,
+      "degraded": false,
+      "error_code": null,
+      "memory_updates": [],
+      "tcm_guidance": [],
+      "side_effects": [],
+      "finished_at": "2026-12-04T13:00:01+00:00"
+    }
+  ],
+  "wf1_response_meta_tcm_guidance_multi": {
+    "event": "response_meta",
+    "request_id": "req-20261204-0105",
+    "session_id": "5d7a9b31-2222-4444-8888-000000000105",
+    "expression": "empathetic",
+    "action_card_id": null,
+    "action_card_code": "AC-ACU-NEIGUAN",
+    "emotion_tag": "tired",
+    "risk_level": "low",
+    "safety_intercepted": false,
+    "degraded": false,
+    "error_code": null,
+    "memory_updates": [],
+    "tcm_guidance": [
+      {
+        "category": "action",
+        "title": "内关穴",
+        "quote": "建议按揉内关穴和神门穴各两分钟",
+        "action_card_code": "AC-ACU-NEIGUAN"
+      },
+      {
+        "category": "action",
+        "title": "神门穴",
+        "quote": "建议按揉内关穴和神门穴各两分钟",
+        "action_card_code": "AC-ACU-SHENMEN"
+      },
+      {
+        "category": "drink",
+        "title": "温白开",
+        "quote": "换杯温白开或淡玫瑰花茶慢慢抿几口",
+        "action_card_code": null
+      },
+      {
+        "category": "drink",
+        "title": "玫瑰花茶",
+        "quote": "换杯温白开或淡玫瑰花茶慢慢抿几口",
+        "action_card_code": null
+      },
+      {
+        "category": "lore",
+        "title": "起居有常",
+        "quote": "《黄帝内经》常讲起居有常，晚间放缓节奏更利于神志安稳。",
+        "action_card_code": null
+      }
+    ],
+    "side_effects": [],
+    "finished_at": "2026-12-04T13:05:00+00:00"
+  },
+  "wf2_input_diary_with_photo": {
+    "request_id": "req-20261204-0201",
+    "user_id": "b1f0c2e4-1111-4444-8888-000000000001",
+    "session_id": "diary-20261204-0001",
+    "source": "diary",
+    "is_guest": false,
+    "messages": [
+      {
+        "role": "user",
+        "content": "周末一个人去海边散步拍照，吹着晚风看夕阳落下，紧绷了一周的心终于慢慢松下来了。",
+        "attachments": [
+          {
+            "type": "image",
+            "mime_type": "image/jpeg",
+            "url": "https://cdn.baize.local/uploads/diary-sunset-20261204.jpg"
+          }
+        ],
+        "created_at": "2026-12-04T10:30:00+00:00"
+      }
+    ],
+    "recent_stars": [],
+    "client_time": "2026-12-04T18:30:00+08:00"
+  },
+  "wf2_result_diary_with_photo": {
+    "status": "ok",
+    "archived": true,
+    "reason": null,
+    "error_code": null,
+    "star": {
+      "title": "海边夕阳缓心绪",
+      "summary": "你在本次手记中记录了周末独自前往海边散步看夕阳并拍照留念的片段，紧绷了一周的情绪在晚风中逐渐舒展。",
+      "four_symbol": "zhuque",
+      "star_host": "翼",
+      "color": "danzhu",
+      "emotion_type": "xi",
+      "scene_tag": "daily",
+      "tags": ["出行见闻", "生活"],
+      "source": "diary",
+      "star_time": "2026-12-04T18:30:00+08:00",
+      "classic_note": "《素问》：心在志为喜，在色为赤，丹朱明朗，舒展而不过极。",
+      "care_note": "宜把这份松弛感延续到晚间起居，早点休息。",
+      "scene_image_urls": [
+        "https://cdn.baize.local/uploads/diary-sunset-20261204.jpg"
+      ]
+    },
+    "memories": [],
+    "profile_clues": {
+      "stress_keywords": [],
+      "suggested_ignore_foods": [],
+      "habit_clues": ["通过户外散步缓解周期疲惫"]
+    }
+  },
+  "wf2_input_device_with_photo": {
+    "request_id": "req-20261204-0202",
+    "user_id": "b1f0c2e4-1111-4444-8888-000000000001",
+    "session_id": "desk-sess-20261204-0002",
+    "source": "device",
+    "is_guest": false,
+    "messages": [
+      {
+        "role": "user",
+        "content": "明天新岗位面试，在书桌前反复梳理自我介绍，心里有点打鼓。",
+        "attachments": [
+          {
+            "type": "hd_capture",
+            "mime_type": "image/jpeg",
+            "url": "https://cdn.baize.local/uploads/desk-capture-20261204.jpg"
+          }
+        ],
+        "created_at": "2026-12-04T14:00:00+00:00"
+      },
+      {
+        "role": "assistant",
+        "content": "准备得很用心了，先深呼吸两口，把重点卡片过一遍就早点休息。",
+        "created_at": "2026-12-04T14:00:08+00:00"
+      }
+    ],
+    "recent_stars": [],
+    "client_time": "2026-12-04T22:00:00+08:00"
+  },
+  "wf2_result_device_with_photo": {
+    "status": "ok",
+    "archived": true,
+    "reason": null,
+    "error_code": null,
+    "star": {
+      "title": "灯下备战新面试",
+      "summary": "你在本次桌宠倾谈中提到明天新岗位面试前反复梳理自我介绍的紧张与期待，经交流后逐步平复节奏。",
+      "four_symbol": "qinglong",
+      "star_host": "角",
+      "color": "hupo",
+      "emotion_type": "si",
+      "scene_tag": "work",
+      "tags": ["求职面试", "思虑"],
+      "source": "device",
+      "star_time": "2026-12-04T22:00:00+08:00",
+      "classic_note": "《素问》：脾在志为思，在色为黄，琥珀温厚，思虑有度则气机条达。",
+      "care_note": "面试前夜宜减少反复默背，轻揉内关穴 2 分钟后早点入睡。",
+      "scene_image_urls": [
+        "https://cdn.baize.local/uploads/desk-capture-20261204.jpg"
+      ]
+    },
+    "memories": [],
+    "profile_clues": {
+      "stress_keywords": ["面试准备"],
+      "suggested_ignore_foods": [],
+      "habit_clues": []
+    }
+  },
+  "wf2_input_low_value_chat": {
+    "request_id": "req-20261204-0203",
+    "user_id": "b1f0c2e4-1111-4444-8888-000000000001",
+    "session_id": "app-sess-20261204-0003",
+    "source": "app",
+    "is_guest": false,
+    "messages": [
+      {
+        "role": "user",
+        "content": "在吗",
+        "created_at": "2026-12-04T11:00:00+00:00"
+      },
+      {
+        "role": "assistant",
+        "content": "我在呢。",
+        "created_at": "2026-12-04T11:00:02+00:00"
+      },
+      {
+        "role": "user",
+        "content": "好的",
+        "created_at": "2026-12-04T11:00:10+00:00"
+      }
+    ],
+    "client_time": "2026-12-04T19:00:00+08:00"
+  },
+  "fixed5_memory_examples": [
+    {
+      "type": "repeated_event",
+      "content": "每周二晚间需参加实验室组会汇报",
+      "importance": 0.72,
+      "status": "active",
+      "evidence": {
+        "source": "fixed_5",
+        "session_id": "5d7a9b31-2222-4444-8888-000000000002",
+        "message_indices": [0, 4]
+      }
+    },
+    {
+      "type": "ongoing_stress",
+      "content": "近期因项目上线连续晚睡导致入睡偏慢",
+      "importance": 0.85,
+      "status": "active",
+      "evidence": {
+        "source": "fixed_5",
+        "session_id": "5d7a9b31-2222-4444-8888-000000000002",
+        "message_indices": [2]
+      }
+    },
+    {
+      "type": "explicit_preference",
+      "content": "更喜欢温和简短的陪伴，不喜欢被讲大道理，饮食忌香菜",
+      "importance": 0.78,
+      "status": "active",
+      "evidence": {
+        "source": "fixed_5",
+        "session_id": "5d7a9b31-2222-4444-8888-000000000002",
+        "message_indices": [6]
+      }
+    },
+    {
+      "type": "ongoing_goal",
+      "content": "计划在本月前养成 23:30 前放下手机睡觉的习惯",
+      "importance": 0.75,
+      "status": "active",
+      "evidence": {
+        "source": "fixed_5",
+        "session_id": "5d7a9b31-2222-4444-8888-000000000002",
+        "message_indices": [8]
+      }
+    }
+  ],
+  "wf4_input_care_plan": {
+    "request_id": "req-20261204-0401",
+    "user_id": "b1f0c2e4-1111-4444-8888-000000000001",
+    "care_level": "medium",
+    "recent_care_count_72h": 0,
+    "recent_star_summaries": [
+      "明天下午有新岗位面试，晚上有点紧张"
+    ],
+    "config": {
+      "care_level": "medium",
+      "dnd_start": "23:00",
+      "dnd_end": "07:00"
+    },
+    "device_context": {
+      "device_id": "desk-001",
+      "online": true,
+      "temperature_c": 22.0,
+      "humidity_pct": 40.0
+    },
+    "client_time": "2026-12-04T23:30:00+08:00"
+  },
+  "wf4_result_care_plan": {
+    "status": "ok",
+    "should_schedule": true,
+    "scheduled_at": "2026-12-05T07:30:00+08:00",
+    "message": "早安，今天面试放平心态，先喝口温水慢慢出发，我在这边等你回来。",
+    "expression": "empathetic",
+    "reason": "upcoming_milestone_shifted_after_dnd",
+    "error_code": null
+  },
+  "wf5_input_fortune": {
+    "request_id": "req-20261204-0501",
+    "user_id": "b1f0c2e4-1111-4444-8888-000000000001",
+    "fortune_date": "2026-12-04",
+    "ignore_foods": ["香菜", "陈皮"],
+    "client_time": "2026-12-04T08:00:00+08:00"
+  },
+  "wf5_result_fortune": {
+    "status": "ok",
+    "sign_no": "第柒签",
+    "sign_title": "清风徐来 · 缓行见明",
+    "sign_poem": "莫嫌行路微风晚，稳步清心自有光。",
+    "yi": "温水慢饮、轻揉内关穴",
+    "ji": "熬夜刷屏、空腹冷饮",
+    "detail": "小雪时节宜收敛心神，今天按自己的节奏稳步推进就好，别给自己太大压力。",
+    "source": "fallback",
+    "solar_term": "小雪",
+    "error_code": null
+  },
+  "wf6_input_no_biometrics": {
+    "request_id": "req-20261204-0601",
+    "user_id": "b1f0c2e4-1111-4444-8888-000000000001",
+    "style": "medical_reference",
+    "period_start": "2026-11-27",
+    "period_end": "2026-12-04",
+    "stars": [
+      {
+        "star_id": "star-001",
+        "title": "连夜加班后难眠",
+        "summary": "连续三天加班到深夜后入睡偏慢、白天精力不足。",
+        "four_symbol": "xuanwu",
+        "star_host": "虚",
+        "color": "xuanming",
+        "emotion_type": "kong",
+        "tags": ["加班", "失眠"]
+      }
+    ],
+    "portrait": null,
+    "nine_dimensions_summary": null,
+    "late_night_sessions": 2,
+    "total_sessions": 3,
+    "biometrics": null,
+    "client_time": "2026-12-04T20:00:00+08:00"
+  },
+  "wf6_result_no_biometrics": {
+    "status": "ok",
+    "style": "medical_reference",
+    "period_start": "2026-11-27",
+    "period_end": "2026-12-04",
+    "medical_data": {
+      "report_title": "阶段性身心状态与日常养生倾向客观评估参考",
+      "period_overview": {
+        "period_start": "2026-11-27",
+        "period_end": "2026-12-04",
+        "archived_stars": 1,
+        "total_sessions": 3,
+        "late_night_sessions": 2,
+        "late_night_ratio": 0.667
+      },
+      "chief_concerns": ["睡眠困扰", "疲劳乏力"],
+      "constitution_summary": "日常养生倾向基线：当前统计周期资料不足，需结合线下访谈或后续持续记录进一步评估。",
+      "emotion_stress_assessment": "本周期（2026-11-27 至 2026-12-04）共归档 1 颗记忆星辰，核心困扰集中在睡眠困扰、疲劳乏力。",
+      "physiological_record": "硬件生理实测与呼吸干预记录：当前统计周期资料不足，需结合线下访谈或后续持续记录进一步评估。",
+      "risk_assessment": {
+        "overall_risk_level": "low",
+        "self_harm_risk_note": "周期现有文本记录中未见明确自伤或自杀风险表达；如近况有变化请及时向信任的人或专业机构求助。",
+        "professional_evaluation_recommended": false,
+        "risk_reasoning": "现有记录以轻度日常波动为主，暂未见明显急性高危线索。"
+      },
+      "care_and_followup_suggestions": [
+        "保持相对规律的作息与睡前放松流程，持续记录睡眠与情绪起伏，便于复盘趋势。"
+      ],
+      "evidence_summary": [
+        {
+          "ref": "star-001",
+          "summary": "《连夜加班后难眠》：连续三天加班到深夜后入睡偏慢、白天精力不足。"
+        }
+      ]
+    },
+    "guofeng_data": null,
+    "markdown_report": "# 阶段性身心状态与日常养生倾向客观评估参考\n\n> 报告性质：仅作个人健康管理与就医沟通参考，不构成临床诊断。",
+    "validation": {
+      "passed": true,
+      "errors": [],
+      "warnings": []
+    },
+    "data_gaps": [
+      "no_portrait",
+      "no_nine_dimensions",
+      "no_biometrics",
+      "no_breathing_records"
+    ],
+    "data_sources": {
+      "period_start": "2026-11-27",
+      "period_end": "2026-12-04",
+      "stars_count": 1,
+      "star_ids": ["star-001"],
+      "total_sessions": 3,
+      "has_portrait": false,
+      "has_nine_dimensions": false,
+      "has_biometrics": false,
+      "has_breathing_records": false
+    },
+    "error_code": null,
+    "generated_at": "2026-12-04T12:00:00+00:00"
+  },
+  "wf6_result_failed": {
+    "status": "failed",
+    "style": "medical_reference",
+    "period_start": "2026-11-27",
+    "period_end": "2026-12-04",
+    "medical_data": null,
+    "guofeng_data": null,
+    "markdown_report": "",
+    "validation": {
+      "passed": false,
+      "errors": ["上游生成超时，未能生成有效报告"],
+      "warnings": []
+    },
+    "data_gaps": ["no_biometrics", "no_breathing_records"],
+    "data_sources": {
+      "period_start": "2026-11-27",
+      "period_end": "2026-12-04",
+      "stars_count": 1,
+      "star_ids": ["star-001"],
+      "total_sessions": 3,
+      "has_portrait": false,
+      "has_nine_dimensions": false,
+      "has_biometrics": false,
+      "has_breathing_records": false
+    },
+    "error_code": "wf_timeout",
+    "generated_at": "2026-12-04T12:00:45+00:00"
   }
 }
