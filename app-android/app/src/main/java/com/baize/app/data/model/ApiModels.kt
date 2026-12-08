@@ -159,6 +159,7 @@ data class DiaryEntryDto(
     @SerializedName("checklist") val checklist: List<DiaryChecklistItem> = emptyList(),
     @SerializedName("media_items") val mediaItems: List<DiaryMediaItem> = emptyList(),
     @SerializedName("star_id") val starId: String? = null,
+    @SerializedName("archive_request_id") val archiveRequestId: String? = null,
     @SerializedName("star_host") val starHost: String? = null,
     @SerializedName("extracted_memories") val extractedMemories: List<ExtractedMemoryCandidate> = emptyList(),
     @SerializedName("created_at") val createdAt: String,
@@ -170,6 +171,7 @@ data class DiaryEntryDto(
  * 同时预留独立 POST /diaries 语义契约供后端多模态 OCR/CV/ASR 工作流无缝挂载）。
  */
 data class DiarySyncRequest(
+    @SerializedName("client_diary_id") val clientDiaryId: String,
     @SerializedName("title") val title: String,
     @SerializedName("content") val content: String,
     @SerializedName("mood_color") val moodColor: String,

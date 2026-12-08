@@ -46,7 +46,7 @@ sealed class ContinueStarOutcome {
 }
 
 /**
- * 灵兽白泽统一客户端数据仓库（直连真实后端 + 多模态手札凝星 + 穿戴健康档案交接层 + Room/DataStore 离线兜底）。
+ * 灵兽白泽统一客户端数据仓库（直连真实后端 + 多模态手札同步 + 穿戴健康档案交接层 + Room/DataStore 离线兜底）。
  */
 class ConversationRepository(
     private val apiProvider: () -> ConversationApi = { ApiClient.api },
@@ -299,6 +299,10 @@ class ConversationRepository(
             }
         }
 
+        if (!TokenManager.isDemoMode()) {
+            emit(StreamChunk(done = true, isOfflineQueued = true, errorMessage = "暂时无法连接白泽，消息已保留"))
+            return@flow
+        }
         val expr = inferExpression(userText)
         val reply = craftRestrainedDemoReply(userText, uploadedImageUrls.size, config)
         for (piece in reply.chunked(5)) {
@@ -340,46 +344,56 @@ class ConversationRepository(
                     "${prefix}先把压力拆小一点来看：先起身做两分钟舒展让身体松下来，再只处理今晚第一件最小的事。"
                 }
             listOf("开心", "通过", "顺利", "哈哈", "刷完").any { text.contains(it) } ->
-                "${prefix}真替你开心！这段亮堂堂的时刻很值得记下来，聊完可以点右上角「凝星」收进星野里。"
+                "${prefix}真替你开心！这段亮堂堂的时刻很值得记下来，聊完可以点右上角「保存」收进星野里。"
             else ->
                 "${prefix}我在听。无论只是想随口聊聊，还是有什么卡住的念头想一起理一理，都可以直接说。"
         }
     }
 
-    // ==================== 手动凝星归档（兼容后端 close 返回 star 或 star_id） ====================
+    // ==================== 手动保存对话（兼容后端 close 返回 star 或 star_id） ====================
     private fun archiveTurns(messages: List<MessageUi>): List<DialogueTurn> = messages.mapNotNull { message ->
         if (message.role !in setOf("user", "assistant") || message.sendStatus != "sent") return@mapNotNull null
         DialogueTurn(message.role, message.content, formatShortTime(message.createdAt), message.imageUris)
     }
 
-    suspend fun closeAndCondenseStar(sessionId: String, draftMessages: List<MessageUi>): StarDto? = withContext(Dispatchers.IO) {
-        val turns = archiveTurns(draftMessages)
-        val remoteSession = sessionId.takeIf { it != "local-draft-session" && !TokenManager.get().isNullOrBlank() }
-        val close = remoteSession?.let { runCatching { api.closeSession(it).data }.getOrNull() }
-        if (close?.archived == false) return@withContext null
-        val remoteStar = close?.star ?: close?.starId?.let { id ->
-            runCatching { api.getStar(id).data }.getOrNull()
+    suspend fun saveConversation(sessionId: String, draftMessages: List<MessageUi>): Result<StarDto?> =
+        withContext(Dispatchers.IO) {
+            try {
+                check(draftMessages.none { it.role == "user" && it.sendStatus != "sent" })
+                val star = if (sessionId == "local-draft-session" && TokenManager.isDemoMode()) {
+                    null
+                } else {
+                    check(sessionId.isNotBlank() && sessionId != "local-draft-session" && !TokenManager.get().isNullOrBlank())
+                    val close = checkNotNull(api.closeSession(sessionId).data)
+                    check(close.status == "closed" || close.status == "already_closed")
+                    if (close.archived == false) null else {
+                        close.star ?: close.starId?.let { id -> checkNotNull(api.getStar(id).data) }
+                    }
+                }
+                val archived = star?.let {
+                    normalizeStar(it.copy(
+                        source = "app",
+                        sourceChannel = "app",
+                        transcript = it.transcript?.takeIf { turns -> turns.isNotEmpty() } ?: archiveTurns(draftMessages)
+                    ))
+                }?.takeIf(::isRenderableStar)
+                check(star == null || archived != null) { "服务端暂未返回有效星辰" }
+                if (archived != null) {
+                    val previous = LocalCacheStore.loadStars()
+                    LocalCacheStore.saveStars(listOf(archived) + previous.filterNot {
+                        it.id == archived.id || it.sessionId == sessionId
+                    })
+                }
+                LocalCacheStore.setActiveContinueStar(null)
+                Result.success(archived)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Result.failure(error)
+            }
         }
-        val previous = LocalCacheStore.loadStars()
-        val cached = previous.firstOrNull { remoteSession != null && it.sessionId == remoteSession }
-        val title = turns.firstOrNull { it.role == "user" }?.text.orEmpty()
-            .lineSequence().firstOrNull().orEmpty().trim().take(18).ifBlank { "伴聊对话" }
-        val base = remoteStar ?: cached ?: StarDto(
-            id = close?.starId ?: "local-chat-" + UUID.randomUUID(),
-            sessionId = remoteSession, title = title, summary = "", createdAt = nowIso()
-        )
-        val saved = normalizeStar(base.copy(
-            source = "app",
-            sourceChannel = "app",
-            transcript = base.transcript?.takeIf { it.isNotEmpty() } ?: turns
-        ))
-        LocalCacheStore.saveStars(listOf(saved) + previous.filterNot { it.id == saved.id || it.id == cached?.id })
-        LocalCacheStore.clearDraftMessages()
-        LocalCacheStore.setActiveContinueStar(null)
-        saved
-    }
 
-    suspend fun saveDiaryAndCondenseToStar(
+    suspend fun saveDiary(
         context: Context,
         existingId: String?,
         title: String,
@@ -391,8 +405,7 @@ class ConversationRepository(
         paperTheme: String,
         tags: List<String>,
         checklist: List<DiaryChecklistItem>,
-        mediaItems: List<DiaryMediaItem>,
-        condenseToStar: Boolean = true
+        mediaItems: List<DiaryMediaItem>
     ): Pair<DiaryEntryDto, StarDto?> = withContext(Dispatchers.IO) {
         val now = nowIso()
         val safeTitle = title.trim().ifBlank {
@@ -446,25 +459,10 @@ class ConversationRepository(
 
         val diaries = LocalCacheStore.loadDiaries()
         val previousEntry = diaries.firstOrNull { it.id == existingId }
-        val remoteStar = if (condenseToStar && previousEntry?.starId == null && !TokenManager.get().isNullOrBlank()) {
-            val remoteMedia = syncedMedia.mapNotNull { it.remoteUrl }
-            runCatching {
-                api.syncMultimodalDiary(DiarySyncRequest(
-                    title = safeTitle, content = body, moodColor = colorKey, emotionType = emotionType,
-                    tags = tags, mediaUrls = remoteMedia, condenseToStar = true
-                )).data
-            }.getOrNull()
-        } else null
-        val createdStar = remoteStar?.let { star ->
-            normalizeStar(star.copy(source = "diary", sourceChannel = "diary", mediaItems = syncedMedia))
-        }
-        if (createdStar != null) {
-            val stars = LocalCacheStore.loadStars()
-            LocalCacheStore.saveStars(listOf(createdStar) + stars.filterNot { it.id == createdStar.id })
-        }
-
+        val archiveRequestId = previousEntry?.archiveRequestId ?: UUID.randomUUID().toString()
         val entry = DiaryEntryDto(
-            id = existingId ?: "diary-${UUID.randomUUID().toString().take(8)}",
+            id = existingId ?: "diary-${UUID.randomUUID()}",
+            archiveRequestId = archiveRequestId,
             title = safeTitle,
             body = body,
             moodEmoji = moodEmoji,
@@ -475,10 +473,8 @@ class ConversationRepository(
             tags = tags,
             checklist = checklist,
             mediaItems = syncedMedia,
-            starId = createdStar?.id ?: previousEntry?.starId,
-            starHost = createdStar?.starHost ?: previousEntry?.starId?.let { previousStarId ->
-                LocalCacheStore.loadStars().firstOrNull { it.id == previousStarId }?.let { normalizeStar(it).starHost }
-            },
+            starId = previousEntry?.starId,
+            starHost = previousEntry?.starHost,
             extractedMemories = candidates,
             createdAt = previousEntry?.createdAt ?: now,
             updatedAt = now
@@ -488,11 +484,34 @@ class ConversationRepository(
         if (idx >= 0) diaries[idx] = entry else diaries.add(0, entry)
         LocalCacheStore.saveDiaries(diaries)
 
+        val createdStar = if (entry.starId == null && !TokenManager.get().isNullOrBlank()) {
+            try {
+                val text = body.ifBlank { checklist.joinToString("\n") { it.text } }
+                val star = checkNotNull(api.syncMultimodalDiary(DiarySyncRequest(
+                    clientDiaryId = archiveRequestId, title = safeTitle.take(64), content = text,
+                    moodColor = colorKey, emotionType = emotionType, tags = tags,
+                    mediaUrls = syncedMedia.mapNotNull { it.remoteUrl }.distinct()
+                )).data)
+                normalizeStar(star.copy(source = "diary", sourceChannel = "diary", mediaItems = syncedMedia))
+                    .takeIf(::isRenderableStar)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+        } else null
+        val savedEntry = if (createdStar != null) {
+            LocalCacheStore.saveStars(listOf(createdStar) + LocalCacheStore.loadStars().filterNot { it.id == createdStar.id })
+            entry.copy(starId = createdStar.id, starHost = createdStar.starHost).also { updated ->
+                LocalCacheStore.saveDiaries(LocalCacheStore.loadDiaries().map { if (it.id == updated.id) updated else it })
+            }
+        } else entry
+
         // 同步更新今日心情至穿戴/健康快照
         val snap = LocalCacheStore.loadWearableSnapshot()
         LocalCacheStore.saveWearableSnapshot(snap.copy(dailyMood = "$moodEmoji ${moodLabel.substringBefore('·')}"))
 
-        entry to createdStar
+        savedEntry to createdStar
     }
 
     suspend fun confirmDiaryMemoryCandidate(diaryId: String, candidate: ExtractedMemoryCandidate): List<MemoryDto> =
@@ -813,6 +832,9 @@ class ConversationRepository(
             )
         }
 
+        fun isRenderableStar(star: StarDto): Boolean =
+            star.id.isNotBlank() && star.summary.isNotBlank()
+
         fun matchesActionHorizon(card: ActionCardDto, horizon: String): Boolean {
             val timingText = "${card.timing.orEmpty()} ${card.duration.orEmpty()} ${card.category.orEmpty()}"
             return when (horizon) {
@@ -826,11 +848,20 @@ class ConversationRepository(
 
     // ==================== 星图全量真接口操作 ====================
     private suspend fun fetchRemoteStarsAllScopes(): List<StarDto> {
-        val activeStars = runCatching { parseStarListCompat(api.starsCompat(isArchivedToSea = false, limit = 200).data) }
-            .getOrElse { runCatching { api.stars(isArchivedToSea = false, limit = 200).data.orEmpty() }.getOrDefault(emptyList()) }
-        val seaStars = runCatching { parseStarListCompat(api.starsCompat(isArchivedToSea = true, limit = 200).data) }
-            .getOrElse { runCatching { api.stars(isArchivedToSea = true, limit = 200).data.orEmpty() }.getOrDefault(emptyList()) }
-        return (activeStars + seaStars).distinctBy { it.id }
+        val pageSize = 200
+        val stars = mutableListOf<StarDto>()
+        var offset = 0
+        while (true) {
+            val response = api.starsCompat(limit = pageSize, offset = offset)
+            val data = checkNotNull(response.data)
+            check(data.isJsonArray || (data.isJsonObject && listOf("items", "stars", "list").any {
+                data.asJsonObject.get(it)?.isJsonArray == true
+            })) { "星野返回格式异常" }
+            val page = parseStarListCompat(data)
+            stars.addAll(page)
+            if (page.size < pageSize) return stars.distinctBy { it.id }
+            offset += page.size
+        }
     }
 
     suspend fun getAllStars(): List<StarDto> = withContext(Dispatchers.IO) {
@@ -838,7 +869,7 @@ class ConversationRepository(
         if (!TokenManager.get().isNullOrBlank()) {
             try {
                 val remote = fetchRemoteStarsAllScopes()
-                if (remote.isNotEmpty()) {
+                run {
                     val localById = local.associateBy { it.id }
                     val mergedRemote = remote.map { r ->
                         val prev = localById[r.id]
@@ -859,24 +890,17 @@ class ConversationRepository(
                             )
                         )
                     }
-                    val remoteIds = mergedRemote.map { it.id }.toSet()
-                    // 当后端已有真实星辰数据时，仅合并本地尚未上云的非演示真实星辰（如手札星），绝不混入 star-* 演示种子星
-                    val remoteSessions = mergedRemote.mapNotNull { it.sessionId }.toSet()
-                    val realLocalOnly = local.filter {
-                        it.id !in remoteIds && !it.isDemo && it.sessionId !in remoteSessions &&
-                            (it.id.startsWith("local-chat-") || it.id.startsWith("star-"))
-                    }
-                    val merged = mergedRemote + realLocalOnly
+                    val merged = mergedRemote.filter(::isRenderableStar)
                     LocalCacheStore.saveStars(merged)
                     return@withContext merged
                 }
-            } catch (_: Exception) {}
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                return@withContext local.filter { isRenderableStar(it) && !it.isDemo && it.userId == TokenManager.userId() }
+            }
         }
-        val realNonDemo = local.filter { !it.isDemo }
-        if (realNonDemo.isNotEmpty() && !TokenManager.isDemoMode()) {
-            return@withContext realNonDemo
-        }
-        local
+        local.filter { isRenderableStar(it) && TokenManager.isDemoMode() && it.isDemo }
     }
 
     /**

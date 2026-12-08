@@ -788,26 +788,26 @@
     </div>
 
     <div class="guide-tabs" id="guide-tabs">
-      <button class="guide-tab active" type="button" onclick="switchGuideTab(0)">初衷与凝星</button>
+      <button class="guide-tab active" type="button" onclick="switchGuideTab(0)">记录怎么同步</button>
       <button class="guide-tab" type="button" onclick="switchGuideTab(1)">四象二十八宿</button>
       <button class="guide-tab" type="button" onclick="switchGuideTab(2)">五志六色</button>
       <button class="guide-tab" type="button" onclick="switchGuideTab(3)">操作与联动</button>
     </div>
 
     <div class="guide-body" id="guide-body">
-      <!-- 1. 设计初衷与凝星 -->
+      <!-- 1. 设计记录怎么同步 -->
       <div class="guide-panel active">
         <div class="guide-lead">
           <strong>星野是什么：</strong>把每一次与白泽的倾谈或随心手札，凝结成一颗专属「记忆星辰」，用星盘直观记录你的长期生活轨迹与情绪变化。
         </div>
         <div class="guide-grid-3">
           <div class="guide-item">
-            <div class="guide-item-title">① 伴聊手动凝星</div>
-            <div class="guide-item-desc">对话舱点击右上角「凝星」才会归档，不点不自动归档，保护记录可控性。</div>
+            <div class="guide-item-title">① 保存对话</div>
+            <div class="guide-item-desc">在首页伴聊或对话舱点击「保存」，可同步对话到星野。</div>
           </div>
           <div class="guide-item">
             <div class="guide-item-title">② 随心手札</div>
-            <div class="guide-item-desc">记录图文、语音手札时勾选同步凝星，手札即会化作星辰落入星盘。</div>
+            <div class="guide-item-desc">写完手札后点击「保存」，所选心情决定星辰颜色。</div>
           </div>
           <div class="guide-item">
             <div class="guide-item-title">③ 桌面白泽摆件</div>
@@ -1090,7 +1090,7 @@ function isArchived(s) { return !!(s.is_archived_to_sea || s.isArchivedToSea); }
 function isFav(s) { return !!(s.is_favorite || s.isFavorite); }
 function starSymbolOf(s) { return isClassified(s) ? (s.four_symbol || s.fourSymbol) : ''; }
 function starHostOf(s) { return isClassified(s) ? (s.star_host || s.starHost) : ''; }
-function starColorKey(s) { return isClassified(s) ? s.color : ''; }
+function starColorKey(s) { return EMOTION_COLORS[s.color] ? s.color : ''; }
 function isClassified(s) {
   const symbol = SYMBOLS[s.four_symbol || s.fourSymbol];
   const host = s.star_host || s.starHost;
@@ -1401,7 +1401,7 @@ function renderDome() {
     keys.forEach((ck, i) => {
       const baseA = (i * 60 - 90) * Math.PI / 180;
       const cx = Math.cos(baseA) * 190, cy = Math.sin(baseA) * 190;
-      const list = activeStars.filter(s => starColorKey(s) === ck);
+      const list = allStars.filter(s => !isArchived(s) && starColorKey(s) === ck);
       if (state.onlyLit && list.length === 0) return;
       html += renderEmotionSpiritOrb(ck, cx, cy, list.length, i);
     });
@@ -1924,7 +1924,7 @@ function renderHostCluster() {
 
   if (hostStars.length === 0) {
     html += `<text x="275" y="192" text-anchor="middle" fill="#c6e2f8" font-size="15.5">「${escHtml(state.currentHost)}」尚待落星</text>
-             <text x="275" y="218" text-anchor="middle" fill="rgba(165,204,234,0.78)" font-size="12">在【灵境】与白泽倾谈后点击「凝星」即可点亮此宿</text>`;
+             <text x="275" y="218" text-anchor="middle" fill="rgba(165,204,234,0.78)" font-size="12">保存对话或手札后，可在星野查看记录</text>`;
     svg.innerHTML = html;
     document.getElementById('star-detail-drawer').classList.remove('open');
     return;

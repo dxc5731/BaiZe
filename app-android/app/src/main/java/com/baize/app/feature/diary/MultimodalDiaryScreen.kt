@@ -25,6 +25,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -147,16 +148,18 @@ import kotlin.math.sin
 private data class DiaryMoodOption(
     val label: String,
     val colorKey: String,
-    val emotionType: String
+    val emotionType: String,
+    val colorName: String,
+    val tint: Color
 )
 
 private val DIARY_MOODS = listOf(
-    DiaryMoodOption(label = "开心", colorKey = "danzhu", emotionType = "xi"),
-    DiaryMoodOption(label = "平静", colorKey = "wenyu", emotionType = "he"),
-    DiaryMoodOption(label = "专注", colorKey = "hupo", emotionType = "si"),
-    DiaryMoodOption(label = "低落", colorKey = "shuangyue", emotionType = "you"),
-    DiaryMoodOption(label = "烦闷", colorKey = "cangdai", emotionType = "nu"),
-    DiaryMoodOption(label = "疲惫", colorKey = "xuanming", emotionType = "kong")
+    DiaryMoodOption("喜", "danzhu", "xi", "丹朱色", Color(0xFFD76562)),
+    DiaryMoodOption("怒", "cangdai", "nu", "苍黛青", Color(0xFF469389)),
+    DiaryMoodOption("思", "hupo", "si", "琥珀黄", Color(0xFFD39A38)),
+    DiaryMoodOption("忧", "shuangyue", "you", "霜月白", Color(0xFFA0ACC3)),
+    DiaryMoodOption("恐", "xuanming", "kong", "玄冥蓝", Color(0xFF5A75AB)),
+    DiaryMoodOption("和", "wenyu", "he", "温玉莹", Color(0xFF79AE82))
 )
 
 private data class PaperThemeSpec(
@@ -178,13 +181,13 @@ private val PRESET_SCENE_TAGS = listOf(
 private fun resolveMoodOption(emotionType: String?, colorKey: String?): DiaryMoodOption {
     return DIARY_MOODS.firstOrNull { it.emotionType == emotionType }
         ?: DIARY_MOODS.firstOrNull { it.colorKey == colorKey }
-        ?: DIARY_MOODS[1]
+        ?: DIARY_MOODS.last()
 }
 
 @Composable
 fun MultimodalDiaryScreen(
     onBack: () -> Unit,
-    onNavigateToStarfield: () -> Unit = {},
+    onNavigateToStarfield: (String?) -> Unit = {},
     initialEntry: DiaryEntryDto? = null
 ) {
     val scope = rememberCoroutineScope()
@@ -249,12 +252,7 @@ fun MultimodalDiaryScreen(
                             BaizeToast.show("已存入长期记忆")
                         }
                     },
-                    onJumpStarfield = { starHost ->
-                        if (!starHost.isNullOrBlank()) {
-                            LocalCacheStore.setPendingStarfieldSearchQuery(starHost)
-                        }
-                        onNavigateToStarfield()
-                    }
+                    onJumpStarfield = onNavigateToStarfield
                 )
             } else {
                 ImmersiveDiaryEditorView(
@@ -272,10 +270,8 @@ fun MultimodalDiaryScreen(
                         refreshDiaries()
                         inEditorMode = false
                         editingDiary = null
-                        if (createdStar != null && !createdStar.starHost.isNullOrBlank()) {
+                        if (createdStar != null) {
                             newlyCondensedStar = createdStar
-                        } else {
-                            BaizeToast.show("已保存")
                         }
                     }
                 )
@@ -361,7 +357,7 @@ fun MultimodalDiaryScreen(
                     }
                     Spacer(Modifier.height(10.dp))
                     Text(
-                        text = "「${star.title}」 · ${star.starHost.orEmpty()}",
+                        text = "「${star.title}」 · ${star.starHost ?: "未归宿"}",
                         fontSize = 13.5.sp,
                         fontWeight = FontWeight.Medium,
                         color = palette.accent
@@ -378,12 +374,8 @@ fun MultimodalDiaryScreen(
                     Spacer(Modifier.height(18.dp))
                     Button(
                         onClick = {
-                            val host = star.starHost
                             newlyCondensedStar = null
-                            if (!host.isNullOrBlank()) {
-                                LocalCacheStore.setPendingStarfieldSearchQuery(host)
-                            }
-                            onNavigateToStarfield()
+                            onNavigateToStarfield(star.id)
                         },
                         shape = RoundedCornerShape(999.dp),
                         colors = ButtonDefaults.buttonColors(
@@ -641,7 +633,7 @@ private fun DiaryTimelineListView(
                         onClick = { onOpenDiary(diary) },
                         onDelete = { onRequestDelete(diary) },
                         onConfirmMemory = { cand -> onConfirmMemory(diary.id, cand) },
-                        onClickStarHost = { onJumpStarfield(diary.starHost) }
+                        onClickStarHost = { onJumpStarfield(diary.starId) }
                     )
                 }
             }
@@ -863,14 +855,13 @@ private fun ImmersiveDiaryEditorView(
     var selectedMood by remember(initialEntry) {
         mutableStateOf(
             if (initialEntry != null) resolveMoodOption(initialEntry.emotionType, initialEntry.color)
-            else DIARY_MOODS[1]
+            else DIARY_MOODS.last()
         )
     }
     var paperThemeKey by remember(initialEntry) {
         val raw = initialEntry?.paperTheme ?: "white"
         mutableStateOf(if (raw == "warm" || raw == "cyan") raw else "white")
     }
-    var condenseToStar by remember(initialEntry) { mutableStateOf(true) }
     var saving by remember { mutableStateOf(false) }
 
     val tags = remember(initialEntry) {
@@ -1267,32 +1258,6 @@ private fun ImmersiveDiaryEditorView(
 
             Spacer(Modifier.weight(1f))
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .height(32.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(if (condenseToStar) palette.chipSelectedBg else palette.chipBg)
-                    .clickable { condenseToStar = !condenseToStar }
-                    .padding(horizontal = 10.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.AutoAwesome,
-                    contentDescription = null,
-                    tint = if (condenseToStar) palette.accent else palette.inkMuted,
-                    modifier = Modifier.size(13.dp)
-                )
-                Spacer(Modifier.width(4.dp))
-                Text(
-                    text = "同步星野",
-                    fontSize = 12.sp,
-                    fontWeight = if (condenseToStar) FontWeight.Medium else FontWeight.Normal,
-                    color = if (condenseToStar) palette.accent else palette.inkMuted
-                )
-            }
-
-            Spacer(Modifier.width(8.dp))
-
             Box(
                 modifier = Modifier
                     .height(34.dp)
@@ -1307,7 +1272,7 @@ private fun ImmersiveDiaryEditorView(
                         }
                         saving = true
                         scope.launch {
-                            val (savedEntry, star) = repo.saveDiaryAndCondenseToStar(
+                            val (savedEntry, star) = repo.saveDiary(
                                 context = context,
                                 existingId = initialEntry?.id,
                                 title = title,
@@ -1319,10 +1284,12 @@ private fun ImmersiveDiaryEditorView(
                                 paperTheme = paperThemeKey,
                                 tags = tags.toList(),
                                 checklist = checklist.filter { it.text.isNotBlank() },
-                                mediaItems = mediaItems.toList(),
-                                condenseToStar = condenseToStar
+                                mediaItems = mediaItems.toList()
                             )
                             saving = false
+                            if (savedEntry.starId == null) {
+                                BaizeToast.show("已保存到本机。联网后重新保存可同步到星野")
+                            }
                             onSaved(savedEntry, star)
                         }
                     }
@@ -1358,9 +1325,14 @@ private fun ImmersiveDiaryEditorView(
                             .clip(RoundedCornerShape(14.dp))
                             .background(if (isSelected) palette.chipSelectedBg else Color.Transparent)
                             .clickable { selectedMood = m }
-                            .padding(horizontal = 9.dp, vertical = 7.dp)
+                            .padding(horizontal = 3.dp, vertical = 7.dp)
                     ) {
-                        CuteMoodOrbIcon(moodKey = m.emotionType, size = 28.dp)
+                        Box(
+                            modifier = Modifier.size(34.dp).border(1.5.dp, m.tint, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CuteMoodOrbIcon(moodKey = m.emotionType, size = 28.dp)
+                        }
                         Spacer(Modifier.height(4.dp))
                         Text(
                             text = m.label,
@@ -1368,6 +1340,7 @@ private fun ImmersiveDiaryEditorView(
                             fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                             color = if (isSelected) palette.accent else palette.inkMuted
                         )
+                        Text(m.colorName, fontSize = 9.sp, color = palette.inkMuted, maxLines = 1)
                     }
                 }
             }

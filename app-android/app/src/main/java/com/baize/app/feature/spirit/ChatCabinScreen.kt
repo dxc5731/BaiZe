@@ -188,7 +188,6 @@ fun ChatCabinScreen(
 
     var streaming by remember { mutableStateOf(false) }
     var streamJob by remember { mutableStateOf<Job?>(null) }
-    var showCondenseConfirm by remember { mutableStateOf(false) }
     var condensing by remember { mutableStateOf(false) }
     var celebratingStar by remember { mutableStateOf<StarDto?>(null) }
 
@@ -353,7 +352,7 @@ fun ChatCabinScreen(
     }
 
     BackHandler {
-        if (celebratingStar != null) return@BackHandler
+        if (celebratingStar != null || condensing) return@BackHandler
         if (drawerState.isOpen) {
             scope.launch { drawerState.close() }
             return@BackHandler
@@ -363,6 +362,30 @@ fun ChatCabinScreen(
         BaizeTtsManager.stop()
         persistCurrentConversation()
         onBackKeepDraft()
+    }
+
+    fun saveConversation() {
+        condensing = true
+        BaizeTtsManager.stop()
+        scope.launch {
+            val result = repo.saveConversation(sessionId, messages.toList())
+            if (result.isFailure) {
+                condensing = false
+                persistCurrentConversation()
+                BaizeToast.show("对话已保留。请重试未发送的消息，或联网后再次保存")
+                return@launch
+            }
+            val star = result.getOrNull()
+            persistCurrentConversation(isCondensedOverride = star != null, condensedStar = star)
+            LocalCacheStore.setActiveConversationId(null)
+            condensing = false
+            if (star != null) {
+                celebratingStar = star
+            } else {
+                BaizeToast.show("对话已保存")
+                onBackKeepDraft()
+            }
+        }
     }
 
     fun sendOrRetry(
@@ -747,7 +770,7 @@ fun ChatCabinScreen(
                     .statusBarsPadding()
                     .imePadding()
             ) {
-                // 1. 极简防误触顶栏（最左仅放返回键 ← | 弹性留白彻底隔开 | 右侧：中医 + 音色胶囊 + 播报 + 凝星）
+                // 1. 极简防误触顶栏（最左仅放返回键 ← | 弹性留白彻底隔开 | 右侧：中医 + 音色胶囊 + 播报 + 保存）
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
@@ -857,12 +880,12 @@ fun ChatCabinScreen(
                     }
 
                     TextButton(
-                        onClick = { showCondenseConfirm = true },
+                        onClick = { saveConversation() },
                         enabled = hasUserTurns && !streaming && !condensing && celebratingStar == null,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
                     ) {
                         Text(
-                            text = if (condensing) "凝星中" else "凝星",
+                            text = if (condensing) "保存中" else "保存",
                             color = if (hasUserTurns && !streaming) MinimalChatPalette.HazeIndigo else MinimalChatPalette.InkMuted.copy(alpha = 0.45f),
                             fontFamily = FontFamily.SansSerif,
                             fontWeight = FontWeight.SemiBold,
@@ -937,7 +960,7 @@ fun ChatCabinScreen(
                                 )
                                 Spacer(Modifier.height(6.dp))
                                 Text(
-                                    text = "左缘右滑或双击查看历史 · 聊完可点「凝星」",
+                                    text = "左缘右滑或双击查看历史 · 聊完可点「保存」",
                                     color = MinimalChatPalette.InkMuted,
                                     fontFamily = FontFamily.SansSerif,
                                     fontSize = 12.sp,
@@ -1208,7 +1231,7 @@ fun ChatCabinScreen(
             }
             }
 
-            // 6. 凝星飞星过渡动效（~650ms 金色星尘向中心汇聚闪烁）
+            // 6. 保存飞星过渡动效（~650ms 金色星尘向中心汇聚闪烁）
             celebratingStar?.let { star ->
                 CondenseStardustCelebrationOverlay(
                     star = star,
@@ -1505,7 +1528,7 @@ fun ChatCabinScreen(
         BaizeGlassAlertDialog(
             onDismissRequest = { deletingConvMeta = null },
             title = "删除这段对话？",
-            subtitle = "将从本地对话历史中移除「${targetMeta.title}」${if (targetMeta.isCondensed) "（已凝结在星野中的星辰不受影响）" else ""}。",
+            subtitle = "将从本地对话历史中移除「${targetMeta.title}」${if (targetMeta.isCondensed) "（已同步到星野的记录不受影响）" else ""}。",
             confirmText = "删除",
             dismissText = "保留",
             isDestructive = true,
@@ -1528,44 +1551,6 @@ fun ChatCabinScreen(
         )
     }
 
-    // 手动凝星二次确认弹窗（统一国风玉白毛玻璃弹窗）
-    if (showCondenseConfirm) {
-        BaizeGlassAlertDialog(
-            onDismissRequest = { if (!condensing) showCondenseConfirm = false },
-            title = "完成凝星",
-            subtitle = "本次对话将归档为一颗星辰存入星野，并保留在左侧历史对话中供随时回看或续聊。",
-            confirmText = if (condensing) "凝星中…" else "完成凝星",
-            dismissText = if (condensing) null else "继续聊",
-            confirmEnabled = !condensing,
-            onConfirm = {
-                condensing = true
-                BaizeTtsManager.stop()
-                scope.launch {
-                    // 备份各历史会话消息以防 closeAndCondenseStar 内部 clearAllSync 误清多会话记录
-                    val currentSnap = messages.toList()
-                    val historyBackup = conversations.associate { c ->
-                        c.id to LocalCacheStore.loadConversationMessages(c.id)
-                    }
-                    val star = repo.closeAndCondenseStar(sessionId, currentSnap)
-                    historyBackup.forEach { (cid, list) ->
-                        if (cid != currentConvId && list.isNotEmpty()) {
-                            LocalCacheStore.saveConversationMessages(cid, list)
-                        }
-                    }
-                    persistCurrentConversation(isCondensedOverride = true, condensedStar = star)
-                    LocalCacheStore.setActiveConversationId(null)
-                    condensing = false
-                    showCondenseConfirm = false
-                    if (star != null && !star.starHost.isNullOrBlank() && star.summary.isNotBlank()) {
-                        celebratingStar = star
-                    } else {
-                        BaizeToast.show("对话已保存")
-                        onBackKeepDraft()
-                    }
-                }
-            }
-        )
-    }
 }
 
 /**
@@ -1627,7 +1612,7 @@ private fun CondenseStardustCelebrationOverlay(
                 )
             }
 
-            // 中心凝星耀斑与十字星芒
+            // 中心保存耀斑与十字星芒
             val coreScale = if (p < 0.7f) (p / 0.7f) else (1f + (p - 0.7f) * 0.9f)
             val coreRadius = 38.dp.toPx() * coreScale
             drawCircle(
@@ -2240,7 +2225,7 @@ private fun ConversationHistoryDrawerSheet(
                                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                                         Icon(
                                                             imageVector = Icons.Default.AutoAwesome,
-                                                            contentDescription = "已凝星",
+                                                            contentDescription = "已同步至星野",
                                                             tint = MinimalChatPalette.WarmAmber,
                                                             modifier = Modifier.size(10.dp)
                                                         )

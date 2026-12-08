@@ -174,7 +174,7 @@ fun StarfieldScreen(
         }
     }
 
-    // 桌搭凝星等服务端 star_created 事件实时推送时自动拉取最新 getAllStars 并刷新星野
+    // 桌搭保存等服务端 star_created 事件实时推送时自动拉取最新 getAllStars 并刷新星野
     LaunchedEffect(Unit) {
         BaizeRealtimeClient.starCreatedEvents.collect {
             val latestStars = repo.getAllStars()

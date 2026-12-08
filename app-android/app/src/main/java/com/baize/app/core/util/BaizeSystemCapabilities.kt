@@ -770,7 +770,7 @@ object ReportExportHelper {
         val mainTitle = "身心健康报告 · ${payload.periodLabel}"
         canvas.drawText(mainTitle, 60f, y, titlePaint)
         y += 44f
-        canvas.drawText("生成日期 $dateStr  ·  凝星 ${payload.starCount} 颗  ·  随记 ${payload.diaryCount} 篇", 60f, y, subPaint)
+        canvas.drawText("生成日期 $dateStr  ·  星辰 ${payload.starCount} 颗  ·  随记 ${payload.diaryCount} 篇", 60f, y, subPaint)
         y += 42f
 
         drawDivider(y + 4f)

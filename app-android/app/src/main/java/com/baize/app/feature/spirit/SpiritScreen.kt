@@ -24,6 +24,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import com.baize.app.ui.components.BaizeGlassAlertDialog
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -149,7 +150,8 @@ fun SpiritScreen(
     onResumeLatestChat: () -> Unit = onOpenChat,
     onOpenDiary: () -> Unit = {},
     onNavigateToLingjingDevices: () -> Unit = {},
-    onStarCondensedToStarfield: () -> Unit = {},
+    onStarCondensedToStarfield: (String) -> Unit = {},
+    onInlineCondensed: (StarDto) -> Unit = {},
     onInlineChatActiveChanged: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -174,6 +176,7 @@ fun SpiritScreen(
     var inlineConvId by remember { mutableStateOf<String?>(null) }
     var inlineRemoteSessionId by remember { mutableStateOf("local-draft-session") }
     var inlineStreaming by remember { mutableStateOf(false) }
+    var inlineCondensing by remember { mutableStateOf(false) }
     var inlineStreamJob by remember { mutableStateOf<Job?>(null) }
     val inlineListState = rememberLazyListState()
 
@@ -230,7 +233,7 @@ fun SpiritScreen(
     val telemetry by BaizeRealtimeClient.deviceTelemetry.collectAsState()
     val audioState by FiveToneAudioEngine.state.collectAsState()
 
-    fun persistInlineConversation() {
+    fun persistInlineConversation(star: StarDto? = null) {
         val convId = inlineConvId ?: return
         val validMsgs = inlineMessages.filter {
             (it.role == "user" || it.role == "assistant") && it.content.isNotBlank()
@@ -257,9 +260,9 @@ fun SpiritScreen(
             preview = previewText,
             createdAt = existing?.createdAt ?: validMsgs.first().createdAt.ifBlank { now },
             updatedAt = now,
-            isCondensed = existing?.isCondensed ?: false,
-            starId = existing?.starId,
-            starHost = existing?.starHost
+            isCondensed = star != null || existing?.isCondensed == true,
+            starId = star?.id ?: existing?.starId,
+            starHost = star?.starHost ?: existing?.starHost
         )
         val normalizedMsgs = validMsgs.map { msg ->
             msg.copy(
@@ -316,9 +319,29 @@ fun SpiritScreen(
         }
     }
 
+    fun saveConversation() {
+        inlineCondensing = true
+        BaizeTtsManager.stop()
+        scope.launch {
+            val result = repo.saveConversation(inlineRemoteSessionId, inlineMessages.toList())
+            inlineCondensing = false
+            if (result.isFailure) {
+                persistInlineConversation()
+                BaizeToast.show("对话已保留。请重试未发送的消息，或联网后再次保存")
+                return@launch
+            }
+            val star = result.getOrNull()
+            persistInlineConversation(star)
+            collapseInlineChat()
+            LocalCacheStore.setActiveConversationId(null)
+            if (star != null) onInlineCondensed(star)
+            else BaizeToast.show("对话已保存")
+        }
+    }
+
     fun sendInlineMessage(rawText: String, existingFailedUserIndex: Int? = null) {
         val clean = rawText.trim()
-        if (clean.isEmpty() || inlineStreaming) return
+        if (clean.isEmpty() || inlineStreaming || inlineCondensing) return
 
         val activeConvId = inlineConvId ?: "conv-${UUID.randomUUID().toString().take(8)}".also {
             inlineConvId = it
@@ -703,6 +726,11 @@ fun SpiritScreen(
                                 modifier = Modifier.size(15.dp)
                             )
                         }
+                        if (!inlineStreaming && inlineMessages.any { it.role == "user" }) {
+                            TextButton(onClick = { saveConversation() }, enabled = !inlineCondensing) {
+                                Text(if (inlineCondensing) "保存中" else "保存", fontSize = 12.sp)
+                            }
+                        }
                         if (!inlineStreaming) {
                             Box(
                                 modifier = Modifier
@@ -1039,7 +1067,7 @@ fun SpiritScreen(
                                     )
                                     Spacer(Modifier.height(2.dp))
                                     Text(
-                                        text = "无缝接续当前对话 · 支持传图 / 中医建议 / 凝星归档 ▸",
+                                        text = "无缝接续当前对话 · 支持传图 / 中医建议 / 保存对话 ▸",
                                         color = BaizeColors.AccentText,
                                         fontFamily = FontFamily.Serif,
                                         fontSize = 11.5.sp
@@ -1213,11 +1241,10 @@ fun SpiritScreen(
             )
         }
 
-        // 凝星完成后的清透加强玻璃弹窗
         condensedToastStar?.let { star ->
             GlassModalDialog(onDismiss = onDismissCondensedToast) {
                 Text(
-                    "星辰已凝结入宿",
+                    "已同步至星野",
                     color = BaizeColors.InkPrimary,
                     fontFamily = FontFamily.Serif,
                     fontWeight = FontWeight.SemiBold,
@@ -1226,7 +1253,7 @@ fun SpiritScreen(
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "「${star.title}」已归入【${symbolLabel(star.fourSymbol)} · ${star.starHost ?: "心宿"}】",
+                    "「${star.title}」 · ${star.starHost ?: "未归宿"}",
                     color = BaizeColors.AccentText,
                     fontFamily = FontFamily.Serif,
                     fontSize = 14.sp
@@ -1242,7 +1269,7 @@ fun SpiritScreen(
                         .background(BaizeColors.TealAction)
                         .clickable {
                             onDismissCondensedToast()
-                            onStarCondensedToStarfield()
+                            onStarCondensedToStarfield(star.id)
                         }
                         .padding(horizontal = 22.dp),
                     contentAlignment = Alignment.Center

@@ -67,8 +67,11 @@ class SseFrameAccumulator {
                 }
                 "response_meta" -> {
                     val expr = json.optString("expression").ifBlank { null }
-                    val cardId = if (json.isNull("action_card_id")) null else json.optString("action_card_id").ifBlank { null }
-                    val safety = json.optBoolean("is_safety_alert", false) ||
+                    val cardId = listOf("action_card_id", "action_card_code").firstNotNullOfOrNull { key ->
+                        if (json.isNull(key)) null else json.optString(key).trim().ifBlank { null }
+                    }
+                    val safety = json.optBoolean("safety_intercepted", false) ||
+                        json.optBoolean("is_safety_alert", false) ||
                         json.optBoolean("safety_flag", false) ||
                         json.optString("risk_level").equals("red_flag", ignoreCase = true)
                     val tone = if (json.isNull("five_tone_code")) null else json.optString("five_tone_code").ifBlank { null }

@@ -3468,7 +3468,7 @@ private fun HealthReportDetailPage(
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "凝星 ${reportStars.size} 颗 · 手札 ${reportDiaries.size} 篇 · 慢呼吸 ${breathingLogs.size} 次",
+                            text = "星辰 ${reportStars.size} 颗 · 手札 ${reportDiaries.size} 篇 · 慢呼吸 ${breathingLogs.size} 次",
                             fontSize = 11.5.sp,
                             color = BaizeColors.InkMuted,
                             fontFamily = FontFamily.SansSerif,
@@ -4269,34 +4269,7 @@ private fun WellnessArticleReaderPage(
 
     PureWhiteFullScreenPage(
         title = "养生精读",
-        onBack = onBack,
-        rightAction = {
-            Surface(
-                onClick = handleCopyFullArticle,
-                shape = RoundedCornerShape(999.dp),
-                color = SkyTint.paleSurface
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.ContentCopy,
-                        contentDescription = "复制全文",
-                        tint = SkyTint.ink,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Text(
-                        text = "复制全文",
-                        fontSize = 12.sp,
-                        fontFamily = ModernMediumFont,
-                        color = SkyTint.ink,
-                        maxLines = 1
-                    )
-                }
-            }
-        }
+        onBack = onBack
     ) {
         Column(
             modifier = Modifier

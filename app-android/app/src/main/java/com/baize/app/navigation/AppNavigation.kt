@@ -209,7 +209,8 @@ fun AppNavigation() {
         LingjingWatercolorBackground {
             MultimodalDiaryScreen(
                 onBack = { route = prevMainTab },
-                onNavigateToStarfield = {
+                onNavigateToStarfield = { starId ->
+                    returnToStarId = starId
                     route = prevMainTab
                     requestEnterStarfield(prevMainTab)
                 }
@@ -253,7 +254,9 @@ fun AppNavigation() {
                         homeInlineChatActive = false
                         route = "lingjing"
                     },
-                    onStarCondensedToStarfield = {
+                    onInlineCondensed = { condensedToastStar = it },
+                    onStarCondensedToStarfield = { starId ->
+                        returnToStarId = starId
                         homeInlineChatActive = false
                         requestEnterStarfield("companion")
                     },
