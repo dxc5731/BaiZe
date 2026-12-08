@@ -76,7 +76,7 @@ class StarArchiveWorkflow:
             source=req.source,
             star_time=req.client_time or utcnow(),
             classic_note=get_classic_note("xuanwu", "壁", "wenyu"),
-            care_note="本次凝星已按温和默认归档保留，建议放松肩颈、喝杯温水休整片刻。",
+            care_note="本次对话已保存，建议放松肩颈、喝杯温水休整片刻。",
         )
 
     async def _run_llm(self, req: WF2Input) -> WF2Result:

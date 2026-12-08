@@ -12,6 +12,7 @@ class StarOut(BaseModel):
     id: str
     user_id: str
     session_id: str | None = None
+    source: str | None = None
     title: str
     summary: str
     four_symbol: str | None = None

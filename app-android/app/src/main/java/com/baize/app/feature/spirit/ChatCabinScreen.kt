@@ -400,7 +400,7 @@ fun ChatCabinScreen(
                 else "发来 ${attachedLocalUris.size} 张图片，一起看看吧"
             } else ""
         }
-        if (clean.isEmpty() || streaming) return
+        if (clean.isEmpty() || streaming || condensing) return
 
         val effectiveUris: List<String>
         val userIndex: Int
@@ -471,6 +471,10 @@ fun ChatCabinScreen(
                 uploadedImageUrls = uploadedUrls,
                 triggerSource = triggerSource
             ).collect { chunk ->
+                chunk.remoteSessionId?.let {
+                    sessionId = it
+                    return@collect
+                }
                 if (chunk.isOfflineQueued) {
                     offlineFailed = true
                     if (userIndex in messages.indices) {

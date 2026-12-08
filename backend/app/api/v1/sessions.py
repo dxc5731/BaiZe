@@ -99,6 +99,14 @@ async def current_session(user=Depends(get_current_user), db: AsyncSession = Dep
     return ApiResponse(data=SessionOut.model_validate(session) if session else None)
 
 
+@router.get("/{session_id}", response_model=ApiResponse[SessionOut])
+async def get_session(session_id: str, user=Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    session = await db.get(ConversationSession, session_id)
+    if session is None or session.user_id != user.id:
+        raise HTTPException(status_code=404, detail="会话不存在")
+    return ApiResponse(data=SessionOut.model_validate(session))
+
+
 @router.post("/{session_id}/close", response_model=ApiResponse[dict])
 async def close_session(
     session_id: str,
@@ -106,8 +114,13 @@ async def close_session(
     user=Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    session = await db.get(ConversationSession, session_id)
-    if session is None or session.user_id != user.id:
+    session = await db.scalar(
+        select(ConversationSession).where(
+            ConversationSession.id == session_id,
+            ConversationSession.user_id == user.id,
+        ).with_for_update()
+    )
+    if session is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="会话不存在")
 
     # 幂等：同一会话只凝一颗星；重复关闭返回原记录 ID

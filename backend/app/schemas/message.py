@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, field_validator
 
 
 class MessageOut(BaseModel):
@@ -13,6 +13,13 @@ class MessageOut(BaseModel):
     role: str
     content: str
     created_at: datetime
+    attachments: list[str] | None = None
+
+    @field_validator("attachments", mode="before")
+    @classmethod
+    def attachment_urls(cls, value):
+        urls = (item.get("url") if isinstance(item, dict) else item for item in (value or []))
+        return [url for url in urls if isinstance(url, str) and url] or None
 
 
 class SendMessageRequest(BaseModel):
@@ -30,6 +37,18 @@ class SendMessageRequest(BaseModel):
     device_context: dict[str, Any] | None = None
     multimodal: dict[str, Any] | None = None
     client_time: datetime | None = None
+
+    @field_validator("trigger_source", mode="before")
+    @classmethod
+    def normalize_client_trigger(cls, value):
+        return {"normal": "chat", "companion_inline": "chat", "hd_capture": "hd_capture_followup"}.get(value, value)
+
+    @field_validator("attachments", mode="before")
+    @classmethod
+    def normalize_client_attachments(cls, value):
+        if not isinstance(value, list):
+            return value
+        return [{"type": "image", "url": item} if isinstance(item, str) else item for item in value]
 
 
 class SendMessageResponse(BaseModel):

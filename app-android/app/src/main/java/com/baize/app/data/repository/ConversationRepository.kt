@@ -186,6 +186,7 @@ class ConversationRepository(
         val isSafetyAlert: Boolean = false,
         val fiveToneCode: String? = null,
         val assistantMessageId: String? = null,
+        val remoteSessionId: String? = null,
         val errorMessage: String? = null,
         val isOfflineQueued: Boolean = false
     )
@@ -222,7 +223,10 @@ class ConversationRepository(
                     // 若原会话已被后端 12 分钟巡检或续谈闭合（400/404），自动重开 active_draft 会话无缝续聊
                     if (e.code() == 400 || e.code() == 404) {
                         val reopened = createRemoteSessionCompat("app")
-                        if (reopened != null) api.sendMessageStream(reopened.id, reqBody) else throw e
+                        if (reopened == null) throw e
+                        api.sendMessageStream(reopened.id, reqBody).also {
+                            emit(StreamChunk(remoteSessionId = reopened.id))
+                        }
                     } else {
                         throw e
                     }
@@ -289,7 +293,7 @@ class ConversationRepository(
                     StreamChunk(
                         done = true,
                         isOfflineQueued = true,
-                        errorMessage = "当前网络不可用，消息已暂存本地，恢复联网后可自动重发"
+                        errorMessage = "当前网络不可用，消息已暂存本地，联网后可重试"
                     )
                 )
                 return@flow
@@ -425,7 +429,7 @@ class ConversationRepository(
                         uploadSample(bytes, "diary_${backendKind}_${System.currentTimeMillis()}.$ext", backendKind)
                     } else null
                 }.getOrNull()
-                item.copy(remoteUrl = uploadedUrl)
+                item.copy(remoteUrl = uploadedUrl?.takeUnless { it.startsWith("local://") })
             }
         }
 
@@ -490,7 +494,7 @@ class ConversationRepository(
                 val star = checkNotNull(api.syncMultimodalDiary(DiarySyncRequest(
                     clientDiaryId = archiveRequestId, title = safeTitle.take(64), content = text,
                     moodColor = colorKey, emotionType = emotionType, tags = tags,
-                    mediaUrls = syncedMedia.mapNotNull { it.remoteUrl }.distinct()
+                    mediaUrls = syncedMedia.mapNotNull { it.remoteUrl?.takeUnless { url -> url.startsWith("local://") } }.distinct()
                 )).data)
                 normalizeStar(star.copy(source = "diary", sourceChannel = "diary", mediaItems = syncedMedia))
                     .takeIf(::isRenderableStar)

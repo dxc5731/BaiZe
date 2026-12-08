@@ -1,14 +1,16 @@
 from datetime import datetime, timezone
 from typing import Literal
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_db
-from app.models.base import ConversationSession, Message, Star, User
+from app.models.base import ConversationSession, Message, Star, UploadedFile, User
 from app.schemas.common import ApiResponse
 from app.schemas.star import StarOut
 
@@ -59,13 +61,22 @@ async def archive_diary(
     if existing is not None:
         return _existing_diary(existing, user.id)
 
+    media_paths = {urlsplit(url).path for url in payload.media_urls}
+    if media_paths:
+        owned_paths = set(await db.scalars(select(UploadedFile.url).where(
+            UploadedFile.user_id == user.id, UploadedFile.url.in_(media_paths),
+            UploadedFile.kind.in_(("image", "voice")),
+        )))
+        if owned_paths != media_paths:
+            raise HTTPException(status_code=422, detail="手札附件不可用")
+
     now = datetime.now(timezone.utc)
     session = ConversationSession(user_id=user.id, source="diary", status="closed", closed_at=now)
     db.add(session)
     await db.flush()
     db.add(Message(
         session_id=session.id, user_id=user.id, role="user", content=text or title,
-        attachments=payload.media_urls or None,
+        attachments=sorted(media_paths) or None,
     ))
     star = Star(
         id=star_id, user_id=user.id, session_id=session.id, source="diary",

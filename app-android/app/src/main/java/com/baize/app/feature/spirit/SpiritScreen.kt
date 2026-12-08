@@ -393,6 +393,10 @@ fun SpiritScreen(
                 uploadedImageUrls = emptyList(),
                 triggerSource = "companion_inline"
             ).collect { chunk ->
+                chunk.remoteSessionId?.let {
+                    inlineRemoteSessionId = it
+                    return@collect
+                }
                 if (chunk.isOfflineQueued) {
                     offlineFailed = true
                     if (userIndex in inlineMessages.indices) {
