@@ -1,0 +1,402 @@
+{
+  "contract_version": "1.0.0",
+  "wf1_input_minimal": {
+    "request_id": "req-20261202-0000",
+    "user_id": "b1f0c2e4-1111-4444-8888-000000000001",
+    "session_id": "5d7a9b31-2222-4444-8888-000000000002",
+    "message": "今天有点累"
+  },
+  "wf1_input": {
+    "request_id": "req-20261202-0001",
+    "user_id": "b1f0c2e4-1111-4444-8888-000000000001",
+    "session_id": "5d7a9b31-2222-4444-8888-000000000002",
+    "message": "最近总是睡不好，白天也没精神",
+    "channel": "app",
+    "is_guest": false,
+    "trigger_source": "chat",
+    "history": [
+      {
+        "role": "user",
+        "content": "今天加班到很晚",
+        "created_at": "2026-12-02T11:50:00+00:00"
+      },
+      {
+        "role": "assistant",
+        "content": "辛苦了，先喝口温水缓缓。",
+        "created_at": "2026-12-02T11:50:05+00:00"
+      }
+    ],
+    "memories": [
+      {
+        "type": "ongoing_stress",
+        "content": "近期项目上线压力大",
+        "importance": 0.8,
+        "status": "active"
+      }
+    ],
+    "config": {
+      "personality_tone": "gentle",
+      "empathy_ratio": 70,
+      "wake_word": "白泽",
+      "ignore_foods": ["香菜"],
+      "sensitive_topics": ["体重"],
+      "care_level": "medium",
+      "dnd_start": "23:00",
+      "dnd_end": "07:00"
+    },
+    "device_context": {
+      "device_id": "demo-desk-001",
+      "online": true,
+      "firmware_version": "demo-1.0.0",
+      "temperature_c": 23.5,
+      "humidity_pct": 42.0
+    },
+    "star_context": null,
+    "client_time": "2026-12-02T19:52:00+08:00"
+  },
+  "wf1_side_effects_all_types": [
+    {
+      "type": "rename_wake_word",
+      "wake_word": "小团子"
+    },
+    {
+      "type": "create_reminder",
+      "trigger_time": "2026-12-02T21:00:00+08:00",
+      "text": "九点到啦，记得用温水泡脚放松一下",
+      "reminder_type": "strong"
+    },
+    {
+      "type": "set_vision_privacy",
+      "action": "close"
+    },
+    {
+      "type": "play_audio",
+      "track_code": "yu",
+      "action": "play"
+    },
+    {
+      "type": "request_hd_capture",
+      "reason": "用户请求查看药盒说明小字，需高清定格补拍"
+    }
+  ],
+  "wf1_stream_events_normal": [
+    {
+      "event": "meta",
+      "request_id": "req-20261202-0001",
+      "session_id": "5d7a9b31-2222-4444-8888-000000000002",
+      "model": "baize-wf1-mock",
+      "started_at": "2026-12-02T11:52:01+00:00"
+    },
+    {
+      "event": "control_cmd",
+      "request_id": "req-20261202-0001",
+      "command_type": "command.display",
+      "payload": {
+        "state": "empathetic",
+        "text": "我在听"
+      },
+      "ttl_seconds": 30,
+      "priority": "normal"
+    },
+    {
+      "event": "text_delta",
+      "request_id": "req-20261202-0001",
+      "text": "听起来你这阵子真的累坏了，"
+    },
+    {
+      "event": "text_delta",
+      "request_id": "req-20261202-0001",
+      "text": "先别逼自己立刻想明白，可以试试慢下来做几组四七八呼吸。"
+    },
+    {
+      "event": "response_meta",
+      "request_id": "req-20261202-0001",
+      "session_id": "5d7a9b31-2222-4444-8888-000000000002",
+      "expression": "empathetic",
+      "action_card_id": null,
+      "action_card_code": "AC-BREATHE-478",
+      "emotion_tag": "tired",
+      "risk_level": "low",
+      "safety_intercepted": false,
+      "degraded": false,
+      "error_code": null,
+      "memory_updates": [],
+      "side_effects": [
+        {
+          "type": "create_reminder",
+          "trigger_time": "2026-12-02T22:30:00+08:00",
+          "text": "记得早点放下手机准备休息",
+          "reminder_type": "strong"
+        }
+      ],
+      "finished_at": "2026-12-02T11:52:05+00:00"
+    }
+  ],
+  "wf1_stream_events_timeout_fallback": [
+    {
+      "event": "meta",
+      "request_id": "req-20261202-0002",
+      "session_id": "5d7a9b31-2222-4444-8888-000000000002",
+      "model": "baize-wf1",
+      "started_at": "2026-12-02T11:55:00+00:00"
+    },
+    {
+      "event": "text_delta",
+      "request_id": "req-20261202-0002",
+      "text": "我这会儿有点卡住，先陪你慢慢缓一缓，等一下再接着聊好吗？"
+    },
+    {
+      "event": "response_meta",
+      "request_id": "req-20261202-0002",
+      "session_id": "5d7a9b31-2222-4444-8888-000000000002",
+      "expression": "calm",
+      "action_card_id": null,
+      "action_card_code": null,
+      "emotion_tag": "calm",
+      "risk_level": "low",
+      "safety_intercepted": false,
+      "degraded": true,
+      "error_code": "wf_timeout",
+      "memory_updates": [],
+      "side_effects": [],
+      "finished_at": "2026-12-02T11:55:11+00:00"
+    }
+  ],
+  "wf1_stream_events_midstream_error": [
+    {
+      "event": "meta",
+      "request_id": "req-20261202-0003",
+      "session_id": "5d7a9b31-2222-4444-8888-000000000002",
+      "model": "baize-wf1",
+      "started_at": "2026-12-02T11:58:00+00:00"
+    },
+    {
+      "event": "text_delta",
+      "request_id": "req-20261202-0003",
+      "text": "听起来你这阵子"
+    },
+    {
+      "event": "error",
+      "request_id": "req-20261202-0003",
+      "code": "llm_failed",
+      "message": "上游流式连接意外中断",
+      "retryable": false,
+      "partial": true
+    }
+  ],
+  "wf2_input": {
+    "request_id": "req-20261202-0010",
+    "user_id": "b1f0c2e4-1111-4444-8888-000000000001",
+    "session_id": "5d7a9b31-2222-4444-8888-000000000002",
+    "source": "app",
+    "is_guest": false,
+    "messages": [
+      {
+        "role": "user",
+        "content": "连续三天加班到 23 点后，最近总是睡不好，白天也没精神",
+        "created_at": "2026-12-02T11:50:00+00:00"
+      },
+      {
+        "role": "assistant",
+        "content": "听起来你这阵子真的累坏了，先慢下来做几组四七八呼吸。",
+        "created_at": "2026-12-02T11:50:06+00:00"
+      }
+    ],
+    "recent_stars": [
+      {
+        "star_id": "9a1c0000-3333-4444-8888-000000000003",
+        "title": "秋夜答辩终落定",
+        "four_symbol": "qinglong",
+        "star_host": "角",
+        "color": "danzhu",
+        "emotion_type": "xi",
+        "star_time": "2026-11-30T14:00:00+00:00"
+      }
+    ],
+    "client_time": "2026-12-02T23:10:00+08:00"
+  },
+  "wf2_result_archived": {
+    "status": "ok",
+    "archived": true,
+    "reason": null,
+    "error_code": null,
+    "star": {
+      "title": "连夜加班后难眠",
+      "summary": "连续三天加班到深夜后出现入睡困难与白天倦怠，已尝试放缓呼吸过渡，后续可在星野回看或续谈。",
+      "four_symbol": "xuanwu",
+      "star_host": "虚",
+      "color": "xuanming",
+      "emotion_type": "kong",
+      "scene_tag": "bedtime",
+      "tags": ["睡眠", "加班", "疲惫"],
+      "source": "app",
+      "star_time": "2026-12-02T23:10:00+08:00",
+      "classic_note": "《素问》：肾在志为恐，在色为玄，玄冥沉静，缓息以安神志。",
+      "care_note": "建议睡前减少屏幕刺激，配合四七八呼吸（AC-BREATHE-478）与温水放松。",
+      "care_detail": {
+        "tea_suggestion": "陈皮温水慢饮",
+        "acupoint_code": "AC-BREATHE-478",
+        "avg_heart_rate_bpm": null,
+        "late_night_flag": true
+      }
+    },
+    "memories": [
+      {
+        "type": "ongoing_stress",
+        "content": "连续三天加班到 23 点后导致睡眠偏浅",
+        "importance": 0.75,
+        "status": "active",
+        "evidence": {
+          "source": "session",
+          "session_id": "5d7a9b31-2222-4444-8888-000000000002"
+        }
+      }
+    ],
+    "profile_clues": {
+      "stress_keywords": ["加班", "入睡困难"],
+      "suggested_ignore_foods": [],
+      "habit_clues": ["晚间 23 点后仍高强度工作"]
+    }
+  },
+  "wf2_result_skipped": {
+    "status": "ok",
+    "archived": false,
+    "reason": "control_only",
+    "error_code": null,
+    "star": null,
+    "memories": [],
+    "profile_clues": null
+  },
+  "wf3_input_onboarding_quiz": {
+    "request_id": "req-20261202-0019",
+    "user_id": "b1f0c2e4-1111-4444-8888-000000000001",
+    "trigger": "onboarding_quiz",
+    "quiz": {
+      "q1_cold_or_dry": "cold_hands",
+      "q2_comfort_style": "empathy_first",
+      "q3_sleep_time": "after_2330",
+      "q4_ignore_foods": ["香菜"]
+    }
+  },
+  "wf3_input": {
+    "request_id": "req-20261202-0020",
+    "user_id": "b1f0c2e4-1111-4444-8888-000000000001",
+    "trigger": "star_archived",
+    "existing_portrait": null,
+    "recent_stars": [
+      {
+        "star_id": "9a1c0000-3333-4444-8888-000000000004",
+        "title": "连夜加班后难眠",
+        "four_symbol": "xuanwu",
+        "star_host": "虚",
+        "color": "xuanming",
+        "emotion_type": "kong",
+        "star_time": "2026-12-02T23:10:00+08:00"
+      }
+    ],
+    "new_clues": {
+      "stress_keywords": ["加班", "入睡困难"],
+      "suggested_ignore_foods": ["牛奶"],
+      "habit_clues": ["晚间 23 点后仍高强度工作"]
+    },
+    "current_config": {
+      "personality_tone": "gentle",
+      "empathy_ratio": 70,
+      "ignore_foods": ["香菜"],
+      "sensitive_topics": ["体重"]
+    },
+    "rhythm_stats": {
+      "late_night_sessions_7d": 3,
+      "avg_heart_rate_bpm": 76.0,
+      "avg_hr_drop_after_breathing": 6.5,
+      "env_abnormal_notes": ["夜间室内偏干燥"]
+    },
+    "client_time": "2026-12-02T23:10:05+08:00"
+  },
+  "wf3_result_ok": {
+    "status": "ok",
+    "error_code": null,
+    "retryable": false,
+    "portrait": {
+      "constitution": {
+        "scores": {
+          "pinghe": 66,
+          "qixu": 50,
+          "yangxu": 36,
+          "yinxu": 47,
+          "tanshi": 34,
+          "shire": 30,
+          "xueyu": 28,
+          "qiyu": 55,
+          "tebing": 20
+        },
+        "primary_tendency": "pinghe",
+        "secondary_tendencies": ["qiyu", "qixu"],
+        "summary_text": "整体以平和为底，近期伴随轻度气郁与偏倦倾向参考，宜舒缓思虑、提早入睡。"
+      },
+      "emotion_weather": "近七日思虑与夜间紧绷偏多，适度放慢睡前节奏有助于安神回稳。",
+      "stress_wordcloud": [
+        {
+          "word": "加班",
+          "weight": 85,
+          "four_symbol": "qinglong"
+        },
+        {
+          "word": "入睡困难",
+          "weight": 75,
+          "four_symbol": "xuanwu"
+        }
+      ],
+      "rhythm": {
+        "score": 58,
+        "comment": "近一周有 3 次深夜交互，建议睡前 30 分钟放下屏幕缓冲。",
+        "breathing_effect_note": "正念呼吸后心率平均平复约 6.5 BPM"
+      },
+      "care_notes": {
+        "tea": "陈皮温水慢饮",
+        "diet": "三餐温热规律，晚间少生冷油腻（已避开：香菜）",
+        "acupoint": "内关穴、太冲穴轻揉各 2 分钟（以微酸胀为度，皮肤破损处勿按）",
+        "routine": "晚间 23:00 前进入放松流程，可配合 4 组四七八呼吸助眠"
+      },
+      "disclaimer": "以上内容基于日常倾谈与作息记录生成，仅作日常养生倾向参考，不作为临床医疗诊断依据。"
+    },
+    "config_suggestions": [
+      {
+        "field": "ignore_foods",
+        "action": "append",
+        "value": "牛奶",
+        "reason": "从近期对话线索中识别到疑似不适食材，建议确认后加入忌口清单",
+        "requires_confirm": true
+      }
+    ],
+    "memories": [
+      {
+        "type": "explicit_preference",
+        "content": "偏好温和安抚与睡前缓呼吸引导",
+        "importance": 0.65,
+        "status": "active",
+        "evidence": {
+          "source": "star",
+          "ref": "9a1c0000-3333-4444-8888-000000000004"
+        }
+      }
+    ],
+    "evidence": [
+      {
+        "source": "star",
+        "ref": "9a1c0000-3333-4444-8888-000000000004"
+      }
+    ],
+    "updated_at": "2026-12-02T15:10:08+00:00"
+  },
+  "wf3_result_failed": {
+    "status": "failed",
+    "error_code": "wf_timeout",
+    "retryable": true,
+    "portrait": null,
+    "config_suggestions": [],
+    "memories": [],
+    "evidence": [],
+    "updated_at": "2026-12-02T15:10:35+00:00"
+  }
+}

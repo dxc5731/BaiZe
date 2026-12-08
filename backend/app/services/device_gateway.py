@@ -1,8 +1,8 @@
 """桌搭下行发送能力（进程内单例，不依赖 FastAPI 路由）。
 
 供 WebSocket 网关、提醒调度器、App 戳一戳、配置同步等复用。
-连接映射与 pending 指令状态都收敛在这里；WebSocket 协议字段保持不变：
-``{type, command_id, expires_at, payload}``。
+连接映射与 pending 指令状态都收敛在这里；WebSocket 协议保持兼容：
+``{type, command_id, expires_at, payload}``，并追加可选 ``priority`` 字段。
 """
 
 import logging
@@ -15,7 +15,9 @@ if TYPE_CHECKING:  # 仅类型标注，运行时不引入 FastAPI 依赖
 
 logger = logging.getLogger(__name__)
 
-COMMAND_TYPES = frozenset({"command.display", "command.voice", "command.light"})
+COMMAND_TYPES = frozenset(
+    {"command.display", "command.voice", "command.light", "command.config_sync"}
+)
 DEFAULT_TTL_SECONDS = 30
 
 
@@ -65,8 +67,41 @@ class DeviceGatewayService:
         command_type: str,
         payload: dict[str, Any],
         ttl_seconds: int = DEFAULT_TTL_SECONDS,
+        priority: str = "normal",
     ) -> bool:
-        sent, _ = await self.send_command_with_id(device_id, command_type, payload, ttl_seconds)
+        sent, _ = await self.send_command_with_id(
+            device_id, command_type, payload, ttl_seconds, priority
+        )
+        return sent
+
+    async def dispatch_control_cmd(
+        self,
+        device_id: str | None,
+        command_type: str,
+        payload: dict[str, Any],
+        ttl_seconds: int = DEFAULT_TTL_SECONDS,
+        priority: str = "normal",
+    ) -> bool:
+        """WF1 ``control_cmd`` 下发入口：离线/未知设备仅记录，不抛错、不阻塞 SSE。"""
+        if not device_id:
+            logger.info("control_cmd 缺少目标设备，已跳过：type=%s", command_type)
+            return False
+        try:
+            sent, _ = await self.send_command_with_id(
+                device_id, command_type, payload, ttl_seconds, priority
+            )
+        except Exception:
+            logger.exception(
+                "control_cmd 下发失败：device_id=%s type=%s", device_id, command_type
+            )
+            return False
+        if not sent:
+            logger.info(
+                "control_cmd 目标设备离线或已断开：device_id=%s type=%s priority=%s",
+                device_id,
+                command_type,
+                priority,
+            )
         return sent
 
     async def send_command_with_id(
@@ -75,6 +110,7 @@ class DeviceGatewayService:
         command_type: str,
         payload: dict[str, Any],
         ttl_seconds: int = DEFAULT_TTL_SECONDS,
+        priority: str = "normal",
     ) -> tuple[bool, str | None]:
         """下发指令并返回 (是否发出, command_id)；设备离线返回 (False, None)。"""
         if command_type not in COMMAND_TYPES:
@@ -94,6 +130,8 @@ class DeviceGatewayService:
             "command_id": command_id,
             "expires_at": expires_at.isoformat(),
             "payload": payload,
+            # 契约加法字段：旧设备忽略未知字段即可，不影响既有协议解析
+            "priority": priority,
         }
         try:
             await websocket.send_json(message)

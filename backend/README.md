@@ -58,22 +58,58 @@ uvicorn app.main:app --reload --port 8000
 
 ## Docker Compose 部署（PostgreSQL）
 
-在仓库根目录执行：
+### 全新容器首次启动
+
+在仓库根目录执行（无需预装 Python 依赖，全部在容器内完成）：
 
 ```bash
+# 1. 准备生产密钥（可选：也可写入根目录 .env，compose 会自动读取）
+export JWT_SECRET="<随机长字符串>"
+export DEVICE_SERVICE_KEY="<随机长字符串>"
+export DEVICE_PROVISION_KEY="<随机长字符串>"
+
+# 2. 构建并启动（db 健康检查通过后启动 backend，backend 启动时自动跑迁移）
 docker compose up -d --build
+
+# 3. 确认健康
+docker compose ps                       # backend 应为 healthy
+curl http://localhost:8000/health       # {"status":"ok"}
 ```
 
-- `db`：`postgres:16`，数据放在 `pgdata` 卷，`pg_isready` 健康检查通过后才启动后端；
-- `backend`：构建 `./backend`，容器启动时先 `python -m alembic upgrade head` 再 `uvicorn`，端口 `8000`；
-- 上传目录挂载为 `./backend/uploads:/app/uploads`；
-- 后端健康检查通过 Python `urllib` 请求 `http://127.0.0.1:8000/health`，不依赖 curl。
+全新容器启动时 backend 的 CMD 会先执行 `python -m alembic upgrade head`（自动建全部表），再启动 `uvicorn`，无需手动迁移。
 
 查看状态与日志：
 
 ```bash
 docker compose ps
 docker compose logs -f backend
+```
+
+### 容器外对 PostgreSQL 执行迁移（可选）
+
+已有 PostgreSQL 实例、不用 compose 的 `db` 服务时，在宿主机直接迁移：
+
+```bash
+cd backend
+pip install -r requirements.txt
+
+# 指向目标 PG（与容器内 DATABASE_URL 等价，注意主机名/端口按实际改）
+export DATABASE_URL="postgresql+asyncpg://baize:<密码>@<主机>:5432/baize"   # Windows PowerShell: $env:DATABASE_URL="..."
+
+python -m alembic upgrade head   # 应用全部迁移
+python -m alembic current        # 确认已到 head
+```
+
+在运行中的容器内补迁移：
+
+```bash
+docker compose exec backend python -m alembic upgrade head
+```
+
+部署就绪自检（依赖 / 关键环境变量 / alembic head / `/health`，只读不做迁移）：
+
+```bash
+python scripts/smoke_deploy_ready.py
 ```
 
 ## 数据库迁移（Alembic）
@@ -116,14 +152,15 @@ curl http://localhost:8000/health
 | 星域 | `GET /stars`、`GET /stars/{id}`、`PATCH /stars/{id}`、`DELETE /stars/{id}`、`GET /stars/{id}/reviews`、`POST /stars/{id}/reviews`、`POST /stars/{id}/continue` |
 | 记忆 | `GET/POST /memories`、`PATCH/DELETE /memories/{id}` |
 | 配置 | `GET/PUT /configs` |
-| 设备 | `GET /devices`、`POST /devices/provision`、`POST /devices/bind`、`GET /devices/{device_id}`、`POST /devices/{device_id}/unbind`、`GET /devices/{device_id}/recognition-base` |
+| 设备 | `GET /devices`、`POST /devices/provision`、`POST /devices/bind`、`GET /devices/{device_id}`、`PUT /devices/{device_id}/primary-user`、`POST /devices/{device_id}/unbind`、`GET /devices/{device_id}/recognition-base` |
 | 设备指令 | `POST /device-commands/{device_id}`、`GET /devices/{device_id}/online` |
-| 提醒 | `GET/POST /reminders`、`PATCH /reminders/{id}`、`PATCH /reminders/{id}/status`、`POST /reminders/{id}/cancel` |
+| 提醒 | `GET/POST /reminders`、`PATCH /reminders/{id}`、`PATCH /reminders/{id}/status`、`POST /reminders/{id}/cancel`、`POST /reminders/care-plan`、`POST /reminders/{id}/ack` |
 | 灵签 | `GET /fortunes/today` |
+| 报告 | `POST /reports`、`GET /reports`、`GET /reports/{id}` |
 | 样本 | `GET/PUT /users/me/samples` |
 | 动作卡 | `GET /actions`、`POST /actions/{id}/feedback` |
 | 五音 | `GET /audio/tracks`、`POST /devices/{device_id}/audio` |
-| 上传 | `POST /uploads`、静态访问 `GET /static/{kind}/{filename}` |
+| 上传 | `POST /uploads`、受控访问 `GET /static/{kind}/{filename}`（所有者 JWT 或绑定设备凭证） |
 | 设备 WS | `WS /api/v1/device/ws?device_id=&device_key=` |
 | App WS | `WS /api/v1/app/ws?token=` |
 
@@ -155,9 +192,35 @@ python scripts/seed_demo.py
 - 可用 JWT
 - 硬件 `device_id`（`demo-desk-001`）与演示设备 key（仅演示用，禁止用于生产）
 
+## 对外试用联调环境
+
+```bash
+# 全新环境启动（postgres + backend；backend 启动前自动执行 alembic upgrade head）
+docker compose up -d
+docker compose ps
+docker compose logs -f backend
+
+# 或本地 SQLite 启动
+python -m alembic upgrade head
+python scripts/seed_demo.py
+uvicorn app.main:app --host 0.0.0.0 --port 8000
+```
+
+- 后端端口：`8000`；HTTP 基础路径：`http://<host>:8000/api/v1`；健康检查：`GET /health`。
+- 设备 WSS：`ws://<host>:8000/api/v1/device/ws?device_id=<硬件 device_id>&device_key=<设备 key>`。
+- App WSS：`ws://<host>:8000/api/v1/app/ws?token=<JWT>`（连接后先收到 `app.ready`）。
+- 设备连接后发送 `device.hello`，服务端回一条待机 `command.display`，即可用 `scripts/mock_desk_device.py` 联调。
+- **桌搭主理人切换**：`PUT /api/v1/devices/{device_id}/primary-user`，body `{"user_id": "<目标成员 user_id>"}`。权限语义：调用方必须是该设备已绑定成员（否则 403），目标用户也必须已绑定该设备（否则 400）；任意成员都可切给自己或另一名成员。成功后 `GET /devices/{device_id}` 的 `default_user_id` 与 `is_primary` 反映最新主理人（`is_primary` 相对当前调用者），并向全部绑定用户 App WS 推送 `device.primary_changed`。
+- **C 端约定**：洞天展示主理人时以 `GET /devices/{device_id}` 返回的顶层 `default_user_id` / `is_primary` 为准（`device.default_user_id` 仍保留兼容）；收到 `device.primary_changed` 后按需刷新成员状态。
+- **P1 接口联调清单**：`GET /fortunes/today`（WF5 每日灵签）、`POST /reports` + `GET /reports/{id}`（WF6 双风格报告）、`POST /reminders/care-plan`（WF4 关怀计划）。
+- 环境变量模板见 `backend/.env.example`：`DATABASE_URL`、`SECRET_KEY`（等价 `JWT_SECRET`）、`DEVICE_SERVICE_KEY`、`REMINDER_SCHEDULER_ENABLED`、`ACTION_SEED_DIR` 等。
+- **TLS 说明**：本仓库只提供明文 `ws://`/`http://` 开发联调；对外试用生产环境需在 nginx/Caddy 等反向代理终止 TLS，客户端使用 `wss://`/`https://`。
+
 ## 生产安全
 
-- 生产环境必须覆盖默认密钥：`JWT_SECRET`、`DEVICE_SERVICE_KEY`、`DEVICE_PROVISION_KEY`，以及 PostgreSQL 账号密码，不得沿用 `dev-*-change-me` 默认值；
+- 生产环境必须覆盖默认密钥：`SECRET_KEY`（或 `JWT_SECRET`）、`DEVICE_SERVICE_KEY`、`DEVICE_PROVISION_KEY`，以及 PostgreSQL 账号密码，不得沿用 `dev-*-change-me` 默认值；
+- 上传附件按 `uploaded_files.user_id` 隔离：`GET /static/{kind}/{filename}` 仅附件所有者本人或其绑定设备可读；其他账号 403，未携带凭证 404；
+- **生产必须覆盖的上传目录配置**：compose 中 `./backend/uploads:/app/uploads` 为宿主机相对路径，生产应改为持久卷或绝对路径（如 `/data/baize/uploads:/app/uploads`），并保证目录对容器内非 root 用户 `app` 可写（`chown` 或命名卷）；重建容器时上传文件不应丢失；
 - `recognition-base` 在设备未配置 `device_key_hash` 时会回退 `DEVICE_SERVICE_KEY`，该回退仅用于本地开发；
 - Docker 镜像以非 root 用户 `app` 运行，启动时仍会执行 `alembic upgrade head`；`/app/uploads` 已由 `app` 用户持有，挂载宿主机目录时需保证可写；
 - `ACTION_SEED_DIR` 在 compose 中固定为只读挂载的 `/app/ai-workflows/seeds/actions`。
@@ -177,8 +240,8 @@ curl http://localhost:8000/api/v1/fortunes/today \
 ```
 
 - 按东八区本地日期取当日缓存；每用户每天一支签，同一天重复请求返回同一支签；
-- 无缓存时使用内置离线国风签库 + `sha256(user_id + date)` 确定性选签并落库，`source="fallback"`；
-- 后续接入 WF5 生成服务后，仅需替换选签/生成函数，缓存表结构不变。
+- 无缓存时调用 B 侧 WF5（`FortuneWorkflow`）生成并落库，`source="baize-wf5"`；B 侧降级/异常时才回退内置离线签库，`source="fallback"`；
+- 手机与桌搭读取同一条 `daily_fortunes` 缓存，保证同人同日同签。
 
 ### 认主底库样本同步
 
@@ -201,6 +264,9 @@ curl http://localhost:8000/api/v1/devices/<DEVICE_ID>/recognition-base \
 
 `recognition-base` 返回该设备全部绑定用户中至少有一个样本的条目：
 `[{user_id, face_image_url, voiceprint_url}]`。设备不存在返回 404，密钥错误返回 401。
+
+附件 URL（`POST /uploads` 返回的 `/static/{kind}/{filename}`）需携带所有者 JWT，或设备侧
+`X-Device-Id` + `X-Device-Key` 头（也可用同名 query 参数）访问；跨账号访问返回 403，未携带凭证返回 404。
 
 ### 五音伴眠遥控
 

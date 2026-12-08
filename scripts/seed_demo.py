@@ -261,6 +261,15 @@ async def seed() -> None:
     )
     print(f"当前总量：stars={star_count} reminders={reminder_count} action_cards={action_count}")
     print("重复执行不会产生重复用户 / 设备 / 星 / 提醒 / 动作卡。")
+    print("----- 联调环境 -----")
+    print("后端监听端口：8000（docker compose）或 uvicorn 默认 8000")
+    print("HTTP 基础路径：http://localhost:8000/api/v1")
+    print(
+        "设备 WSS：ws://localhost:8000/api/v1/device/ws"
+        f"?device_id={DEMO_DEVICE_ID}&device_key={DEMO_DEVICE_KEY}"
+    )
+    print("App WSS：ws://localhost:8000/api/v1/app/ws?token=<JWT>")
+    print("生产环境需由 nginx/Caddy 等反向代理终止 TLS，对外使用 wss:// 与 https://。")
 
 
 if __name__ == "__main__":

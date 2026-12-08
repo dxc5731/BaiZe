@@ -7,6 +7,7 @@
 """
 
 import hashlib
+import uuid
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -15,9 +16,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_db
-from app.models.base import DailyFortune
+from app.models.base import DailyFortune, UserConfig
 from app.schemas.common import ApiResponse
 from app.schemas.fortune import FortuneOut
+from app.workflows.extended_contracts import WF5Input
+from app.workflows.fortune_workflow import fortune_workflow
 
 router = APIRouter()
 
@@ -138,18 +141,44 @@ async def get_today_fortune(
     if cached is not None:
         return ApiResponse(data=_to_out(cached))
 
-    sign = pick_sign(user.id, fortune_date)
-    row = DailyFortune(
-        user_id=user.id,
-        fortune_date=fortune_date,
-        sign_no=sign["sign_no"],
-        sign_title=sign["sign_title"],
-        sign_poem=sign["sign_poem"],
-        yi=sign.get("yi"),
-        ji=sign.get("ji"),
-        detail=sign.get("detail"),
-        source="fallback",
+    config = await db.get(UserConfig, user.id)
+    ignore_foods = list(config.ignore_foods or []) if config is not None else []
+    wf5 = await fortune_workflow.run(
+        WF5Input(
+            request_id=str(uuid.uuid4()),
+            user_id=user.id,
+            fortune_date=fortune_date,
+            ignore_foods=ignore_foods,
+            client_time=datetime.now(timezone.utc),
+        )
     )
+    if wf5.status == "ok":
+        # 决策1：B 内核产出（含其离线内核 status=ok）统一标记来源为 baize-wf5
+        row = DailyFortune(
+            user_id=user.id,
+            fortune_date=fortune_date,
+            sign_no=wf5.sign_no,
+            sign_title=wf5.sign_title,
+            sign_poem=wf5.sign_poem,
+            yi=wf5.yi,
+            ji=wf5.ji,
+            detail=wf5.detail,
+            source="baize-wf5",
+        )
+    else:
+        # B 降级/异常：回退 A 侧离线签库
+        sign = pick_sign(user.id, fortune_date)
+        row = DailyFortune(
+            user_id=user.id,
+            fortune_date=fortune_date,
+            sign_no=sign["sign_no"],
+            sign_title=sign["sign_title"],
+            sign_poem=sign["sign_poem"],
+            yi=sign.get("yi"),
+            ji=sign.get("ji"),
+            detail=sign.get("detail"),
+            source="fallback",
+        )
     db.add(row)
     try:
         await db.commit()

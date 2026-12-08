@@ -13,6 +13,7 @@ from app.api.v1 import (
     memories,
     messages,
     reminders,
+    reports,
     sessions,
     stars,
     uploads,
@@ -30,6 +31,7 @@ router.include_router(configs.router, prefix="/configs", tags=["configs"])
 router.include_router(devices.router, prefix="/devices", tags=["devices"])
 router.include_router(reminders.router, prefix="/reminders", tags=["reminders"])
 router.include_router(fortunes.router, prefix="/fortunes", tags=["fortunes"])
+router.include_router(reports.router, prefix="/reports", tags=["reports"])
 router.include_router(users.router, prefix="/users", tags=["users"])
 # audio 路由直接挂载根 api_router，因为同时包含 /audio/tracks 与 /devices/{device_id}/audio
 router.include_router(audio.router)

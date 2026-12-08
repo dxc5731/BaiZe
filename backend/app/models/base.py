@@ -14,6 +14,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -135,6 +136,9 @@ class Star(Base, TimestampMixin):
     is_archived_to_sea: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     original_locked: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # 凝星结果的可选补充文本（由 WF2 产出，A 侧仅存储与展示，当前 Mock 为空）
+    classic_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    care_note: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     user: Mapped[User] = relationship(back_populates="stars")
     session: Mapped[ConversationSession | None] = relationship()
@@ -219,6 +223,46 @@ class UserConfig(Base, TimestampMixin):
     user: Mapped[User] = relationship(back_populates="config")
 
 
+JSON_VARIANT = JSON().with_variant(JSONB, "postgresql")
+
+
+class UserProfile(Base):
+    """用户画像结果（WF3 产出，A 侧只读展示，不自动写 user_configs）。"""
+
+    __tablename__ = "user_profiles"
+
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id"), primary_key=True
+    )
+    portrait: Mapped[dict[str, Any] | None] = mapped_column(JSON_VARIANT, nullable=True)
+    config_suggestions: Mapped[list[Any] | None] = mapped_column(JSON_VARIANT, nullable=True)
+    evidence: Mapped[list[Any] | None] = mapped_column(JSON_VARIANT, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class Report(Base, TimestampMixin):
+    """WF6 双风格身心健康报告（A 侧持久化 B 的无状态产出）。"""
+
+    __tablename__ = "reports"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False, index=True)
+    style: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    period_start: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    period_end: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    status: Mapped[str] = mapped_column(String(16), default="ok", nullable=False)
+    markdown_report: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    medical_data: Mapped[dict[str, Any] | None] = mapped_column(JSON_VARIANT, nullable=True)
+    guofeng_data: Mapped[dict[str, Any] | None] = mapped_column(JSON_VARIANT, nullable=True)
+    validation: Mapped[dict[str, Any] | None] = mapped_column(JSON_VARIANT, nullable=True)
+    error_code: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    generated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    user: Mapped[User] = relationship()
+
+
 class Reminder(Base, TimestampMixin):
     __tablename__ = "reminders"
 
@@ -232,6 +276,24 @@ class Reminder(Base, TimestampMixin):
     related_session_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
 
     user: Mapped[User] = relationship(back_populates="reminders")
+
+
+class UploadedFile(Base, TimestampMixin):
+    """上传附件归属记录：用于按 user_id 隔离附件访问。"""
+
+    __tablename__ = "uploaded_files"
+    __table_args__ = (
+        UniqueConstraint("kind", "filename", name="uq_uploaded_file_kind_name"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False, index=True)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    filename: Mapped[str] = mapped_column(String(128), nullable=False)
+    original_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    size: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    content_type: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    url: Mapped[str] = mapped_column(String(255), nullable=False)
 
 
 class DailyFortune(Base, TimestampMixin):

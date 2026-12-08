@@ -44,7 +44,14 @@ class DeviceBoundUser(BaseModel):
     bound_at: datetime
 
 
+class DevicePrimaryUserUpdate(BaseModel):
+    user_id: str = Field(min_length=1, max_length=36)
+
+
 class DeviceDetailOut(BaseModel):
     device: DeviceOut
     online: bool
     bound_users: list[DeviceBoundUser]
+    # 只增不改：C 端洞天可直接读取主理人，无需再翻 device.default_user_id
+    default_user_id: str | None = None
+    is_primary: bool = False
