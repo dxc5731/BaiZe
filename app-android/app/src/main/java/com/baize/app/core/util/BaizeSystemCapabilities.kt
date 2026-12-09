@@ -811,7 +811,10 @@ object ReportExportHelper {
 
         // 3. 华为/小米运动健康风格三大核心体征深度透视
         drawDivider(y)
-        canvas.drawText("二、睡眠·心率·活动核心体征", 88f, y + 54f, accentPaint)
+        val metricsTitle = if (payload.wearable.dataSource == "sandbox_demo") {
+            "二、身体指标 · 示例数据"
+        } else "二、睡眠·心率·活动核心体征"
+        canvas.drawText(metricsTitle, 88f, y + 54f, accentPaint)
         canvas.drawText("• 夜间睡眠结构：总睡眠 ${payload.wearable.sleepHours}h  |  深睡 ${payload.wearable.deepSleepHours}h  |  质量评分 ${payload.wearable.sleepQualityScore} 分", 88f, y + 114f, bodyPaint)
         canvas.drawText("• 自主神经节律：静息心率 ${payload.wearable.restingHr} 次/分  |  压力指数 ${payload.wearable.stressIndex}", 88f, y + 168f, bodyPaint)
         canvas.drawText("• 身体活力指标：日均 ${payload.wearable.steps} 步  |  活跃 ${payload.wearable.activeMinutes} 分钟", 88f, y + 222f, bodyPaint)

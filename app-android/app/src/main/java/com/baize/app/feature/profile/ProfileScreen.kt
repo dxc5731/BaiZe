@@ -69,7 +69,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Air
 import androidx.compose.material.icons.outlined.CenterFocusStrong
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DirectionsWalk
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Groups
@@ -159,6 +158,9 @@ import com.baize.app.data.model.BreathingRecordDto
 import com.baize.app.data.model.DiaryEntryDto
 import com.baize.app.data.model.NineTendencyScoresDto
 import com.baize.app.data.model.PrivacyConsentDto
+import com.baize.app.data.model.ProfileTriggerRequest
+import com.baize.app.data.model.RemoteProfileDto
+import com.baize.app.data.model.ReportOutDto
 import com.baize.app.data.model.StarDto
 import com.baize.app.data.model.UserConfigDto
 import com.baize.app.data.model.WearableHealthSnapshotDto
@@ -175,6 +177,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
@@ -306,6 +310,8 @@ fun ProfileScreen(
     val allStars = remember { mutableStateListOf(*LocalCacheStore.loadStars().toTypedArray()) }
     val allDiaries = remember { mutableStateListOf(*LocalCacheStore.loadDiaries().toTypedArray()) }
     var tendencies by remember { mutableStateOf(LocalCacheStore.loadNineTendencies()) }
+    var remoteProfile by remember { mutableStateOf(LocalCacheStore.loadRemoteProfile()) }
+    var refreshingProfile by remember { mutableStateOf(false) }
     var wearable by remember { mutableStateOf(LocalCacheStore.loadWearableSnapshot()) }
     var breathingLogs by remember { mutableStateOf(LocalCacheStore.loadBreathingLogs()) }
     val pendingFoods = remember {
@@ -341,11 +347,55 @@ fun ProfileScreen(
         wearable = LocalCacheStore.loadWearableSnapshot()
     }
 
+    val isOnlineAccount = !TokenManager.isDemoMode() && !TokenManager.get().isNullOrBlank()
+
+    fun applyRemoteProfile(fetched: RemoteProfileDto?) {
+        remoteProfile = fetched
+        fetched?.nineTendencies?.let { scores ->
+            tendencies = scores
+            LocalCacheStore.saveNineTendencies(scores)
+        }
+        if (fetched != null) {
+            val cleaned = fetched.pendingFoodTaboos.map(::sanitizeUiText).filter { it.isNotEmpty() }
+            val filtered = cleaned.filter { item ->
+                config.ignoreFoods.none { ig -> item.contains(sanitizeUiText(ig)) }
+            }
+            pendingFoods.clear()
+            pendingFoods.addAll(filtered)
+            LocalCacheStore.savePendingFoodSuggestions(filtered)
+        }
+    }
+
+    fun triggerManualPortraitRefresh() {
+        if (refreshingProfile) return
+        if (TokenManager.get().isNullOrBlank()) {
+            BaizeToast.show("离线体验模式下无需连接云端画像")
+            return
+        }
+        refreshingProfile = true
+        scope.launch {
+            val updated = repo.triggerPortraitProfile(
+                ProfileTriggerRequest(
+                    trigger = "manual",
+                    rhythmStats = repo.buildMeasuredRhythmStats()
+                )
+            )
+            refreshingProfile = false
+            if (updated?.hasPortrait == true) {
+                applyRemoteProfile(updated)
+                BaizeToast.show("云端身心画像已更新")
+            } else {
+                BaizeToast.show("暂时无法更新画像，请稍后重试")
+            }
+        }
+    }
+
     LaunchedEffect(Unit) {
         if (LocalCacheStore.consumePendingOpenWellnessHub()) openArticleHub(focusSearch = false)
         wearable = LocalCacheStore.loadWearableSnapshot()
         breathingLogs = LocalCacheStore.loadBreathingLogs()
         tendencies = LocalCacheStore.loadNineTendencies()
+        remoteProfile = LocalCacheStore.loadRemoteProfile()
         config = LocalCacheStore.loadConfig()
         val latestDiaries = LocalCacheStore.loadDiaries()
         allDiaries.clear()
@@ -356,22 +406,8 @@ fun ProfileScreen(
         allStars.addAll(fetchedStars)
 
         if (!TokenManager.get().isNullOrBlank()) {
-            val remoteProfile = withContext(Dispatchers.IO) {
-                runCatching { ApiClient.api.fetchPortraitProfile().data }.getOrNull()
-            }
-            remoteProfile?.nineTendencies?.let {
-                tendencies = it
-                LocalCacheStore.saveNineTendencies(it)
-            }
-            remoteProfile?.pendingFoodTaboos?.takeIf { it.isNotEmpty() }?.let { taboos ->
-                val cleaned = taboos.map(::sanitizeUiText).filter { it.isNotEmpty() }
-                val filtered = cleaned.filter { item ->
-                    config.ignoreFoods.none { ig -> item.contains(sanitizeUiText(ig)) }
-                }
-                pendingFoods.clear()
-                pendingFoods.addAll(filtered)
-                LocalCacheStore.savePendingFoodSuggestions(filtered)
-            }
+            val fetched = repo.fetchPortraitProfile()
+            applyRemoteProfile(fetched)
         }
     }
 
@@ -382,13 +418,16 @@ fun ProfileScreen(
     }
 
     // 恢复温润清透、零荧光感的柔和半透水彩粉彩六宫格配色
-    val featureCards = remember(stabilityScore, wearable) {
+    val featureCards = remember(stabilityScore, wearable, remoteProfile, isOnlineAccount) {
         val bodySummary = "睡眠 ${wearable.sleepHours}h · 体重 ${wearable.weightKg}kg"
+        val rhythmScore = remoteProfile?.rhythmScore
+        val trendSummary = if (rhythmScore != null) "平稳 $stabilityScore · 节律 $rhythmScore" else "平稳度 $stabilityScore 分"
+        val dietSummary = if (isOnlineAccount && remoteProfile?.nineTendencies == null) "待生成云端画像" else "九种倾向与宜忌"
         listOf(
             CompactFeatureCardSpec(
                 detailType = ProfileDetailType.EMOTION_TREND,
                 title = "情绪趋势",
-                summary = "平稳度 $stabilityScore 分",
+                summary = trendSummary,
                 tint = SkyTint,
                 iconKind = CardIconKind.TREND
             ),
@@ -409,7 +448,7 @@ fun ProfileScreen(
             CompactFeatureCardSpec(
                 detailType = ProfileDetailType.CONSTITUTION_DIET,
                 title = "体质饮食",
-                summary = "九种倾向与宜忌",
+                summary = dietSummary,
                 tint = ButterTint,
                 iconKind = CardIconKind.DIET_LEAF
             ),
@@ -474,6 +513,146 @@ fun ProfileScreen(
                 }
             }
             Spacer(Modifier.height(14.dp))
+
+            // 云端 WF3 动态身心画像摘要卡（真实展示 emotion_weather、rhythm、evidence，并支持手动触发 POST /users/me/profile）
+            if (remoteProfile?.hasPortrait == true) {
+                val portraitSnap = remoteProfile!!
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(Color(0xEBFFFFFF))
+                        .border(0.8.dp, PureCardBorder, RoundedCornerShape(18.dp))
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(
+                                text = "身心画像摘要",
+                                fontSize = 13.5.sp,
+                                fontFamily = ModernMediumFont,
+                                color = InkTitleColor,
+                                maxLines = 1
+                            )
+                            portraitSnap.rhythmScore?.let { rScore ->
+                                Text(
+                                    text = "节律 $rScore 分",
+                                    fontSize = 11.sp,
+                                    fontFamily = ModernMediumFont,
+                                    color = SkyTint.ink,
+                                    maxLines = 1,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(SkyTint.paleSurface)
+                                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                        if (!TokenManager.get().isNullOrBlank()) {
+                            Text(
+                                text = if (refreshingProfile) "更新中…" else "更新画像",
+                                fontSize = 11.5.sp,
+                                fontFamily = ModernMediumFont,
+                                color = MistAccentBlue,
+                                maxLines = 1,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(SkyTint.paleSurface)
+                                    .clickable(enabled = !refreshingProfile) { triggerManualPortraitRefresh() }
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                    portraitSnap.emotionWeather?.let { weather ->
+                        Text(
+                            text = weather,
+                            fontSize = 12.5.sp,
+                            fontFamily = ModernBodyFont,
+                            color = InkTitleColor,
+                            lineHeight = 18.5.sp
+                        )
+                    }
+                    val subMeta = buildList {
+                        portraitSnap.rhythmComment?.let { add(it) }
+                        portraitSnap.breathingEffectNote?.let { add(it) }
+                        val evCount = portraitSnap.evidence.orEmpty().size
+                        if (evCount > 0) {
+                            val sources = portraitSnap.evidence.orEmpty().map {
+                                when (it.source) {
+                                    "quiz" -> "问卷"
+                                    "star" -> "凝星"
+                                    "biometric" -> "体征"
+                                    else -> "对话"
+                                }
+                            }.distinct().joinToString("/")
+                            add("依据：$sources（${evCount}项）")
+                        }
+                    }.joinToString(" · ")
+                    if (subMeta.isNotBlank()) {
+                        Text(
+                            text = subMeta,
+                            fontSize = 11.5.sp,
+                            fontFamily = ModernBodyFont,
+                            color = InkSubColor,
+                            lineHeight = 17.sp
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+            } else if (isOnlineAccount) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color(0xEBFFFFFF))
+                        .border(0.8.dp, PureCardBorder, RoundedCornerShape(16.dp))
+                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f).padding(end = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "尚未生成云端身心画像",
+                            fontSize = 13.sp,
+                            fontFamily = ModernMediumFont,
+                            color = InkTitleColor,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = "完成初见问卷、保存凝星记录或点击右侧即可生成",
+                            fontSize = 11.5.sp,
+                            fontFamily = ModernBodyFont,
+                            color = InkSubColor,
+                            lineHeight = 16.5.sp
+                        )
+                    }
+                    Text(
+                        text = if (refreshingProfile) "生成中…" else "生成画像",
+                        fontSize = 12.sp,
+                        fontFamily = ModernMediumFont,
+                        color = SkyTint.ink,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(SkyTint.surface)
+                            .clickable(enabled = !refreshingProfile) { triggerManualPortraitRefresh() }
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+            }
 
             // 1. 2×3 功能卡
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -560,6 +739,8 @@ fun ProfileScreen(
                 allStars = allStars.toList(),
                 allDiaries = allDiaries.toList(),
                 wearable = wearable,
+                remoteProfile = remoteProfile,
+                isOnlineAccount = isOnlineAccount,
                 onBack = { activeDetail = null },
                 onSelectTopicKeyword = { keyword ->
                     LocalCacheStore.setPendingStarfieldSearchQuery(keyword)
@@ -592,6 +773,10 @@ fun ProfileScreen(
                 tendencies = tendencies,
                 config = config,
                 pendingFoods = pendingFoods.toList(),
+                remoteProfile = remoteProfile,
+                isOnlineAccount = isOnlineAccount,
+                refreshingProfile = refreshingProfile,
+                onRefreshProfile = { triggerManualPortraitRefresh() },
                 onUpdateIgnoreFoods = { nextFoods ->
                     val updated = config.copy(ignoreFoods = nextFoods)
                     config = updated
@@ -622,6 +807,9 @@ fun ProfileScreen(
                 tendencies = tendencies,
                 wearable = wearable,
                 config = config,
+                repo = repo,
+                remoteProfile = remoteProfile,
+                isOnlineAccount = isOnlineAccount,
                 onBack = { activeDetail = null }
             )
 
@@ -1280,6 +1468,8 @@ private fun EmotionTrendDetailPage(
     allStars: List<StarDto>,
     allDiaries: List<DiaryEntryDto>,
     wearable: WearableHealthSnapshotDto,
+    remoteProfile: RemoteProfileDto?,
+    isOnlineAccount: Boolean,
     onBack: () -> Unit,
     onSelectTopicKeyword: (String) -> Unit,
     onWriteMoodDiary: () -> Unit
@@ -1297,8 +1487,16 @@ private fun EmotionTrendDetailPage(
     val stabilityScore = remember(periodStars, periodDiaries, wearable, periodKey) {
         computeEmotionStabilityScore(periodStars, periodDiaries, wearable, periodKey)
     }
-    val topicTags = remember(periodStars, periodDiaries, allStars) {
-        buildTopicKeywords(periodStars.ifEmpty { allStars }, periodDiaries)
+    val topicTags = remember(periodStars, periodDiaries, allStars, remoteProfile, isOnlineAccount) {
+        val cloudWords = remoteProfile?.stressWords.orEmpty()
+            .map { sanitizeUiText(it.word) }
+            .filter { it.length in 2..12 }
+        val localTags = buildTopicKeywords(
+            stars = periodStars.ifEmpty { allStars }.filter { !isOnlineAccount || !it.isDemo },
+            diaries = periodDiaries,
+            allowFallbackDefaults = !isOnlineAccount
+        )
+        (cloudWords + localTags).distinct().take(8)
     }
 
     PureWhiteFullScreenPage(title = "情绪趋势", onBack = onBack, pageBackground = ProfileDetailBackground) {
@@ -1502,30 +1700,40 @@ private fun EmotionTrendDetailPage(
                 )
                 Spacer(Modifier.height(12.dp))
 
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    val chipPalette = rememberSubPagePalette()
-                    topicTags.forEach { keyword ->
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(chipPalette.elevatedBg)
-                                .clickable { onSelectTopicKeyword(keyword) }
-                                .padding(horizontal = 13.dp, vertical = 7.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = keyword,
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.Normal,
-                                fontFamily = ModernBodyFont,
-                                letterSpacing = 0.02.em,
-                                color = InkTitleColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                if (topicTags.isEmpty()) {
+                    Text(
+                        text = "暂无云端关注词记录，完成对话凝星或更新身心画像后将自动提炼。",
+                        fontSize = 12.5.sp,
+                        fontFamily = ModernBodyFont,
+                        color = InkSubColor,
+                        lineHeight = 19.sp
+                    )
+                } else {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val chipPalette = rememberSubPagePalette()
+                        topicTags.forEach { keyword ->
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(chipPalette.elevatedBg)
+                                    .clickable { onSelectTopicKeyword(keyword) }
+                                    .padding(horizontal = 13.dp, vertical = 7.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = keyword,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Normal,
+                                    fontFamily = ModernBodyFont,
+                                    letterSpacing = 0.02.em,
+                                    color = InkTitleColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
@@ -2122,9 +2330,12 @@ private fun BodyMetricsDetailPage(
         else -> "偏重"
     }
 
-    val avgPre = breathingLogs.map { it.preHr }.average().takeIf { !it.isNaN() }?.roundToInt() ?: 92
-    val avgPost = breathingLogs.map { it.postHr }.average().takeIf { !it.isNaN() }?.roundToInt() ?: 75
-    val avgDrop = (avgPre - avgPost).coerceAtLeast(0)
+    val measurements = breathingLogs.filter { it.hasMeasuredHeartRate }
+    val comparison = if (measurements.isEmpty()) "暂无呼吸前后心率实测" else {
+        val before = measurements.map { it.preHr }.average().roundToInt()
+        val after = measurements.map { it.postHr }.average().roundToInt()
+        "平均心率 $before → $after 次/分"
+    }
 
     PureWhiteFullScreenPage(title = "身体指标", onBack = onBack, pageBackground = ProfileDetailBackground) {
         Column(
@@ -2134,6 +2345,9 @@ private fun BodyMetricsDetailPage(
                 .padding(horizontal = 18.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            if (wearable.dataSource == "sandbox_demo") {
+                Text("设备指标为示例", fontSize = 12.sp, color = InkSubColor)
+            }
             // 2×2 现代轻盈指标网格（数字与单位 Baseline 分离，统一沉静冷墨灰主数字色）
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -2261,7 +2475,7 @@ private fun BodyMetricsDetailPage(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "平均由 $avgPre 次/分降至 $avgPost 次/分，下降 $avgDrop 次/分",
+                    text = comparison,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Normal,
                     fontFamily = ModernBodyFont,
@@ -2271,24 +2485,26 @@ private fun BodyMetricsDetailPage(
                     overflow = TextOverflow.Ellipsis
                 )
 
-                Spacer(Modifier.height(10.dp))
+                if (measurements.isNotEmpty()) {
+                    Spacer(Modifier.height(10.dp))
 
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    ChartLegendDot(color = LilacTint.chart, label = "呼吸前心率")
-                    ChartLegendDot(color = SkyTint.chart, label = "呼吸后心率")
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ChartLegendDot(color = LilacTint.chart, label = "呼吸前心率")
+                        ChartLegendDot(color = SkyTint.chart, label = "呼吸后心率")
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+
+                    BreathingHeartRateBarChart(
+                        records = measurements.takeLast(5),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(156.dp)
+                    )
                 }
-
-                Spacer(Modifier.height(10.dp))
-
-                BreathingHeartRateBarChart(
-                    records = breathingLogs.takeLast(5),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(156.dp)
-                )
             }
         }
     }
@@ -2505,6 +2721,10 @@ private fun ConstitutionDietDetailPage(
     tendencies: NineTendencyScoresDto,
     config: UserConfigDto,
     pendingFoods: List<String>,
+    remoteProfile: RemoteProfileDto?,
+    isOnlineAccount: Boolean,
+    refreshingProfile: Boolean,
+    onRefreshProfile: () -> Unit,
     onUpdateIgnoreFoods: (List<String>) -> Unit,
     onRemovePendingFood: (String) -> Unit,
     onRetakeQuiz: () -> Unit,
@@ -2589,6 +2809,95 @@ private fun ConstitutionDietDetailPage(
                         .fillMaxWidth()
                         .height(254.dp)
                 )
+
+                if (isOnlineAccount && remoteProfile?.nineTendencies == null) {
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "尚未生成云端九维倾向，当前展示默认参考值",
+                            fontSize = 12.sp,
+                            fontFamily = ModernBodyFont,
+                            color = InkSubColor,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp)
+                        )
+                        Text(
+                            text = if (refreshingProfile) "生成中…" else "立即生成",
+                            fontSize = 12.sp,
+                            fontFamily = ModernMediumFont,
+                            color = SkyTint.ink,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(SkyTint.paleSurface)
+                                .clickable(enabled = !refreshingProfile, onClick = onRefreshProfile)
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                } else if (remoteProfile?.constitutionSummary != null) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = remoteProfile.constitutionSummary!!,
+                        fontSize = 12.5.sp,
+                        fontFamily = ModernBodyFont,
+                        color = InkSubColor,
+                        lineHeight = 19.sp
+                    )
+                }
+            }
+
+            remoteProfile?.careNotes?.let { notes ->
+                val noteRows = listOfNotNull(
+                    notes.tea?.takeIf { it.isNotBlank() }?.let { "茶饮参考" to it },
+                    notes.diet?.takeIf { it.isNotBlank() }?.let { "膳食调护" to it },
+                    notes.acupoint?.takeIf { it.isNotBlank() }?.let { "经穴舒缓" to it },
+                    notes.routine?.takeIf { it.isNotBlank() }?.let { "起居节律" to it }
+                )
+                if (noteRows.isNotEmpty()) {
+                    ProfileSectionDivider()
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "专属四栏调理笺",
+                            fontSize = 15.sp,
+                            fontFamily = ModernMediumFont,
+                            color = InkTitleColor
+                        )
+                        noteRows.forEach { (label, text) ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.Top,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontSize = 12.sp,
+                                    fontFamily = ModernMediumFont,
+                                    color = SkyTint.ink,
+                                    modifier = Modifier.width(64.dp)
+                                )
+                                Text(
+                                    text = text,
+                                    fontSize = 12.5.sp,
+                                    fontFamily = ModernBodyFont,
+                                    color = InkTitleColor,
+                                    lineHeight = 19.sp,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                        remoteProfile.disclaimer?.let { disc ->
+                            Text(
+                                text = disc,
+                                fontSize = 11.sp,
+                                fontFamily = ModernBodyFont,
+                                color = InkSubColor,
+                                lineHeight = 16.5.sp
+                            )
+                        }
+                    }
+                }
             }
 
             ProfileSectionDivider()
@@ -3311,6 +3620,9 @@ private fun HealthReportDetailPage(
     tendencies: NineTendencyScoresDto,
     wearable: WearableHealthSnapshotDto,
     config: UserConfigDto,
+    repo: ConversationRepository,
+    remoteProfile: RemoteProfileDto?,
+    isOnlineAccount: Boolean,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -3320,6 +3632,32 @@ private fun HealthReportDetailPage(
     var exportingPdf by remember { mutableStateOf(false) }
     var exportingImage by remember { mutableStateOf(false) }
     var savedImageUri by remember { mutableStateOf<Uri?>(null) }
+    var cloudReportStyle by remember { mutableStateOf("medical_reference") }
+    var cloudReport by remember { mutableStateOf<ReportOutDto?>(null) }
+    var generatingCloudReport by remember { mutableStateOf(false) }
+
+    val (periodStartStr, periodEndStr) = remember(reportPeriod) {
+        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.CHINA)
+        val endCal = Calendar.getInstance()
+        val startCal = Calendar.getInstance().apply {
+            when (reportPeriod) {
+                "daily" -> add(Calendar.DAY_OF_YEAR, 0)
+                "weekly" -> add(Calendar.DAY_OF_YEAR, -6)
+                else -> add(Calendar.DAY_OF_YEAR, -29)
+            }
+        }
+        sdf.format(startCal.time) to sdf.format(endCal.time)
+    }
+
+    LaunchedEffect(isOnlineAccount, reportPeriod, cloudReportStyle) {
+        if (isOnlineAccount) {
+            cloudReport = repo.fetchLatestBackendReport(
+                style = cloudReportStyle,
+                periodStart = periodStartStr,
+                periodEnd = periodEndStr
+            )
+        }
+    }
 
     val filterKey = when (reportPeriod) {
         "daily" -> "1d"
@@ -3386,12 +3724,6 @@ private fun HealthReportDetailPage(
             DualPoleSpectrumSpec("专注精力节律", "夜间沉思", "晨间唤醒", nightPct, SkyTint),
             DualPoleSpectrumSpec("身心敏感通道", "肩颈脾胃", "心率呼吸", somaPct, LilacTint)
         )
-    }
-
-    val avgHrDrop = remember(breathingLogs) {
-        val pre = breathingLogs.map { it.preHr }.average().takeIf { !it.isNaN() } ?: 92.0
-        val post = breathingLogs.map { it.postHr }.average().takeIf { !it.isNaN() } ?: 75.0
-        (pre - post).roundToInt().coerceAtLeast(8)
     }
 
     val avoidText = remember(config.ignoreFoods) {
@@ -3655,10 +3987,10 @@ private fun HealthReportDetailPage(
 
                 Spacer(Modifier.height(10.dp))
 
-                val deepRatio = (wearable.deepSleepHours / wearable.sleepHours.coerceAtLeast(1f)).coerceIn(0.18f, 0.48f)
-                val remRatio = 0.22f
+                val deepRatio = (wearable.deepSleepHours / wearable.sleepHours.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                val lightRatio = (wearable.lightSleepHours / wearable.sleepHours.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                val remainingRatio = (1f - deepRatio - lightRatio).coerceAtLeast(0f)
                 val remColor = lerp(LilacTint.chart, LilacTint.surface, 0.45f)
-                val lightRatio = (1f - deepRatio - remRatio).coerceAtLeast(0.25f)
 
                 Row(
                     modifier = Modifier
@@ -3666,9 +3998,9 @@ private fun HealthReportDetailPage(
                         .height(12.dp)
                         .clip(RoundedCornerShape(999.dp))
                 ) {
-                    Box(modifier = Modifier.weight(deepRatio).height(12.dp).background(LilacTint.chart))
-                    Box(modifier = Modifier.weight(lightRatio).height(12.dp).background(SkyTint.chart))
-                    Box(modifier = Modifier.weight(remRatio).height(12.dp).background(remColor))
+                    if (deepRatio > 0f) Box(modifier = Modifier.weight(deepRatio).height(12.dp).background(LilacTint.chart))
+                    if (lightRatio > 0f) Box(modifier = Modifier.weight(lightRatio).height(12.dp).background(SkyTint.chart))
+                    if (remainingRatio > 0f) Box(modifier = Modifier.weight(remainingRatio).height(12.dp).background(remColor))
                 }
 
                 Spacer(Modifier.height(7.dp))
@@ -3678,8 +4010,7 @@ private fun HealthReportDetailPage(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     ChartLegendDot(color = LilacTint.chart, label = "深睡 ${wearable.deepSleepHours}h", labelColor = BaizeColors.InkMuted)
-                    ChartLegendDot(color = SkyTint.chart, label = "浅睡 ${String.format(Locale.CHINA, "%.1f", (wearable.sleepHours - wearable.deepSleepHours) * 0.68f)}h", labelColor = BaizeColors.InkMuted)
-                    ChartLegendDot(color = remColor, label = "眼动 ${String.format(Locale.CHINA, "%.1f", (wearable.sleepHours - wearable.deepSleepHours) * 0.32f)}h", labelColor = BaizeColors.InkMuted)
+                    ChartLegendDot(color = SkyTint.chart, label = "浅睡 ${wearable.lightSleepHours}h", labelColor = BaizeColors.InkMuted)
                 }
 
                 Spacer(Modifier.height(12.dp))
@@ -3691,7 +4022,7 @@ private fun HealthReportDetailPage(
                     ReportMetric(
                         label = "静息心率",
                         value = "${wearable.restingHr} 次/分",
-                        hint = "呼吸后降 $avgHrDrop",
+                        hint = if (wearable.dataSource == "sandbox_demo") "示例数据" else "静息记录",
                         tint = LilacTint,
                         modifier = Modifier.weight(1f)
                     )
@@ -3703,7 +4034,7 @@ private fun HealthReportDetailPage(
                         modifier = Modifier.weight(1f)
                     )
                     ReportMetric(
-                        label = "体脂秤同步",
+                        label = "身体成分",
                         value = "${wearable.weightKg} kg",
                         hint = "BMI $bmiText · 脂${wearable.bodyFatPct}%",
                         tint = LilacTint,
@@ -3714,7 +4045,7 @@ private fun HealthReportDetailPage(
                 Spacer(Modifier.height(10.dp))
 
                 Text(
-                    text = "交叉发现：当你在 23:30 前入睡且深睡达 ${wearable.deepSleepHours} 小时以上时，次日静息心率与午后平稳度明显优于熬夜日；每次四七八慢呼吸平均帮助心率回落 $avgHrDrop 次/分。",
+                    text = if (wearable.dataSource == "sandbox_demo") "睡眠、心率、步数与身体成分为示例数据。" else "呼吸练习记录：${breathingLogs.size} 次。",
                     fontSize = 12.5.sp,
                     color = InkTitleColor,
                     fontFamily = FontFamily.SansSerif,
@@ -3731,16 +4062,28 @@ private fun HealthReportDetailPage(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = "阶段耗能触发点",
+                        text = "阶段关注与压力线索",
                         fontSize = 13.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = LilacTint.ink,
                         fontFamily = FontFamily.SansSerif,
                         maxLines = 1
                     )
-                    Text("· 深夜连续盯屏赶进度", fontSize = 12.sp, color = InkTitleColor)
-                    Text("· 久坐超两小时肩颈锁紧", fontSize = 12.sp, color = InkTitleColor)
-                    Text("· 多线程待办叠加思虑", fontSize = 12.sp, color = InkTitleColor)
+                    val stressItems = remoteProfile?.stressWords.orEmpty()
+                        .map { sanitizeUiText(it.word) }
+                        .filter { it.isNotBlank() }
+                        .take(3)
+                    if (stressItems.isNotEmpty()) {
+                        stressItems.forEach { word ->
+                            Text("· $word", fontSize = 12.sp, color = InkTitleColor)
+                        }
+                    } else if (isOnlineAccount) {
+                        Text("· 暂无云端压力词记录", fontSize = 12.sp, color = InkSubColor)
+                    } else {
+                        Text("· 深夜连续盯屏赶进度", fontSize = 12.sp, color = InkTitleColor)
+                        Text("· 久坐超两小时肩颈锁紧", fontSize = 12.sp, color = InkTitleColor)
+                        Text("· 多线程待办叠加思虑", fontSize = 12.sp, color = InkTitleColor)
+                    }
                 }
 
                 Column(
@@ -3777,11 +4120,21 @@ private fun HealthReportDetailPage(
                     modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
                 )
 
-                val plans = listOf(
-                    Triple("晨起 08:00", "温白开配山药小米热粥唤醒脾胃，拉开窗帘沐浴自然晨光五分钟。", LilacTint),
-                    Triple("午后 15:30", "起身做六遍两手托天理三焦，泡一杯陈皮玫瑰温饮替代冰饮，顶按风池穴。", SkyTint),
-                    Triple("睡前 ${config.dndStart}", "开启免打扰与古琴宫音伴眠，左右手腕神门穴与足背太冲穴各缓揉两分钟。", LilacTint)
-                )
+                val notes = remoteProfile?.careNotes
+                val plans = if (notes != null && listOf(notes.tea, notes.diet, notes.acupoint, notes.routine).any { !it.isNullOrBlank() }) {
+                    listOfNotNull(
+                        notes.diet?.takeIf { it.isNotBlank() }?.let { Triple("日常膳食", it, LilacTint) },
+                        notes.tea?.takeIf { it.isNotBlank() }?.let { Triple("茶饮温润", it, SkyTint) },
+                        notes.acupoint?.takeIf { it.isNotBlank() }?.let { Triple("经穴放松", it, LilacTint) },
+                        notes.routine?.takeIf { it.isNotBlank() }?.let { Triple("作息节律", it, SkyTint) }
+                    )
+                } else {
+                    listOf(
+                        Triple("晨起 08:00", "温白开配山药小米热粥唤醒脾胃，拉开窗帘沐浴自然晨光五分钟。", LilacTint),
+                        Triple("午后 15:30", "起身做六遍两手托天理三焦，泡一杯陈皮玫瑰温饮替代冰饮，顶按风池穴。", SkyTint),
+                        Triple("睡前 ${config.dndStart}", "开启免打扰与古琴宫音伴眠，左右手腕神门穴与足背太冲穴各缓揉两分钟。", LilacTint)
+                    )
+                }
                 plans.forEachIndexed { idx, (slot, desc, tint) ->
                     if (idx > 0) Spacer(Modifier.height(9.dp))
                     Row(
@@ -3804,6 +4157,109 @@ private fun HealthReportDetailPage(
                             fontFamily = FontFamily.SansSerif,
                             lineHeight = 18.5.sp,
                             modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+
+            // 6. 云端 WF6 双风格身心报告（直连 POST / GET /api/v1/reports，读取 user_profiles 与周期真实记录）
+            if (!TokenManager.get().isNullOrBlank()) {
+                WhiteLightSurfaceCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "云端周期归档报告",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = InkTitleColor
+                            )
+                            Text(
+                                text = "统计区间：$periodStartStr 至 $periodEndStr",
+                                fontSize = 11.5.sp,
+                                color = InkSubColor,
+                                modifier = Modifier.padding(top = 2.dp)
+                            )
+                        }
+                        Text(
+                            text = if (generatingCloudReport) "生成中…" else "生成报告",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = SkyTint.ink,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(SkyTint.surface)
+                                .clickable(enabled = !generatingCloudReport) {
+                                    generatingCloudReport = true
+                                    scope.launch {
+                                        val res = repo.createBackendReport(
+                                            style = cloudReportStyle,
+                                            periodStart = periodStartStr,
+                                            periodEnd = periodEndStr
+                                        )
+                                        generatingCloudReport = false
+                                        res.onSuccess { report ->
+                                            cloudReport = report
+                                            BaizeToast.show(
+                                                if (report.status == "ok") "云端报告已生成" else "云端报告生成降级（${report.status}）"
+                                            )
+                                        }.onFailure { err ->
+                                            BaizeToast.show(err.message ?: "生成报告失败")
+                                        }
+                                    }
+                                }
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(
+                            "medical_reference" to "严谨参考版",
+                            "guofeng_scroll" to "国风典藏版"
+                        ).forEach { (styleKey, label) ->
+                            val selected = cloudReportStyle == styleKey
+                            Text(
+                                text = label,
+                                fontSize = 12.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (selected) LilacTint.ink else InkSubColor,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(if (selected) LilacTint.surface else PureCardBg)
+                                    .clickable { cloudReportStyle = styleKey }
+                                    .padding(horizontal = 12.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+
+                    val currentCloud = cloudReport
+                    if (currentCloud == null) {
+                        Text(
+                            text = "当前区间暂无已保存的云端报告，点击右上角「生成报告」可调用服务端实时汇总。",
+                            fontSize = 12.sp,
+                            color = InkSubColor,
+                            lineHeight = 18.sp
+                        )
+                    } else if (currentCloud.status != "ok" && currentCloud.markdownReport.isBlank()) {
+                        Text(
+                            text = "最近一次报告生成未完成（状态：${currentCloud.status}），请稍后重新生成。",
+                            fontSize = 12.sp,
+                            color = InkSubColor,
+                            lineHeight = 18.sp
+                        )
+                    } else {
+                        Text(
+                            text = currentCloud.markdownReport.trim(),
+                            fontSize = 12.5.sp,
+                            color = InkTitleColor,
+                            lineHeight = 19.5.sp
                         )
                     }
                 }
@@ -4760,20 +5216,10 @@ private fun buildNineStateBars(
     )
 }
 
-/**
- * 识人卷云端画像与穿戴指标预留同步契约桥接：
- * 当前优先使用真实后端 `/api/v1/stars`、`/api/v1/portrait/profile`、`/api/v1/configs/me` 与本地真实手札/呼吸记录；
- * 二期穿戴 SDK 与 WF3/WF6 异步聚合接口扩展字段落地后，可直接通过本桥接无感替换数据源。
- */
-object PortraitSyncBridge {
-    suspend fun fetchRemotePortraitOrNull() = withContext(Dispatchers.IO) {
-        runCatching { ApiClient.api.fetchPortraitProfile().data }.getOrNull()
-    }
-}
-
 private fun buildTopicKeywords(
     stars: List<StarDto>,
-    diaries: List<DiaryEntryDto>
+    diaries: List<DiaryEntryDto>,
+    allowFallbackDefaults: Boolean = true
 ): List<String> {
     val freq = linkedMapOf<String, Int>()
     stars.flatMap { it.tags.orEmpty() }
@@ -4786,11 +5232,13 @@ private fun buildTopicKeywords(
         .forEach { t -> freq[t] = (freq[t] ?: 0) + 1 }
 
     val defaults = listOf("软创赛冲刺", "深夜晚睡", "算法打卡", "接口契约对齐", "温饮护脾", "肩颈久坐", "早睡")
-    if (freq.isEmpty()) return defaults
+    if (freq.isEmpty()) return if (allowFallbackDefaults) defaults else emptyList()
 
     val list = freq.entries.sortedByDescending { it.value }.map { it.key }.take(7).toMutableList()
-    defaults.forEach { d ->
-        if (list.size < 6 && d !in list) list.add(d)
+    if (allowFallbackDefaults) {
+        defaults.forEach { d ->
+            if (list.size < 6 && d !in list) list.add(d)
+        }
     }
     return list
 }

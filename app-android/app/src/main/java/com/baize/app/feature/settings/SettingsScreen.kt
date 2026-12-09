@@ -446,7 +446,7 @@ fun SettingsScreen(
 
                 DongtianSubPage.DEVICES -> DevicesAndCoOwnersSubPage(
                     devices = devices,
-                    nickname = nickname,
+                    repo = repo,
                     config = config,
                     onNavigateToLingjingDevices = onNavigateToLingjingDevices,
                     onOpenBindWizard = onOpenBindWizard,
@@ -454,6 +454,10 @@ fun SettingsScreen(
                     onUnbindDevice = { devId ->
                         scope.launch {
                             val updated = repo.unbindDeskDevice(devId)
+                            if (updated == null) {
+                                BaizeToast.show("暂时无法解除绑定")
+                                return@launch
+                            }
                             devices.clear()
                             devices.addAll(updated)
                             BaizeToast.show("已解除设备绑定")
@@ -1556,7 +1560,7 @@ private fun RemindersSubPage(
 @Composable
 private fun DevicesAndCoOwnersSubPage(
     devices: List<DeviceDto>,
-    nickname: String,
+    repo: ConversationRepository,
     config: UserConfigDto,
     onNavigateToLingjingDevices: () -> Unit,
     onOpenBindWizard: () -> Unit,
@@ -1564,16 +1568,7 @@ private fun DevicesAndCoOwnersSubPage(
     onUnbindDevice: (String) -> Unit,
     onBack: () -> Unit
 ) {
-    var defaultOwner by remember(nickname) { mutableStateOf(nickname) }
     var devicePendingUnbind by remember { mutableStateOf<DeviceDto?>(null) }
-
-    val coOwners = remember(nickname) {
-        listOf(
-            Triple(nickname, "本人账号 · 管理员", Color(0xFF3A8DA3)),
-            Triple("室友·阿泽", "共用成员", Color(0xFF3E8E7E)),
-            Triple("家人·林姨", "共用成员", Color(0xFF5A769E))
-        )
-    }
 
     DongtianSubPageScaffold(
         title = "设备与成员管理",
@@ -1582,7 +1577,7 @@ private fun DevicesAndCoOwnersSubPage(
         onBack = onBack
     ) {
         // 1. 当前设备卡片
-        SubSectionLabel("已连接设备")
+        SubSectionLabel("已绑定设备")
         if (devices.isEmpty()) {
             FrostedJadeCard(
                 style = GlassStyle.Default,
@@ -1648,7 +1643,7 @@ private fun DevicesAndCoOwnersSubPage(
                             )
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                text = "编号 ${dev.deviceId} · 固件 ${dev.firmwareVersion ?: "v1.2.0"}",
+                                text = listOfNotNull("编号 ${dev.deviceId}", dev.firmwareVersion?.takeIf { it.isNotBlank() }?.let { "固件 $it" }).joinToString(" · "),
                                 fontSize = 12.sp,
                                 color = BaizeColors.InkMuted
                             )
@@ -1684,77 +1679,13 @@ private fun DevicesAndCoOwnersSubPage(
                             onClick = { devicePendingUnbind = dev }
                         )
                     }
+                    DeviceMembers(repo, dev.deviceId, isOnline)
                 }
                 Spacer(Modifier.height(10.dp))
             }
         }
 
         Spacer(Modifier.height(8.dp))
-
-        // 2. 共用设备成员
-        SubSectionLabel("共用设备成员")
-        FrostedJadeCard(
-            style = GlassStyle.Default,
-            cornerRadius = 18.dp,
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            coOwners.forEachIndexed { idx, (ownerName, roleDesc, avatarTone) ->
-                val isPrimary = defaultOwner == ownerName
-                val initialChar = remember(ownerName) {
-                    ownerName.substringAfter("·")
-                        .trim()
-                        .firstOrNull()
-                        ?.toString()
-                        ?: ownerName.trim().take(1).ifBlank { "友" }
-                }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(60.dp)
-                        .clickable {
-                            defaultOwner = ownerName
-                            BaizeToast.show("已将「$ownerName」设为默认使用人")
-                        }
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(
-                                Brush.linearGradient(
-                                    colors = listOf(
-                                        avatarTone.copy(alpha = 0.22f),
-                                        avatarTone.copy(alpha = 0.36f)
-                                    )
-                                )
-                            )
-                            .border(1.dp, avatarTone.copy(alpha = 0.28f), CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = initialChar,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = avatarTone,
-                            maxLines = 1
-                        )
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(ownerName, fontSize = 14.5.sp, color = BaizeColors.InkPrimary, fontWeight = if (isPrimary) FontWeight.SemiBold else FontWeight.Normal)
-                        Text(roleDesc, fontSize = 11.5.sp, color = BaizeColors.InkMuted)
-                    }
-                    if (isPrimary) {
-                        SmallStatusBadge("默认使用", tint = BaizeColors.TealAction)
-                    } else {
-                        Text("设为默认", fontSize = 12.sp, color = BaizeColors.AccentText)
-                    }
-                }
-                if (idx < coOwners.lastIndex) DongtianRowDivider(startIndent = 52.dp)
-            }
-        }
 
         Spacer(Modifier.height(14.dp))
 
@@ -1808,7 +1739,7 @@ private fun DevicesAndCoOwnersSubPage(
             confirmText = "确认解绑",
             isDanger = true,
             onConfirm = {
-                onUnbindDevice(targetDev.id)
+                onUnbindDevice(targetDev.deviceId)
                 devicePendingUnbind = null
             },
             onDismiss = { devicePendingUnbind = null }
@@ -4276,4 +4207,65 @@ private fun careLevelShortLabel(level: String): String = when (level) {
     "quiet" -> "静谧"
     "warm" -> "暖心"
     else -> "适中"
+}
+
+@Composable
+private fun DeviceMembers(repo: ConversationRepository, deviceId: String, online: Boolean) {
+    val scope = rememberCoroutineScope()
+    var detail by remember(deviceId) { mutableStateOf<com.baize.app.data.model.DeviceDetailDto?>(null) }
+    var loading by remember(deviceId) { mutableStateOf(true) }
+    var switchingUserId by remember(deviceId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(deviceId, online) {
+        loading = true
+        detail = repo.fetchDeviceDetail(deviceId)
+        loading = false
+    }
+    val current = detail
+    Spacer(Modifier.height(12.dp))
+    DongtianRowDivider(startIndent = 0.dp)
+    Spacer(Modifier.height(8.dp))
+    SubSectionLabel("共用设备成员")
+    if (loading || current == null || current.boundUsers.isEmpty()) {
+        val text = when {
+            loading -> "正在读取成员…"
+            current == null -> "暂时无法读取成员"
+            else -> "暂无成员"
+        }
+        Text(text, fontSize = 12.sp, color = BaizeColors.InkMuted)
+        return
+    }
+    val primaryUserId = current.effectiveDefaultUserId
+    current.boundUsers.forEach { member ->
+        val isCurrentUser = member.userId == TokenManager.userId()
+        val name = member.nickname?.takeIf { it.isNotBlank() } ?: if (isCurrentUser) "我" else "成员"
+        val isPrimary = member.userId == primaryUserId
+        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (isCurrentUser && name != "我") "$name（我）" else name, Modifier.weight(1f), fontSize = 14.sp, color = BaizeColors.InkPrimary)
+            if (isPrimary) {
+                SmallStatusBadge("默认使用", tint = BaizeColors.TealAction)
+            } else {
+                Text(
+                    text = if (switchingUserId == member.userId) "切换中…" else "设为默认",
+                    fontSize = 12.sp,
+                    color = BaizeColors.AccentText,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .clickable(enabled = switchingUserId == null) {
+                            switchingUserId = member.userId
+                            scope.launch {
+                                val updated = repo.setDevicePrimaryUser(deviceId, member.userId)
+                                switchingUserId = null
+                                if (updated != null) {
+                                    detail = updated
+                                    BaizeToast.show("已将「$name」设为默认使用人")
+                                } else {
+                                    BaizeToast.show("暂时无法切换默认使用人")
+                                }
+                            }
+                        }
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+            }
+        }
+    }
 }

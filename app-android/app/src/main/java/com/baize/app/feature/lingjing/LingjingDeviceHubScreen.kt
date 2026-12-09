@@ -141,7 +141,6 @@ fun LingjingDeviceHubScreen(
     var showReminderDialog by remember { mutableStateOf(false) }
     var showTopicDialog by remember { mutableStateOf(false) }
     var showScaleCalibrateDialog by remember { mutableStateOf(false) }
-    var watchSynced by remember { mutableStateOf(true) }
 
     val liveWeightFloat = remember(liveWeightStr, wearable.weightKg) {
         liveWeightStr.toFloatOrNull()?.takeIf { it in 20f..250f } ?: wearable.weightKg
@@ -541,21 +540,9 @@ fun LingjingDeviceHubScreen(
                     maxLines = 1
                 )
 
-                Text(
-                    text = if (watchSynced) "已同步" else "同步",
-                    fontSize = 12.sp,
-                    color = SoftSlateAccent,
-                    fontFamily = FontFamily.SansSerif,
-                    maxLines = 1,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .clickable {
-                            watchSynced = true
-                            persistWearable(wearable.copy(updatedAt = "刚刚"))
-                            BaizeToast.show("手表数据已同步")
-                        }
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                )
+                if (wearable.dataSource == "sandbox_demo") {
+                    Text("示例数据", fontSize = 12.sp, color = BaizeColors.InkMuted)
+                }
             }
 
             Spacer(Modifier.height(10.dp))
@@ -685,7 +672,11 @@ fun LingjingDeviceHubScreen(
                 WatchMetricTile(
                     label = "体重",
                     primaryValue = "${String.format(Locale.CHINA, "%.1f", liveWeightFloat)} kg",
-                    secondaryValue = "更新于 ${wearable.updatedAt}",
+                    secondaryValue = when {
+                        liveWeightStr.toFloatOrNull() != null -> "手动填写"
+                        wearable.dataSource == "sandbox_demo" -> "示例数据"
+                        else -> "更新于 ${wearable.updatedAt}"
+                    },
                     modifier = Modifier.weight(1f)
                 )
                 WatchMetricTile(

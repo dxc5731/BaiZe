@@ -92,6 +92,7 @@ import com.baize.app.core.network.BaizeRealtimeClient
 import com.baize.app.core.storage.LocalCacheStore
 import com.baize.app.core.util.MediaCaptureHelper
 import com.baize.app.data.model.NineTendencyScoresDto
+import com.baize.app.data.model.ProfileTriggerRequest
 import com.baize.app.data.repository.ConversationRepository
 import com.baize.app.data.repository.NetworkOfflineException
 import com.baize.app.ui.components.*
@@ -1280,6 +1281,15 @@ private fun applyTenQuizPersonalization(
     val syncJob = scope.launch {
         withContext(NonCancellable) {
             runCatching { repo.saveUserConfig(updatedCfg) }
+            runCatching {
+                repo.triggerPortraitProfile(
+                    ProfileTriggerRequest(
+                        trigger = "onboarding_quiz",
+                        quiz = ConversationRepository.buildQuizPayloadForWf3(choices, finalFoods),
+                        rhythmStats = repo.buildMeasuredRhythmStats()
+                    )
+                )
+            }
             runCatching { upsertQuizMemories(repo, goalMemory, preferenceMemory) }
         }
     }

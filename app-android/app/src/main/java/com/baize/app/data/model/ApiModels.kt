@@ -399,7 +399,7 @@ data class DeviceDto(
     @SerializedName("name") val name: String? = null,
     @SerializedName("online_status") val onlineStatus: String = "offline",
     @SerializedName("default_user_id") val defaultUserId: String? = null,
-    @SerializedName("firmware_version") val firmwareVersion: String? = "v1.2.0",
+    @SerializedName("firmware_version") val firmwareVersion: String? = null,
     // 桌搭实时环境与实景镜头扩展字段（兼容后端 devices 列表或详情返回）
     @SerializedName(value = "snapshot_url", alternate = ["last_snapshot_url", "camera_frame_url", "image_url"])
     val snapshotUrl: String? = null,
@@ -428,7 +428,16 @@ data class DeviceBoundUserDto(
 data class DeviceDetailDto(
     @SerializedName("device") val device: DeviceDto,
     @SerializedName("online") val online: Boolean = false,
-    @SerializedName("bound_users") val boundUsers: List<DeviceBoundUserDto> = emptyList()
+    @SerializedName("bound_users") val boundUsers: List<DeviceBoundUserDto> = emptyList(),
+    @SerializedName("default_user_id") val defaultUserId: String? = null,
+    @SerializedName("is_primary") val isPrimary: Boolean = false
+) {
+    val effectiveDefaultUserId: String?
+        get() = defaultUserId ?: device.defaultUserId
+}
+
+data class DevicePrimaryUserUpdateRequest(
+    @SerializedName("user_id") val userId: String
 )
 
 data class DeviceOnlineResultDto(
@@ -597,8 +606,11 @@ data class BreathingRecordDto(
     val dateLabel: String,
     val preHr: Int,
     val postHr: Int,
-    val durationSec: Int
-)
+    val durationSec: Int,
+    val measurementSource: String? = null
+) {
+    val hasMeasuredHeartRate: Boolean get() = !measurementSource.isNullOrBlank() && preHr > 0 && postHr > 0
+}
 
 data class DailyLotDto(
     @SerializedName("date") val date: String = "",
@@ -612,10 +624,178 @@ data class DailyLotDto(
     @SerializedName("source") val source: String = "fallback"
 )
 
-/** WF3 画像接口响应预留（后端上线 GET /profile 后零改动自动接入） */
 data class RemoteProfileDto(
-    @SerializedName("nine_tendencies") val nineTendencies: NineTendencyScoresDto? = null,
-    @SerializedName("weather_comment") val weatherComment: String? = null,
-    @SerializedName("rhythm_score") val rhythmScore: Int? = null,
-    @SerializedName("pending_food_taboos") val pendingFoodTaboos: List<String>? = null
+    @SerializedName("portrait") val portrait: Wf3PortraitDto? = null,
+    @SerializedName("config_suggestions") val configSuggestions: List<Wf3ConfigSuggestionDto>? = null,
+    @SerializedName("evidence") val evidence: List<Wf3EvidenceDto>? = null,
+    @SerializedName("updated_at") val updatedAt: String? = null
+) {
+    val hasPortrait: Boolean
+        get() = portrait != null
+
+    val nineTendencies: NineTendencyScoresDto?
+        get() = portrait?.constitution?.scores?.let { scores ->
+            val ordered = listOf("pinghe", "qixu", "yangxu", "yinxu", "tanshi", "shire", "xueyu", "qiyu", "tebing")
+                .map { scores[it]?.takeIf { score -> score in 0..100 } ?: return null }
+            NineTendencyScoresDto(ordered[0], ordered[1], ordered[2], ordered[3], ordered[4], ordered[5], ordered[6], ordered[7], ordered[8])
+        }
+
+    val constitutionSummary: String?
+        get() = portrait?.constitution?.summaryText?.trim()?.takeIf { it.isNotEmpty() }
+
+    val emotionWeather: String?
+        get() = portrait?.emotionWeather?.trim()?.takeIf { it.isNotEmpty() }
+
+    val rhythmScore: Int?
+        get() = portrait?.rhythm?.score?.takeIf { it in 0..100 }
+
+    val rhythmComment: String?
+        get() = portrait?.rhythm?.comment?.trim()?.takeIf { it.isNotEmpty() }
+
+    val breathingEffectNote: String?
+        get() = portrait?.rhythm?.breathingEffectNote?.trim()?.takeIf { it.isNotEmpty() }
+
+    val stressWords: List<Wf3StressWordDto>
+        get() = portrait?.stressWordcloud.orEmpty()
+            .filter { it.word.isNotBlank() }
+            .sortedByDescending { it.weight }
+
+    val careNotes: Wf3CareNotesDto?
+        get() = portrait?.careNotes
+
+    val disclaimer: String?
+        get() = portrait?.disclaimer?.trim()?.takeIf { it.isNotEmpty() }
+
+    val pendingFoodTaboos: List<String>
+        get() = configSuggestions.orEmpty()
+            .filter { it.field == "ignore_foods" && (it.action == null || it.action == "append") }
+            .flatMap { suggestion ->
+                val value = suggestion.value
+                val terms = if (value?.isJsonArray == true) value.asJsonArray.toList() else listOfNotNull(value)
+                terms.mapNotNull { it.takeIf { item -> item.isJsonPrimitive && item.asJsonPrimitive.isString }?.asString?.trim() }
+                    .filter { it.isNotEmpty() }
+            }.distinct()
+}
+
+data class Wf3PortraitDto(
+    @SerializedName("constitution") val constitution: Wf3ConstitutionDto? = null,
+    @SerializedName("emotion_weather") val emotionWeather: String? = null,
+    @SerializedName("stress_wordcloud") val stressWordcloud: List<Wf3StressWordDto>? = null,
+    @SerializedName("rhythm") val rhythm: Wf3RhythmDto? = null,
+    @SerializedName("care_notes") val careNotes: Wf3CareNotesDto? = null,
+    @SerializedName("disclaimer") val disclaimer: String? = null
+)
+
+data class Wf3ConstitutionDto(
+    @SerializedName("scores") val scores: Map<String, Int?>? = null,
+    @SerializedName("primary_tendency") val primaryTendency: String? = null,
+    @SerializedName("secondary_tendencies") val secondaryTendencies: List<String>? = null,
+    @SerializedName("summary_text") val summaryText: String? = null
+)
+
+data class Wf3StressWordDto(
+    @SerializedName("word") val word: String = "",
+    @SerializedName("weight") val weight: Int = 50,
+    @SerializedName("four_symbol") val fourSymbol: String? = null
+)
+
+data class Wf3RhythmDto(
+    @SerializedName("score") val score: Int? = null,
+    @SerializedName("comment") val comment: String? = null,
+    @SerializedName("breathing_effect_note") val breathingEffectNote: String? = null
+)
+
+data class Wf3CareNotesDto(
+    @SerializedName("tea") val tea: String? = null,
+    @SerializedName("diet") val diet: String? = null,
+    @SerializedName("acupoint") val acupoint: String? = null,
+    @SerializedName("routine") val routine: String? = null
+)
+
+data class Wf3ConfigSuggestionDto(
+    @SerializedName("field") val field: String? = null,
+    @SerializedName("action") val action: String? = null,
+    @SerializedName("value") val value: com.google.gson.JsonElement? = null,
+    @SerializedName("reason") val reason: String? = null,
+    @SerializedName("requires_confirm") val requiresConfirm: Boolean? = true
+)
+
+data class Wf3EvidenceDto(
+    @SerializedName("source") val source: String = "",
+    @SerializedName("ref") val ref: String = ""
+)
+
+data class Wf2ProfileCluesRequest(
+    @SerializedName("stress_keywords") val stressKeywords: List<String> = emptyList(),
+    @SerializedName("suggested_ignore_foods") val suggestedIgnoreFoods: List<String> = emptyList(),
+    @SerializedName("habit_clues") val habitClues: List<String> = emptyList()
+)
+
+data class RhythmStatsInputDto(
+    @SerializedName("late_night_sessions_7d") val lateNightSessions7d: Int = 0,
+    @SerializedName("avg_heart_rate_bpm") val avgHeartRateBpm: Float? = null,
+    @SerializedName("avg_hr_drop_after_breathing") val avgHrDropAfterBreathing: Float? = null,
+    @SerializedName("env_abnormal_notes") val envAbnormalNotes: List<String> = emptyList()
+)
+
+data class ProfileTriggerRequest(
+    @SerializedName("trigger") val trigger: String = "manual", // onboarding_quiz | star_archived | biometric_sync | manual
+    @SerializedName("quiz") val quiz: Map<String, Any>? = null,
+    @SerializedName("star_id") val starId: String? = null,
+    @SerializedName("new_clues") val newClues: Wf2ProfileCluesRequest? = null,
+    @SerializedName("rhythm_stats") val rhythmStats: RhythmStatsInputDto? = null
+)
+
+data class ProfileTriggerResponseDto(
+    @SerializedName("status") val status: String = "ok",
+    @SerializedName("error_code") val errorCode: String? = null,
+    @SerializedName("portrait") val portrait: Wf3PortraitDto? = null,
+    @SerializedName("config_suggestions") val configSuggestions: List<Wf3ConfigSuggestionDto>? = null,
+    @SerializedName("memories") val memories: List<MemoryDto>? = null,
+    @SerializedName("evidence") val evidence: List<Wf3EvidenceDto>? = null,
+    @SerializedName("updated_at") val updatedAt: String? = null,
+    @SerializedName("preserved_previous") val preservedPrevious: Boolean = false
+) {
+    fun toRemoteProfileDto(): RemoteProfileDto = RemoteProfileDto(
+        portrait = portrait,
+        configSuggestions = configSuggestions,
+        evidence = evidence,
+        updatedAt = updatedAt
+    )
+}
+
+// ==================== WF6 双风格报告接口模型（对齐 POST/GET /api/v1/reports） ====================
+data class ReportCreateRequestDto(
+    @SerializedName("style") val style: String = "medical_reference", // medical_reference | guofeng_scroll
+    @SerializedName("period_start") val periodStart: String,
+    @SerializedName("period_end") val periodEnd: String
+)
+
+data class ReportListItemDto(
+    @SerializedName("id") val id: String = "",
+    @SerializedName("report_id") val reportId: String? = null,
+    @SerializedName("style") val style: String = "medical_reference",
+    @SerializedName("period_start") val periodStart: String = "",
+    @SerializedName("period_end") val periodEnd: String = "",
+    @SerializedName("status") val status: String = "ok",
+    @SerializedName("error_code") val errorCode: String? = null,
+    @SerializedName("generated_at") val generatedAt: String? = null,
+    @SerializedName("created_at") val createdAt: String? = null
+)
+
+data class ReportOutDto(
+    @SerializedName("id") val id: String = "",
+    @SerializedName("report_id") val reportId: String? = null,
+    @SerializedName("user_id") val userId: String? = null,
+    @SerializedName("style") val style: String = "medical_reference",
+    @SerializedName("period_start") val periodStart: String = "",
+    @SerializedName("period_end") val periodEnd: String = "",
+    @SerializedName("status") val status: String = "ok",
+    @SerializedName("markdown_report") val markdownReport: String = "",
+    @SerializedName("medical_data") val medicalData: Map<String, Any>? = null,
+    @SerializedName("guofeng_data") val guofengData: Map<String, Any>? = null,
+    @SerializedName("validation") val validation: Map<String, Any>? = null,
+    @SerializedName("error_code") val errorCode: String? = null,
+    @SerializedName("generated_at") val generatedAt: String? = null,
+    @SerializedName("created_at") val createdAt: String? = null
 )

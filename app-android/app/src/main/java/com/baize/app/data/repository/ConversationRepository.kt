@@ -387,6 +387,17 @@ class ConversationRepository(
                     LocalCacheStore.saveStars(listOf(archived) + previous.filterNot {
                         it.id == archived.id || it.sessionId == sessionId
                     })
+                    // 凝星入库后自动触发后端 WF3 画像平滑增量迭代（失败不阻断凝星返回）
+                    runCatching {
+                        triggerPortraitProfile(
+                            ProfileTriggerRequest(
+                                trigger = "star_archived",
+                                starId = archived.id,
+                                newClues = buildCluesFromStar(archived),
+                                rhythmStats = buildMeasuredRhythmStats()
+                            )
+                        )
+                    }
                 }
                 LocalCacheStore.setActiveContinueStar(null)
                 Result.success(archived)
@@ -506,6 +517,17 @@ class ConversationRepository(
         } else null
         val savedEntry = if (createdStar != null) {
             LocalCacheStore.saveStars(listOf(createdStar) + LocalCacheStore.loadStars().filterNot { it.id == createdStar.id })
+            // 手札落星后自动触发后端 WF3 画像迭代（失败不阻断手札保存）
+            runCatching {
+                triggerPortraitProfile(
+                    ProfileTriggerRequest(
+                        trigger = "star_archived",
+                        starId = createdStar.id,
+                        newClues = buildCluesFromDiary(entry),
+                        rhythmStats = buildMeasuredRhythmStats()
+                    )
+                )
+            }
             entry.copy(starId = createdStar.id, starHost = createdStar.starHost).also { updated ->
                 LocalCacheStore.saveDiaries(LocalCacheStore.loadDiaries().map { if (it.id == updated.id) updated else it })
             }
@@ -632,6 +654,96 @@ class ConversationRepository(
 
     companion object {
         private val repoGson = Gson()
+
+        /**
+         * 将初见十题问卷作答确定性映射为后端 WF3 `onboarding_quiz.json` 契约字符串键值，
+         * 确保 `POST /api/v1/users/me/profile` (`trigger = "onboarding_quiz"`) 真实计算九种倾向与人设建议。
+         */
+        fun buildQuizPayloadForWf3(
+            choices: List<Int>,
+            finalFoods: List<String> = emptyList()
+        ): Map<String, Any> {
+            val q1Temp = when (choices.getOrNull(2)) {
+                1 -> "cold_limbs"
+                2 -> "dry_warm"
+                else -> "balanced"
+            }
+            val q2Energy = when {
+                choices.getOrNull(1) == 3 -> "low_energy"
+                choices.getOrNull(1) == 1 -> "heavy_drowsy"
+                choices.getOrNull(4) in listOf(1, 2) -> "tense_sigh"
+                else -> "recover_fast"
+            }
+            val q3Sleep = when (choices.getOrNull(0)) {
+                1 -> "hard_to_fall"
+                2, 3 -> "late_and_light"
+                else -> "regular"
+            }
+            val q4Digestion = when (choices.getOrNull(3)) {
+                1, 3 -> "cold_sensitive"
+                2 -> "oily_bitter"
+                else -> "normal"
+            }
+            val q5Sensitivity = when {
+                choices.getOrNull(2) == 3 -> "allergic"
+                choices.getOrNull(1) == 2 || choices.getOrNull(6) == 0 -> "stiff_ache"
+                else -> "stable"
+            }
+            val q6Comfort = when (choices.getOrNull(5)) {
+                2 -> "empathy_first"
+                3 -> "rational_first"
+                else -> "balanced"
+            }
+            val q7Persona = when (choices.getOrNull(5)) {
+                1 -> "wise_healer"
+                3 -> "playful_beast"
+                else -> "gentle"
+            }
+            return buildMap {
+                put("q1_temp_feeling", q1Temp)
+                put("q2_energy", q2Energy)
+                put("q3_sleep", q3Sleep)
+                put("q4_digestion", q4Digestion)
+                put("q5_sensitivity", q5Sensitivity)
+                put("q6_comfort_style", q6Comfort)
+                put("q7_persona", q7Persona)
+                if (finalFoods.isNotEmpty()) {
+                    put("ignore_foods", finalFoods)
+                }
+            }
+        }
+
+        fun buildCluesFromStar(star: StarDto): Wf2ProfileCluesRequest? {
+            val cleanTags = star.tags.orEmpty()
+                .map { it.trim() }
+                .filter { it.length in 2..12 && !it.endsWith("宿") && it !in setOf("伴聊凝星", "生活手札") }
+                .distinct()
+            val titleKeyword = star.title.trim().takeIf { it.length in 2..12 }
+            val keywords = (cleanTags + listOfNotNull(titleKeyword)).distinct().take(5)
+            if (keywords.isEmpty()) return null
+            val isStress = star.emotionType in setOf("you", "nu", "si", "kong")
+            return if (isStress) {
+                Wf2ProfileCluesRequest(stressKeywords = keywords)
+            } else {
+                Wf2ProfileCluesRequest(habitClues = keywords)
+            }
+        }
+
+        fun buildCluesFromDiary(entry: DiaryEntryDto): Wf2ProfileCluesRequest? {
+            val cleanTags = entry.tags
+                .map { it.trim() }
+                .filter { it.length in 2..12 }
+                .distinct()
+            val titleKeyword = entry.title.trim().takeIf { it.length in 2..12 }
+            val keywords = (cleanTags + listOfNotNull(titleKeyword)).distinct().take(5)
+            if (keywords.isEmpty()) return null
+            val isStress = entry.emotionType in setOf("you", "nu", "si", "kong")
+            return if (isStress) {
+                Wf2ProfileCluesRequest(stressKeywords = keywords)
+            } else {
+                Wf2ProfileCluesRequest(habitClues = keywords)
+            }
+        }
 
         fun normalizeUploadKind(rawKind: String): String = when (rawKind.trim().lowercase(Locale.ROOT)) {
             "audio", "voice", "voiceprint", "voice_sample", "voice_clone" -> "voice"
@@ -1505,6 +1617,139 @@ class ConversationRepository(
         }.getOrNull()
     }
 
+    suspend fun setDevicePrimaryUser(deviceId: String, targetUserId: String): DeviceDetailDto? = withContext(Dispatchers.IO) {
+        if (TokenManager.get().isNullOrBlank() || targetUserId.isBlank()) return@withContext null
+        val hwId = LocalCacheStore.loadDevices()
+            .firstOrNull { it.id == deviceId || it.deviceId == deviceId }
+            ?.deviceId
+            ?: deviceId.trim()
+        if (hwId.isEmpty() || hwId.startsWith("dev-")) return@withContext null
+        val updated = runCatching {
+            api.updateDevicePrimaryUser(hwId, DevicePrimaryUserUpdateRequest(userId = targetUserId)).data?.let { detail ->
+                detail.copy(device = normalizeDeviceDto(detail.device, liveOnlineOverride = detail.online))
+            }
+        }.getOrNull()
+        if (updated != null) {
+            runCatching { fetchDevices() }
+        }
+        updated
+    }
+
+    // ==================== WF3 用户画像（GET / POST /api/v1/users/me/profile）与 WF6 报告（/api/v1/reports） ====================
+    fun buildMeasuredRhythmStats(): RhythmStatsInputDto? {
+        val realStars = LocalCacheStore.loadStars().filterNot { it.isDemo }
+        val lateNightCount = realStars.count { star ->
+            val raw = star.starTime ?: star.createdAt
+            val hour = Regex("T(\\d{2}):").find(raw)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            hour != null && (hour >= 23 || hour < 6)
+        }
+        val measuredBreathing = LocalCacheStore.loadBreathingLogs().filter { it.hasMeasuredHeartRate }
+        val avgDrop = measuredBreathing
+            .map { (it.preHr - it.postHr).coerceAtLeast(0) }
+            .average()
+            .takeIf { !it.isNaN() }
+            ?.toFloat()
+        val wearable = LocalCacheStore.loadWearableSnapshot()
+        val avgHr = if (wearable.dataSource != "sandbox_demo" && wearable.restingHr > 0) {
+            wearable.restingHr.toFloat()
+        } else {
+            BaizeRealtimeClient.deviceTelemetry.value.heartRateBpm?.takeIf { it > 0 }?.toFloat()
+        }
+        if (lateNightCount == 0 && avgDrop == null && avgHr == null) return null
+        return RhythmStatsInputDto(
+            lateNightSessions7d = lateNightCount,
+            avgHeartRateBpm = avgHr,
+            avgHrDropAfterBreathing = avgDrop
+        )
+    }
+
+    private fun cacheSyncedRemoteProfile(remote: RemoteProfileDto) {
+        LocalCacheStore.saveRemoteProfile(remote)
+        remote.nineTendencies?.let { scores ->
+            LocalCacheStore.saveNineTendencies(scores)
+        }
+        val currentIgnore = LocalCacheStore.loadConfig().ignoreFoods
+        val filteredPending = remote.pendingFoodTaboos.filter { candidate ->
+            currentIgnore.none { ig -> ig.isNotBlank() && candidate.contains(ig.trim()) }
+        }
+        LocalCacheStore.savePendingFoodSuggestions(filteredPending)
+    }
+
+    suspend fun fetchPortraitProfile(): RemoteProfileDto? = withContext(Dispatchers.IO) {
+        if (TokenManager.get().isNullOrBlank()) return@withContext LocalCacheStore.loadRemoteProfile()
+        val remote = runCatching { api.fetchPortraitProfile().data }.getOrNull()
+        if (remote != null) {
+            cacheSyncedRemoteProfile(remote)
+            return@withContext remote
+        }
+        LocalCacheStore.loadRemoteProfile()
+    }
+
+    suspend fun triggerPortraitProfile(
+        request: ProfileTriggerRequest = ProfileTriggerRequest(
+            trigger = "manual",
+            rhythmStats = buildMeasuredRhythmStats()
+        )
+    ): RemoteProfileDto? = withContext(Dispatchers.IO) {
+        if (TokenManager.get().isNullOrBlank()) return@withContext null
+        val response = runCatching { api.triggerPortraitProfile(request).data }.getOrNull()
+            ?: return@withContext null
+        val mapped = response.toRemoteProfileDto()
+        if (mapped.portrait != null) {
+            cacheSyncedRemoteProfile(mapped)
+        }
+        if (!response.memories.isNullOrEmpty()) {
+            runCatching { fetchMemories() }
+        }
+        mapped.takeIf { it.portrait != null } ?: LocalCacheStore.loadRemoteProfile()
+    }
+
+    suspend fun createBackendReport(
+        style: String,
+        periodStart: String,
+        periodEnd: String
+    ): Result<ReportOutDto> = withContext(Dispatchers.IO) {
+        try {
+            check(!TokenManager.get().isNullOrBlank()) { "请先登录在线账号后再生成云端报告" }
+            val created = checkNotNull(
+                api.createReport(
+                    ReportCreateRequestDto(
+                        style = style,
+                        periodStart = periodStart,
+                        periodEnd = periodEnd
+                    )
+                ).data
+            ) { "服务端未返回报告结果" }
+            Result.success(created)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (e: HttpException) {
+            Result.failure(IOException(extractHttpError(e, "生成报告失败")))
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun fetchLatestBackendReport(
+        style: String? = null,
+        periodStart: String? = null,
+        periodEnd: String? = null
+    ): ReportOutDto? = withContext(Dispatchers.IO) {
+        if (TokenManager.get().isNullOrBlank()) return@withContext null
+        val list = runCatching {
+            api.listReports(
+                periodStart = periodStart,
+                periodEnd = periodEnd,
+                style = style,
+                limit = 10
+            ).data
+        }.getOrNull().orEmpty()
+        val firstOk = list.firstOrNull { it.status == "ok" } ?: list.firstOrNull() ?: return@withContext null
+        val targetId = firstOk.reportId?.takeIf { it.isNotBlank() } ?: firstOk.id
+        if (targetId.isBlank()) return@withContext null
+        runCatching { api.getReport(targetId).data }.getOrNull()
+    }
+
     suspend fun sendDeviceCommand(
         type: String,
         payload: Map<String, Any?> = emptyMap(),
@@ -1561,26 +1806,19 @@ class ConversationRepository(
             ?: normalizeDeviceDto(result.device, liveOnlineOverride = false)
     }
 
-    suspend fun unbindDeskDevice(deviceDbId: String): List<DeviceDto> = withContext(Dispatchers.IO) {
-        val localDevs = LocalCacheStore.loadDevices()
-        val matched = localDevs.firstOrNull { it.id == deviceDbId || it.deviceId == deviceDbId }
-        val hwDeviceId = matched?.deviceId?.takeIf { it.isNotBlank() } ?: deviceDbId
-        if (!TokenManager.get().isNullOrBlank() && !deviceDbId.startsWith("dev-") && hwDeviceId != "BAIZE-BOX-01") {
-            try {
-                // 严格对齐 backend/app/api/v1/devices.py：POST /api/v1/devices/{hardware_device_id}/unbind
-                api.unbindDevice(hwDeviceId)
-            } catch (e: HttpException) {
-                if (e.code() == 404 || e.code() == 405) {
-                    runCatching { api.deleteDeviceBind(hwDeviceId) }
-                }
-            } catch (_: Exception) {}
+    suspend fun unbindDeskDevice(deviceId: String): List<DeviceDto>? = withContext(Dispatchers.IO) {
+        if (TokenManager.get().isNullOrBlank() || !BaizeRealtimeClient.isPhysicalDeskId(deviceId)) return@withContext null
+        val response = try {
+            api.unbindDevice(deviceId)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return@withContext null
         }
-        val list = localDevs.filterNot { it.id == deviceDbId || it.deviceId == hwDeviceId }
-        LocalCacheStore.saveDevices(list)
-        if (list.isEmpty()) {
-            BaizeRealtimeClient.syncFromDeviceRecord(online = false)
-        }
-        list
+        if (response.data?.get("status") != "unbound") return@withContext null
+        val remaining = LocalCacheStore.loadDevices().filterNot { it.deviceId == deviceId }
+        LocalCacheStore.saveDevices(remaining)
+        return@withContext fetchDevices()
     }
 
     suspend fun uploadSample(bytes: ByteArray, filename: String, kind: String): String = withContext(Dispatchers.IO) {

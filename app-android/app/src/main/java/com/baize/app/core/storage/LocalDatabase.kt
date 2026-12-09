@@ -39,6 +39,7 @@ object LocalCacheStore {
     private val KEY_ACTION_WEIGHTS = stringPreferencesKey("action_feedback_weights_json")
     private val KEY_TCM_FEEDBACK_VOTES = stringPreferencesKey("tcm_feedback_votes_json")
     private val KEY_ACTIVE_CONV_ID = stringPreferencesKey("active_conversation_id")
+    private val KEY_REMOTE_PROFILE = stringPreferencesKey("remote_profile_cache_json")
 
     private val gson = Gson()
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -55,6 +56,7 @@ object LocalCacheStore {
     @Volatile private var cachedBreathingLogs: List<BreathingRecordDto>? = null
     @Volatile private var cachedWearable: WearableHealthSnapshotDto = WearableHealthSnapshotDto()
     @Volatile private var cachedPendingFoods: List<String> = emptyList()
+    @Volatile private var cachedRemoteProfile: RemoteProfileDto? = null
     @Volatile private var cachedDailyLot: DailyLotDto? = null
     @Volatile private var pendingStarfieldQuery: String? = null
     @Volatile private var cachedActionWeights: Map<String, Int> = emptyMap()
@@ -119,6 +121,9 @@ object LocalCacheStore {
                     cachedPendingFoods = it
                 }
             }
+            prefs?.get(KEY_REMOTE_PROFILE)?.let { raw ->
+                cachedRemoteProfile = runCatching { gson.fromJson(raw, RemoteProfileDto::class.java) }.getOrNull()
+            }
             prefs?.get(KEY_DAILY_LOT)?.let { raw ->
                 cachedDailyLot = runCatching { gson.fromJson(raw, DailyLotDto::class.java) }.getOrNull()
             }
@@ -148,6 +153,7 @@ object LocalCacheStore {
         cachedPrivacy = PrivacyConsentDto()
         cachedBreathingLogs = null
         cachedPendingFoods = emptyList()
+        cachedRemoteProfile = null
         cachedDailyLot = null
         pendingStarfieldQuery = null
         cachedActionWeights = emptyMap()
@@ -170,6 +176,7 @@ object LocalCacheStore {
                     store?.edit { prefs ->
                         prefs.remove(KEY_PENDING_FOODS)
                         prefs.remove(KEY_TENDENCIES)
+                        prefs.remove(KEY_REMOTE_PROFILE)
                         prefs.clear()
                     }
                 }
@@ -553,16 +560,8 @@ object LocalCacheStore {
         ioScope.launch { dataStore?.edit { it[KEY_PRIVACY] = gson.toJson(consent) } }
     }
 
-    fun loadBreathingLogs(): List<BreathingRecordDto> {
-        cachedBreathingLogs?.let { return it }
-        val defaults = listOf(
-            BreathingRecordDto("br-1", "11/24", 96, 78, 114),
-            BreathingRecordDto("br-2", "11/27", 91, 75, 114),
-            BreathingRecordDto("br-3", "11/29", 88, 72, 114),
-            BreathingRecordDto("br-4", "昨日", 92, 74, 114)
-        )
-        cachedBreathingLogs = defaults
-        return defaults
+    fun loadBreathingLogs(): List<BreathingRecordDto> = cachedBreathingLogs.orEmpty().filterNot {
+        it.id in setOf("br-1", "br-2", "br-3", "br-4")
     }
 
     fun addBreathingLog(record: BreathingRecordDto) {
@@ -589,6 +588,16 @@ object LocalCacheStore {
     fun savePendingFoodSuggestions(items: List<String>) {
         cachedPendingFoods = items
         ioScope.launch { dataStore?.edit { it[KEY_PENDING_FOODS] = gson.toJson(items) } }
+    }
+
+    fun loadRemoteProfile(): RemoteProfileDto? = cachedRemoteProfile
+    fun saveRemoteProfile(profile: RemoteProfileDto?) {
+        cachedRemoteProfile = profile
+        ioScope.launch {
+            dataStore?.edit { prefs ->
+                if (profile == null) prefs.remove(KEY_REMOTE_PROFILE) else prefs[KEY_REMOTE_PROFILE] = gson.toJson(profile)
+            }
+        }
     }
 
     fun loadCachedDailyLot(todayDate: String): DailyLotDto? =

@@ -1714,6 +1714,18 @@ private fun GlassModalDialog(
  */
 @Composable
 private fun Breathing478Dialog(onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val repo = remember { com.baize.app.data.repository.ConversationRepository() }
+    val telemetry by com.baize.app.core.network.BaizeRealtimeClient.deviceTelemetry.collectAsState()
+    var initialMeasuredHr by remember { mutableStateOf<Int?>(null) }
+
+    LaunchedEffect(telemetry.online, telemetry.heartRateBpm) {
+        val liveHr = telemetry.heartRateBpm
+        if (initialMeasuredHr == null && telemetry.online && liveHr != null && liveHr > 0) {
+            initialMeasuredHr = liveHr
+        }
+    }
+
     var phaseTitle by remember { mutableStateOf("吸气") }
     var phaseHint by remember { mutableStateOf("随圆圈张开，用鼻缓缓吸气") }
     var remainingSec by remember { mutableIntStateOf(4) }
@@ -1928,22 +1940,37 @@ private fun Breathing478Dialog(onDismiss: () -> Unit) {
                     .clip(RoundedCornerShape(999.dp))
                     .background(BaizeColors.TealAction)
                     .clickable {
-                        val snap = LocalCacheStore.loadWearableSnapshot()
-                        val baseHr = snap.currentHr.coerceIn(68, 98)
-                        val preHr = (baseHr + 14).coerceAtMost(104)
-                        val drop = (8 + (totalElapsedSec / 12)).coerceIn(8, 18)
-                        val postHr = (preHr - drop).coerceAtLeast(62)
-                        val dateLabel = SimpleDateFormat("MM/dd", Locale.CHINA).format(Date())
-                        LocalCacheStore.addBreathingLog(
-                            BreathingRecordDto(
-                                id = "br-${UUID.randomUUID().toString().take(6)}",
-                                dateLabel = dateLabel,
-                                preHr = preHr,
-                                postHr = postHr,
-                                durationSec = totalElapsedSec.coerceAtLeast(19)
+                        if (totalElapsedSec > 0) {
+                            val dateLabel = SimpleDateFormat("MM/dd", Locale.CHINA).format(Date())
+                            val preMeasured = initialMeasuredHr
+                            val postMeasured = telemetry.heartRateBpm?.takeIf { telemetry.online && it > 0 }
+                            val hasRealHr = preMeasured != null && postMeasured != null
+                            LocalCacheStore.addBreathingLog(
+                                BreathingRecordDto(
+                                    id = "br-" + UUID.randomUUID().toString().take(6),
+                                    dateLabel = dateLabel,
+                                    preHr = if (hasRealHr) preMeasured!! else 0,
+                                    postHr = if (hasRealHr) postMeasured!! else 0,
+                                    durationSec = totalElapsedSec,
+                                    measurementSource = if (hasRealHr) "desk_sensor" else null
+                                )
                             )
-                        )
-                        BaizeToast.show("已记录本次共呼吸平复数据（$preHr → $postHr BPM）")
+                            if (hasRealHr) {
+                                scope.launch {
+                                    runCatching {
+                                        repo.triggerPortraitProfile(
+                                            com.baize.app.data.model.ProfileTriggerRequest(
+                                                trigger = "biometric_sync",
+                                                rhythmStats = repo.buildMeasuredRhythmStats()
+                                            )
+                                        )
+                                    }
+                                }
+                                BaizeToast.show("已记录实测共呼吸心率（$preMeasured → $postMeasured BPM）")
+                            } else {
+                                BaizeToast.show("已记录本次练习时长")
+                            }
+                        }
                         onDismiss()
                     }
                     .padding(horizontal = 24.dp),

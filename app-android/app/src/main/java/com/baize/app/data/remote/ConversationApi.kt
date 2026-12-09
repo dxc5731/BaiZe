@@ -162,6 +162,12 @@ interface ConversationApi {
     @GET("devices/{deviceId}")
     suspend fun getDeviceDetail(@Path("deviceId") deviceId: String): ApiResponse<DeviceDetailDto>
 
+    @PUT("devices/{deviceId}/primary-user")
+    suspend fun updateDevicePrimaryUser(
+        @Path("deviceId") deviceId: String,
+        @Body body: DevicePrimaryUserUpdateRequest
+    ): ApiResponse<DeviceDetailDto>
+
     @GET("devices/{deviceId}/online")
     suspend fun getDeviceOnline(@Path("deviceId") deviceId: String): ApiResponse<DeviceOnlineResultDto>
 
@@ -233,13 +239,30 @@ interface ConversationApi {
     @GET("daily-lot")
     suspend fun fetchDailyLotLegacy(): ApiResponse<DailyLotDto>
 
-    // ==================== 跨角色交接扩展预留接口（B 侧 WF3/多模态上线后自动直通，未上线优雅降级） ====================
+    // ==================== 多模态手札、用户身心画像（WF3）与周期报告（WF6）正式契约接口 ====================
     @POST("diaries")
     suspend fun syncMultimodalDiary(@Body body: DiarySyncRequest): ApiResponse<StarDto>
 
     @POST("wearables/snapshot")
     suspend fun syncWearableSnapshot(@Body body: WearableHealthSnapshotDto): ApiResponse<Map<String, Any>>
 
-    @GET("profile")
+    @GET("users/me/profile")
     suspend fun fetchPortraitProfile(): ApiResponse<RemoteProfileDto>
+
+    @POST("users/me/profile")
+    suspend fun triggerPortraitProfile(@Body body: ProfileTriggerRequest): ApiResponse<ProfileTriggerResponseDto>
+
+    @POST("reports")
+    suspend fun createReport(@Body body: ReportCreateRequestDto): ApiResponse<ReportOutDto>
+
+    @GET("reports")
+    suspend fun listReports(
+        @Query("period_start") periodStart: String? = null,
+        @Query("period_end") periodEnd: String? = null,
+        @Query("style") style: String? = null,
+        @Query("limit") limit: Int? = 20
+    ): ApiResponse<List<ReportListItemDto>>
+
+    @GET("reports/{reportId}")
+    suspend fun getReport(@Path("reportId") reportId: String): ApiResponse<ReportOutDto>
 }
