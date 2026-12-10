@@ -1,23 +1,48 @@
+import asyncio
 import logging
 import uuid
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_db
-from app.models.base import ConversationSession, Device, Message, Star, UserConfig
+from app.infrastructure.database import AsyncSessionLocal
+from app.models.base import (
+    ConversationSession,
+    Device,
+    Memory,
+    Message,
+    Star,
+    UserConfig,
+    UserProfile,
+)
 from app.schemas.common import ApiResponse
 from app.schemas.session import SessionCreate, SessionOut
 from app.schemas.star import StarOut
 from app.services.device_gateway import device_gateway
-from app.workflows import WF2Input, star_archive_workflow
+from app.services.memory_service import persist_memory_updates
+from app.workflows import (
+    WF2Input,
+    WF2ProfileClues,
+    WF2StarPayload,
+    WF3Input,
+    WF3Portrait,
+    profile_workflow,
+    star_archive_workflow,
+)
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
 ORIGINAL_LOCKED_MAX_CHARS = 4000
+
+_PORTRAIT_ADAPTER = TypeAdapter(WF3Portrait)
+
+# 持有后台任务强引用，避免 create_task 的协程被 GC 中途回收
+_BACKGROUND_TASKS: set[asyncio.Task] = set()
 
 
 def _to_channel(source: str | None) -> str:
@@ -71,6 +96,112 @@ def _close_payload(
     }
 
 
+async def _refresh_profile_after_close(
+    *,
+    user_id: str,
+    new_star: "WF2StarPayload | None",
+    profile_clues: "WF2ProfileClues | None",
+    client_time: datetime,
+) -> None:
+    """会话闭合凝星后异步迭代 WF3 画像；失败静默，不阻塞 /close 响应。"""
+    try:
+        async with AsyncSessionLocal() as db:
+            profile = await db.get(UserProfile, user_id)
+            config_row = await db.get(UserConfig, user_id)
+            star_rows = (
+                await db.execute(
+                    select(Star)
+                    .where(Star.user_id == user_id, Star.deleted_at.is_(None))
+                    .order_by(Star.created_at.desc())
+                    .limit(5)
+                )
+            ).scalars().all()
+            memory_rows = (
+                await db.execute(
+                    select(Memory)
+                    .where(Memory.user_id == user_id, Memory.status == "active")
+                    .order_by(Memory.importance.desc())
+                    .limit(20)
+                )
+            ).scalars().all()
+
+            existing_portrait = None
+            if profile is not None and isinstance(profile.portrait, dict):
+                try:
+                    existing_portrait = _PORTRAIT_ADAPTER.validate_python(profile.portrait)
+                except ValidationError:
+                    existing_portrait = None
+
+            current_config = None
+            if config_row is not None:
+                current_config = {
+                    "personality_tone": config_row.personality_tone,
+                    "empathy_ratio": config_row.empathy_ratio,
+                    "wake_word": config_row.wake_word,
+                    "ignore_foods": list(config_row.ignore_foods or []),
+                    "sensitive_topics": list(config_row.sensitive_topics or []),
+                    "care_level": config_row.care_level,
+                    "dnd_start": config_row.dnd_start,
+                    "dnd_end": config_row.dnd_end,
+                    "dark_avoid": config_row.dark_avoid,
+                    "vision_privacy": config_row.vision_privacy,
+                    "skin_id": config_row.skin_id,
+                    "voice_id": config_row.voice_id,
+                }
+
+            result = await profile_workflow.run(
+                WF3Input(
+                    request_id=str(uuid.uuid4()),
+                    user_id=user_id,
+                    trigger="star_archived",
+                    existing_portrait=existing_portrait,
+                    recent_stars=[
+                        {
+                            "star_id": item.id,
+                            "title": item.title,
+                            "four_symbol": item.four_symbol,
+                            "star_host": item.star_host,
+                            "color": item.color,
+                            "emotion_type": item.emotion_type,
+                            "star_time": item.star_time or item.created_at,
+                        }
+                        for item in star_rows
+                    ],
+                    new_star=new_star,
+                    new_clues=profile_clues,
+                    existing_memories=[
+                        {
+                            "type": m.type,
+                            "content": m.content,
+                            "importance": m.importance,
+                            "status": m.status,
+                            "evidence": m.evidence,
+                        }
+                        for m in memory_rows
+                    ],
+                    current_config=current_config,
+                    client_time=client_time,
+                )
+            )
+
+            if result.status != "ok" or result.portrait is None:
+                logger.info("WF3 画像迭代未产出（status=%s），保留旧画像", result.status)
+                return
+
+            if profile is None:
+                profile = UserProfile(user_id=user_id)
+                db.add(profile)
+            profile.portrait = result.portrait.model_dump(mode="json")
+            profile.config_suggestions = [
+                suggestion.model_dump(mode="json") for suggestion in result.config_suggestions
+            ]
+            profile.evidence = [item.model_dump(mode="json") for item in result.evidence]
+            profile.updated_at = result.updated_at
+            await db.commit()
+    except Exception:
+        logger.exception("WF3 后台画像更新失败：user_id=%s", user_id)
+
+
 @router.post("/", response_model=ApiResponse[SessionOut])
 async def create_session(payload: SessionCreate, user=Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     existing = await db.scalar(
@@ -83,6 +214,17 @@ async def create_session(payload: SessionCreate, user=Depends(get_current_user),
         return ApiResponse(data=SessionOut.model_validate(existing))
     session = ConversationSession(user_id=user.id, source=payload.source)
     db.add(session)
+    # A-4：新建会话时若存在“留待续谈”的星辰，自动绑定到会话并清空标记，实现跨场次衔接
+    user_config = await db.get(UserConfig, user.id)
+    if user_config is not None and user_config.pending_star_id:
+        pending_star = await db.get(Star, user_config.pending_star_id)
+        if (
+            pending_star is not None
+            and pending_star.user_id == user.id
+            and pending_star.deleted_at is None
+        ):
+            session.source_star_id = pending_star.id
+        user_config.pending_star_id = None
     await db.commit()
     await db.refresh(session)
     return ApiResponse(data=SessionOut.model_validate(session))
@@ -153,6 +295,8 @@ async def close_session(
     degraded = False
     error_code: str | None = None
     star: Star | None = None
+    wf3_new_star: WF2StarPayload | None = None
+    wf3_clues: WF2ProfileClues | None = None
 
     try:
         req = WF2Input(
@@ -215,6 +359,14 @@ async def close_session(
             user_config = await db.get(UserConfig, user.id)
             if user_config is not None and user_config.pending_star_id:
                 user_config.pending_star_id = None
+
+            # A-2：短会话（<5 轮）不触发 fixed_5，WF2 提炼的长期记忆需在此落库
+            if not guest and result.memories:
+                await persist_memory_updates(db, user.id, result.memories, is_guest=False)
+
+            # A-2：保留 WF2 的凝星与画像线索，供闭合后异步迭代 WF3
+            wf3_new_star = result.star
+            wf3_clues = result.profile_clues
     except Exception:
         # 凝星失败不阻断会话关闭：保留旧会话状态之外的体验，返回可诊断错误码
         logger.exception("WF2 凝星失败：session_id=%s", session_id)
@@ -228,6 +380,19 @@ async def close_session(
     await db.commit()
     if star is not None:
         await db.refresh(star)
+
+    # A-2：主人会话凝星成功后，异步平滑迭代识人卷画像（不阻塞 /close 响应）
+    if not guest and wf3_new_star is not None:
+        task = asyncio.create_task(
+            _refresh_profile_after_close(
+                user_id=user.id,
+                new_star=wf3_new_star,
+                profile_clues=wf3_clues,
+                client_time=now,
+            )
+        )
+        _BACKGROUND_TASKS.add(task)
+        task.add_done_callback(_BACKGROUND_TASKS.discard)
 
     return ApiResponse(
         data=_close_payload(
