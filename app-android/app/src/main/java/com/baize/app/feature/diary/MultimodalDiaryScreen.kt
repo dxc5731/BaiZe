@@ -1,6 +1,7 @@
 @file:OptIn(ExperimentalLayoutApi::class)
 package com.baize.app.feature.diary
 
+import androidx.compose.runtime.saveable.rememberSaveable
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -111,6 +112,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.baize.app.ui.components.BaizeModal
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.baize.app.core.storage.LocalCacheStore
@@ -188,13 +190,19 @@ private fun resolveMoodOption(emotionType: String?, colorKey: String?): DiaryMoo
 fun MultimodalDiaryScreen(
     onBack: () -> Unit,
     onNavigateToStarfield: (String?) -> Unit = {},
-    initialEntry: DiaryEntryDto? = null
+    initialEntry: DiaryEntryDto? = null,
+    bottomBar: @Composable () -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     val repo = remember { ConversationRepository() }
+    val appContext = LocalContext.current.applicationContext
 
     var diaries by remember { mutableStateOf(LocalCacheStore.loadDiaries().toList()) }
     var inEditorMode by remember { mutableStateOf(initialEntry != null) }
+    var showTimeline by remember { mutableStateOf(false) }
+    var albumDate by rememberSaveable { mutableStateOf<String?>(null) }
+    val albumScroll = rememberScrollState()
+    var calendarMode by rememberSaveable { mutableStateOf(false) }
     var editingDiary by remember { mutableStateOf(initialEntry) }
     var newlyCondensedStar by remember { mutableStateOf<StarDto?>(null) }
     var pendingDeleteDiary by remember { mutableStateOf<DiaryEntryDto?>(null) }
@@ -206,16 +214,42 @@ fun MultimodalDiaryScreen(
         diaries = LocalCacheStore.loadDiaries().toList()
     }
 
+    fun closeTimeline() {
+        showTimeline = false
+        refreshDiaries()
+    }
+
     BackHandler {
         if (inEditorMode && initialEntry == null) {
             inEditorMode = false
             editingDiary = null
+        } else if (showTimeline) {
+            closeTimeline()
         } else {
             onBack()
         }
     }
 
-    SubPageThemeContainer { palette ->
+    if (!inEditorMode && !showTimeline && newlyCondensedStar == null) {
+        DiaryAlbum(
+            diaries = diaries,
+            focusDate = albumDate,
+            scroll = albumScroll,
+            onFocusDate = { albumDate = it },
+            calendarMode = calendarMode,
+            onCalendarMode = { calendarMode = it },
+            bottomBar = bottomBar,
+            onTimeline = { showTimeline = true },
+            onWrite = { entry ->
+                editingDiary = entry
+                inEditorMode = true
+            }
+        )
+        return
+    }
+
+    val paper = com.baize.app.ui.components.rememberSubPagePalette().copy(isPureWhite = true, pageBg = Color.White)
+    SubPageThemeContainer(palette = paper) { palette ->
         AnimatedContent(
             targetState = inEditorMode,
             transitionSpec = {
@@ -235,7 +269,7 @@ fun MultimodalDiaryScreen(
                     onSelectFilterEmotion = { next ->
                         filterEmotion = if (filterEmotion == next) null else next
                     },
-                    onBack = onBack,
+                    onBack = ::closeTimeline,
                     onCreateNew = {
                         editingDiary = null
                         inEditorMode = true
@@ -265,8 +299,9 @@ fun MultimodalDiaryScreen(
                             editingDiary = null
                         }
                     },
-                    onSaved = { _, createdStar ->
+                    onSaved = { entry, createdStar ->
                         if (initialEntry != null) onBack()
+                        albumDate = entry.createdAt.take(10)
                         refreshDiaries()
                         inEditorMode = false
                         editingDiary = null
@@ -279,7 +314,7 @@ fun MultimodalDiaryScreen(
         }
 
         pendingDeleteDiary?.let { target ->
-            Dialog(onDismissRequest = { pendingDeleteDiary = null }) {
+            BaizeModal(onDismissRequest = { pendingDeleteDiary = null }) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -314,6 +349,7 @@ fun MultimodalDiaryScreen(
                                 val delId = target.id
                                 pendingDeleteDiary = null
                                 scope.launch {
+                                    target.starId?.let { AlbumPhotos(appContext).excludeDiary(it) }
                                     diaries = repo.deleteDiary(delId)
                                     BaizeToast.show("已删除")
                                 }
@@ -332,7 +368,7 @@ fun MultimodalDiaryScreen(
         }
 
         newlyCondensedStar?.let { star ->
-            Dialog(onDismissRequest = { newlyCondensedStar = null }) {
+            BaizeModal(onDismissRequest = { newlyCondensedStar = null }) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1838,7 +1874,7 @@ private fun ImmersiveDiaryEditorView(
     }
 
     if (showCustomTagDialog) {
-        Dialog(onDismissRequest = { showCustomTagDialog = false }) {
+        BaizeModal(onDismissRequest = { showCustomTagDialog = false }) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1968,6 +2004,7 @@ private fun ImmersiveDiaryEditorView(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(Color(0xEE0F172A))
+                    .clickable { previewVideoItem = null }
                     .padding(18.dp),
                 contentAlignment = Alignment.Center
             ) {

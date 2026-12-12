@@ -2514,19 +2514,19 @@ private fun QrPairCodeScannerDialog(
     }
 
     Dialog(
-        onDismissRequest = { if (!analyzing) onDismiss() },
+        onDismissRequest = onDismiss,
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 24.dp)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                    onClick = { if (!analyzing) onDismiss() }
+                    onClick = onDismiss
                 )
+                .padding(horizontal = 24.dp)
         ) {
         Surface(
             color = Color(0xFFFFFFFF),

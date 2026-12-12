@@ -63,7 +63,7 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 @Composable
-fun AppNavigation() {
+fun AppNavigation(initialRoute: String = "companion") {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     remember {
@@ -75,9 +75,8 @@ fun AppNavigation() {
 
     var loggedIn by remember { mutableStateOf(TokenManager.isLoggedInOrDemo()) }
     var onboardingStage by remember { mutableStateOf<String?>(if (!loggedIn) "auth" else null) }
-    // 五大主页面：companion(伴聊) | starfield(星野) | profile(识人卷) | lingjing(灵境) | settings(洞天)
-    // 独立沉浸全屏页：chat(全模态对话舱) | diary(灵犀生活手札)
-    var route by remember { mutableStateOf("companion") }
+    // 主导航中间为执笔随记，原画像页仍承接对话中的养生文章跳转。
+    var route by remember { mutableStateOf(initialRoute) }
     var prevMainTab by remember { mutableStateOf("companion") }
     var condensedToastStar by remember { mutableStateOf<StarDto?>(null) }
     var archiveSource by remember { mutableStateOf<StarDto?>(null) }
@@ -124,7 +123,7 @@ fun AppNavigation() {
     }
 
     fun requestEnterStarfield(fromTab: String = route) {
-        if (fromTab in listOf("companion", "profile", "lingjing", "settings")) {
+        if (fromTab in listOf("companion", "profile", "diary", "lingjing", "settings")) {
             prevMainTab = fromTab
         }
         showStarfieldPrompt = true
@@ -204,19 +203,14 @@ fun AppNavigation() {
         return
     }
 
-    // 独立全屏【灵犀手札 · 多模态生活日记】
-    if (route == "diary") {
-        LingjingWatercolorBackground {
-            MultimodalDiaryScreen(
-                onBack = { route = prevMainTab },
-                onNavigateToStarfield = { starId ->
-                    returnToStarId = starId
-                    route = prevMainTab
-                    requestEnterStarfield(prevMainTab)
-                }
-            )
+    fun selectTab(target: String) {
+        if (target == route) return
+        if (target == "starfield") {
+            requestEnterStarfield(route)
+        } else {
+            prevMainTab = if (target == "diary") route else target
+            route = target
         }
-        return
     }
 
     // 全局唯一水彩底图 + 五大核心主页面 + 绝对贴底悬浮五栏 Lucide 毛玻璃导航
@@ -263,6 +257,14 @@ fun AppNavigation() {
                     onInlineChatActiveChanged = { active ->
                         homeInlineChatActive = active
                     }
+                )
+                "diary" -> MultimodalDiaryScreen(
+                    onBack = { route = prevMainTab.takeUnless { it == "diary" } ?: "companion" },
+                    onNavigateToStarfield = { starId ->
+                        returnToStarId = starId
+                        requestEnterStarfield("diary")
+                    },
+                    bottomBar = { FloatingGlassBottomNav("diary", ::selectTab) }
                 )
                 "profile" -> ProfileScreen(
                     modifier = Modifier.fillMaxSize(),
@@ -335,7 +337,7 @@ fun AppNavigation() {
         }
 
         // 绝对悬浮贴底清透毛玻璃五栏导航（软键盘弹起或伴聊内联轻聊激活时平滑退隐，消除底部空隙）
-        val hideBottomNav = imeVisible || (route == "companion" && homeInlineChatActive)
+        val hideBottomNav = route == "diary" || imeVisible || (route == "companion" && homeInlineChatActive)
         AnimatedVisibility(
             visible = !hideBottomNav,
             enter = fadeIn(tween(180)) + slideInVertically(tween(200)) { it / 2 },
@@ -344,14 +346,7 @@ fun AppNavigation() {
         ) {
             FloatingGlassBottomNav(
                 currentRoute = route,
-                onSelectRoute = { target ->
-                    if (target == "starfield") {
-                        requestEnterStarfield(route)
-                    } else {
-                        prevMainTab = target
-                        route = target
-                    }
-                }
+                onSelectRoute = ::selectTab
             )
         }
 
@@ -395,7 +390,7 @@ fun AppNavigation() {
 
 /**
  * 五栏底部导航栏（严格复刻官方 lucide-react 矢量路径与国风毛玻璃规范）：
- * - 五个栏目与配文：伴聊(MessageCircle)、星野(Orbit)、识人卷(Leaf)、灵境(Flower2)、洞天(UserRound)
+ * - 五个栏目与配文：伴聊、星野、执笔随记、灵境、洞天
  * - 字体：Serif 12sp；未选中 #5F6D82 字重 400 线宽 1.5；选中 #34364B 字重 600 线宽 2.2
  * - 颜色与线宽过渡时长 200ms；无多余背景色块/滑块
  */
@@ -417,7 +412,7 @@ private fun FloatingGlassBottomNav(
         listOf(
             "companion" to "伴聊",
             "starfield" to "星野",
-            "profile" to "识人卷",
+            "diary" to "执笔随记",
             "lingjing" to "灵境",
             "settings" to "洞天"
         )
@@ -550,9 +545,9 @@ private fun LucideExactNavIcon(
                 "M10.4 21.9a10 10 0 0 0 9.941-15.416",
                 "M13.5 2.1a10 10 0 0 0-9.841 15.416"
             )
-            "profile" -> listOf(
-                "M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z",
-                "M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"
+            "diary" -> listOf(
+                "M12 7v14M2 4q5-2 10 1q5-3 10-1v15q-5-2-10 1q-5-3-10-1Z",
+                "M6 9h2M6 13h2"
             )
             "lingjing" -> listOf(
                 "M12 5a3 3 0 1 1 3 3m-3-3a3 3 0 1 0-3 3m3-3v1M9 8a3 3 0 1 0 3 3M9 8h1m5 0a3 3 0 1 1-3 3m3-3h-1m-2 3v-1",

@@ -499,7 +499,9 @@ class ConversationRepository(
         if (idx >= 0) diaries[idx] = entry else diaries.add(0, entry)
         LocalCacheStore.saveDiaries(diaries)
 
-        val createdStar = if (entry.starId == null && !TokenManager.get().isNullOrBlank()) {
+        // A diary archive is immutable. Wait for every supported attachment before first submission.
+        val pendingMedia = syncedMedia.any { it.kind != "video" && it.remoteUrl.isNullOrBlank() }
+        val createdStar = if (!pendingMedia && entry.starId == null && !TokenManager.get().isNullOrBlank()) {
             try {
                 val text = body.ifBlank { checklist.joinToString("\n") { it.text } }
                 val star = checkNotNull(api.syncMultimodalDiary(DiarySyncRequest(
@@ -963,7 +965,7 @@ class ConversationRepository(
     }
 
     // ==================== 星图全量真接口操作 ====================
-    private suspend fun fetchRemoteStarsAllScopes(): List<StarDto> {
+    internal suspend fun fetchRemoteStarsAllScopes(): List<StarDto> {
         val pageSize = 200
         val stars = mutableListOf<StarDto>()
         var offset = 0

@@ -1,5 +1,6 @@
 package com.baize.app.ui.components
 
+import android.graphics.drawable.ColorDrawable
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -29,6 +30,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
@@ -54,6 +56,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -64,6 +67,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.zIndex
 import com.baize.app.ui.theme.BaizeColors
 import kotlinx.coroutines.CoroutineScope
@@ -297,6 +301,48 @@ private fun BaizeFloatingToastCapsule(
     }
 }
 
+@Composable
+internal fun BaizeModal(onDismissRequest: () -> Unit, content: @Composable () -> Unit) {
+    val host = LocalView.current.rootView
+    DisposableEffect(host) {
+        // The platform dialog can be shorter than the app window on cutout displays.
+        val scrim = ColorDrawable(0x6612232B)
+        val resize = android.view.View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            scrim.setBounds(0, 0, host.width, host.height)
+        }
+        scrim.setBounds(0, 0, host.width, host.height)
+        host.addOnLayoutChangeListener(resize)
+        host.overlay.add(scrim)
+        onDispose {
+            host.overlay.remove(scrim)
+            host.removeOnLayoutChangeListener(resize)
+        }
+    }
+    Dialog(
+        onDismissRequest = onDismissRequest,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+    ) {
+        val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+        DisposableEffect(window) {
+            val dim = window?.attributes?.dimAmount
+            window?.setDimAmount(0f)
+            onDispose { if (dim != null) window.setDimAmount(dim) }
+        }
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Box(Modifier.matchParentSize().clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClickLabel = "关闭弹窗",
+                onClick = onDismissRequest
+            ))
+            Box(Modifier.systemBarsPadding().imePadding().padding(24.dp).widthIn(max = 380.dp)) {
+                Surface(color = Color.Transparent, content = content)
+            }
+            BaizeToastWindowHost(bottomOffset = 28.dp)
+        }
+    }
+}
+
 /**
  * 统一国风玉白毛玻璃弹窗：替代粗糙的 Material 默认 AlertDialog。
  */
@@ -312,29 +358,14 @@ fun BaizeGlassAlertDialog(
     onConfirm: () -> Unit,
     content: (@Composable ColumnScope.() -> Unit)? = null
 ) {
-    Dialog(
-        onDismissRequest = onDismissRequest,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .fillMaxSize()
-                .imePadding()
-                .padding(horizontal = 28.dp)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onDismissRequest
-                )
-        ) {
+    BaizeModal(onDismissRequest) {
+        Box(contentAlignment = Alignment.Center) {
             val cardShape = RoundedCornerShape(24.dp)
             Surface(
                 shape = cardShape,
                 color = Color.Transparent,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 380.dp)
                     .shadow(
                         elevation = 22.dp,
                         shape = cardShape,
@@ -351,11 +382,6 @@ fun BaizeGlassAlertDialog(
                         )
                     )
                     .border(1.dp, Color(0xB3FFFFFF), cardShape)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {}
-                    )
             ) {
                 Column(
                     modifier = Modifier
@@ -455,7 +481,6 @@ fun BaizeGlassAlertDialog(
                     }
                 }
             }
-            BaizeToastWindowHost(bottomOffset = 28.dp)
         }
     }
 }

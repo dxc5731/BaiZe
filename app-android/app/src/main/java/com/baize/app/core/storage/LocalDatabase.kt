@@ -489,6 +489,18 @@ object LocalCacheStore {
         }
     }
 
+    internal suspend fun seedDemoDiaries(create: () -> List<DiaryEntryDto>) {
+        if (!TokenManager.isDemoMode()) return
+        val store = checkNotNull(dataStore)
+        store.edit { prefs ->
+            if (prefs[KEY_DIARIES] == null) {
+                prefs[KEY_DIARIES] = gson.toJson(create())
+            }
+        }
+        val saved = store.data.first()[KEY_DIARIES] ?: return
+        cachedDiaries = gson.fromJson(saved, object : TypeToken<List<DiaryEntryDto>>() {}.type)
+    }
+
     private fun defaultSeedDiaries(): List<DiaryEntryDto> = listOf(
         DiaryEntryDto(
             id = "diary-hot100",
