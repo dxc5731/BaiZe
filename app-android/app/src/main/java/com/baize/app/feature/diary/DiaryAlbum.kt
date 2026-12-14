@@ -61,6 +61,7 @@ internal fun DiaryAlbum(
     onCalendarMode: (Boolean) -> Unit,
     bottomBar: @Composable () -> Unit,
     onTimeline: () -> Unit,
+    onFilms: () -> Unit,
     onWrite: (DiaryEntryDto?) -> Unit
 ) {
     val context = LocalContext.current
@@ -283,6 +284,7 @@ internal fun DiaryAlbum(
                         }
                         calendarBook(Modifier.fillMaxWidth().aspectRatio(1.52f))
                         SectionRule()
+                        FilmCard(diaries, collection, onFilms)
                         JournalShelf(diaries, store, onTimeline, onWrite)
                         Spacer(Modifier.height(18.dp))
                     }

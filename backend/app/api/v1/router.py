@@ -10,6 +10,7 @@ from app.api.v1 import (
     device_ws,
     devices,
     diaries,
+    film,
     fortunes,
     memories,
     messages,
@@ -27,6 +28,7 @@ router.include_router(auth.router, prefix="/auth", tags=["auth"])
 router.include_router(sessions.router, prefix="/sessions", tags=["sessions"])
 router.include_router(messages.router, prefix="/sessions", tags=["messages"])
 router.include_router(diaries.router, prefix="/diaries", tags=["diaries"])
+router.include_router(film.router, prefix="/diary", tags=["diaries"])
 router.include_router(stars.router, prefix="/stars", tags=["stars"])
 router.include_router(memories.router, prefix="/memories", tags=["memories"])
 router.include_router(configs.router, prefix="/configs", tags=["configs"])

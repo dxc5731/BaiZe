@@ -200,6 +200,7 @@ fun MultimodalDiaryScreen(
     var diaries by remember { mutableStateOf(LocalCacheStore.loadDiaries().toList()) }
     var inEditorMode by remember { mutableStateOf(initialEntry != null) }
     var showTimeline by remember { mutableStateOf(false) }
+    var showFilms by rememberSaveable { mutableStateOf(false) }
     var albumDate by rememberSaveable { mutableStateOf<String?>(null) }
     val albumScroll = rememberScrollState()
     var calendarMode by rememberSaveable { mutableStateOf(false) }
@@ -220,7 +221,9 @@ fun MultimodalDiaryScreen(
     }
 
     BackHandler {
-        if (inEditorMode && initialEntry == null) {
+        if (showFilms) {
+            showFilms = false
+        } else if (inEditorMode && initialEntry == null) {
             inEditorMode = false
             editingDiary = null
         } else if (showTimeline) {
@@ -230,6 +233,10 @@ fun MultimodalDiaryScreen(
         }
     }
 
+    if (showFilms) {
+        FilmLibraryScreen(onBack = { showFilms = false })
+        return
+    }
     if (!inEditorMode && !showTimeline && newlyCondensedStar == null) {
         DiaryAlbum(
             diaries = diaries,
@@ -240,6 +247,7 @@ fun MultimodalDiaryScreen(
             onCalendarMode = { calendarMode = it },
             bottomBar = bottomBar,
             onTimeline = { showTimeline = true },
+            onFilms = { showFilms = true },
             onWrite = { entry ->
                 editingDiary = entry
                 inEditorMode = true

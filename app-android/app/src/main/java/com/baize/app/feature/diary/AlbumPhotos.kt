@@ -6,7 +6,9 @@ import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.graphics.Typeface
 import android.media.ExifInterface
+import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Build
 import android.util.Base64
 import android.util.LruCache
 import com.baize.app.core.auth.TokenManager
@@ -36,7 +38,8 @@ internal data class AlbumPhoto(
     val source: String,
     val caption: String = "",
     val fallback: String? = null,
-    val diaryId: String? = null
+    val diaryId: String? = null,
+    val videoFrame: Boolean = false
 )
 
 internal class AlbumPhotos(private val context: Context) {
@@ -112,11 +115,12 @@ internal class AlbumPhotos(private val context: Context) {
     fun collect(diaries: List<DiaryEntryDto>): List<AlbumPhoto> {
         val photos = mutableListOf<AlbumPhoto>()
         for (entry in diaries) {
-            for (item in entry.mediaItems.filter { it.kind == "image" }) {
+            for (item in entry.mediaItems.filter { it.kind == "image" || it.kind == "video" }) {
                 val uri = item.localUri.ifBlank { item.remoteUrl.orEmpty() }
+                if (item.kind == "video" && Uri.parse(uri).scheme !in setOf("file", "content")) continue
                 photos += AlbumPhoto(entry.createdAt.take(10), uri, "随记",
                     item.caption?.takeIf { it.isNotBlank() } ?: entry.body.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().take(64),
-                    item.remoteUrl, entry.id)
+                    item.remoteUrl, entry.id, videoFrame = item.kind == "video")
             }
         }
         if (chat) {
@@ -154,11 +158,13 @@ internal class AlbumPhotos(private val context: Context) {
             photos += AlbumPhoto(file.name.take(10), Uri.fromFile(file).toString(), "相册")
         }
         val seen = mutableSetOf<Pair<String, String>>()
-        return photos.filter { photo ->
+        val visible = photos.filter { photo ->
             photo.uri.isNotBlank() && photo.day.matches(DATE) && !prefs.getBoolean("hide:${key(photo)}", false) &&
                 seen.add(photo.day to photo.uri) && (photo.fallback.isNullOrBlank() || photo.fallback == photo.uri ||
                 seen.add(photo.day to photo.fallback))
-        }.map { photo ->
+        }
+        val imageDays = visible.filterNot { it.videoFrame }.mapTo(mutableSetOf()) { it.day }
+        return visible.filterNot { it.videoFrame && it.day in imageDays }.map { photo ->
             val legacy = prefs.getString("text:${key(photo)}", null)
             val suggestion = prefs.getString("suggested:${captionKey(photo)}", null)
             val defaultText = legacy ?: photo.caption.ifBlank { suggestion.orEmpty() }
@@ -239,10 +245,29 @@ internal class AlbumPhotos(private val context: Context) {
     fun load(photo: AlbumPhoto, size: Int): Bitmap? {
         val token = "$size:${key(photo)}"
         cache.get(token)?.let { return it }
-        val image = decode(photo.uri, size) ?: photo.fallback?.takeIf { it != photo.uri }?.let { decode(it, size) }
+        val image = if (photo.videoFrame) firstFrame(photo.uri, size) else {
+            decode(photo.uri, size) ?: photo.fallback?.takeIf { it != photo.uri }?.let { decode(it, size) }
+        }
         if (image != null && size <= 1280) cache.put(token, image)
         return image
     }
+
+    private fun firstFrame(raw: String, size: Int): Bitmap? = runCatching {
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(context, Uri.parse(raw))
+            if (Build.VERSION.SDK_INT >= 27) {
+                retriever.getScaledFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, size, size)
+            } else {
+                val frame = retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: return null
+                val scale = size.toFloat() / max(frame.width, frame.height)
+                if (scale >= 1f) frame else Bitmap.createScaledBitmap(frame,
+                    (frame.width * scale).toInt().coerceAtLeast(1), (frame.height * scale).toInt().coerceAtLeast(1), true)
+            }
+        } finally {
+            retriever.release()
+        }
+    }.getOrNull()
 
     private fun decode(raw: String, size: Int): Bitmap? = runCatching {
         val uri = Uri.parse(raw)
