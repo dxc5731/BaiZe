@@ -37,6 +37,7 @@ yarn-error.log*
 
 # ---- 上传文件（运行时生成，不入库） ----
 backend/uploads/
+backend/asr_models/
 
 # ---- 本地开发/临时脚本 ----
 *.local

@@ -1,3 +1,4 @@
+import asyncio
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
@@ -10,6 +11,7 @@ from app.api.v1.uploads import static_router
 from app.core.config import settings
 from app.infrastructure.database import AsyncSessionLocal, engine
 from app.models import Base  # noqa: F401  确保模型已注册
+from app.services.asr_service import asr_service
 from app.services.reminder_scheduler import start_reminder_scheduler, stop_reminder_scheduler
 from app.services.seed_loader import load_action_seeds
 from app.services.session_guard import start_session_guard, stop_session_guard
@@ -23,6 +25,8 @@ async def lifespan(app: FastAPI):
             await conn.run_sync(Base.metadata.create_all)
     start_reminder_scheduler()
     start_session_guard()
+    if asr_service.is_model_present():
+        asyncio.create_task(asyncio.to_thread(asr_service.ensure_loaded))
     try:
         # 动作卡种子导入：异常不得导致应用启动失败
         try:

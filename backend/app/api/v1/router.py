@@ -3,6 +3,7 @@ from fastapi import APIRouter
 from app.api.v1 import (
     actions,
     app_ws,
+    asr,
     audio,
     auth,
     configs,
@@ -39,6 +40,7 @@ router.include_router(users.router, prefix="/users", tags=["users"])
 router.include_router(audio.router)
 router.include_router(actions.router, prefix="/actions", tags=["actions"])
 router.include_router(uploads.router, prefix="/uploads", tags=["uploads"])
+router.include_router(asr.router, prefix="/asr", tags=["asr"])
 router.include_router(device_ws.router, prefix="/device", tags=["device-ws"])
 router.include_router(app_ws.router, prefix="/app", tags=["app-ws"])
 router.include_router(device_commands.router, tags=["device-commands"])
