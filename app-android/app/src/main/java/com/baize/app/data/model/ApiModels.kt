@@ -619,3 +619,11 @@ data class RemoteProfileDto(
     @SerializedName("rhythm_score") val rhythmScore: Int? = null,
     @SerializedName("pending_food_taboos") val pendingFoodTaboos: List<String>? = null
 )
+
+/** 后端中文语音转文字响应（POST /api/v1/asr/transcribe） */
+data class AsrTranscribeResultDto(
+    @SerializedName("text") val text: String = "",
+    @SerializedName("emotion") val emotion: String? = null,
+    @SerializedName("duration_ms") val durationMs: Int = 0,
+    @SerializedName("engine") val engine: String = "sherpa-sense-voice"
+)

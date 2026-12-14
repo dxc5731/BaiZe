@@ -4,6 +4,7 @@ import org.json.JSONObject
 
 sealed class ParsedSseEvent {
     data class MessageStart(val messageId: String?) : ParsedSseEvent()
+    data class ExpressionHint(val expression: String, val emotionTag: String?) : ParsedSseEvent()
     data class TextDelta(val text: String) : ParsedSseEvent()
     data class ResponseMeta(
         val expression: String?,
@@ -61,6 +62,11 @@ class SseFrameAccumulator {
                         .ifBlank { json.optString("message_id") }
                         .ifBlank { null }
                 )
+                "expression_hint" -> {
+                    val expr = json.optString("expression").ifBlank { null }
+                    val emo = json.optString("emotion_tag").ifBlank { null }
+                    if (expr == null) null else ParsedSseEvent.ExpressionHint(expr, emo)
+                }
                 "text_delta" -> {
                     val text = json.optString("text", "")
                     if (text.isEmpty()) null else ParsedSseEvent.TextDelta(text)

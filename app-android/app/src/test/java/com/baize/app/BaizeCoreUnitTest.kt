@@ -9,6 +9,8 @@ import com.baize.app.core.util.SolarTermCalculator
 import com.baize.app.data.model.ActionCardDto
 import com.baize.app.data.model.NineTendencyScoresDto
 import com.baize.app.data.repository.ConversationRepository
+import com.baize.app.feature.spirit.BaizeMotionState
+import com.baize.app.feature.spirit.resolveBaizeMotion
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -76,6 +78,21 @@ class BaizeCoreUnitTest {
         ) as ParsedSseEvent.Error
         assertEquals("llm_failed", err.code)
         assertEquals("模型暂时开小差了", err.message)
+
+        val hint = SseFrameAccumulator.parseEvent(
+            "expression_hint",
+            """{"expression":"encourage","emotion_tag":"need_encourage"}"""
+        ) as ParsedSseEvent.ExpressionHint
+        assertEquals("encourage", hint.expression)
+        assertEquals("need_encourage", hint.emotionTag)
+
+        assertEquals(BaizeMotionState.HAPPY, resolveBaizeMotion("happy"))
+        assertEquals(BaizeMotionState.SAD, resolveBaizeMotion("sad"))
+        assertEquals(BaizeMotionState.SAD, resolveBaizeMotion("empathetic"))
+        assertEquals(BaizeMotionState.ENCOURAGE, resolveBaizeMotion("encourage"))
+        assertEquals(BaizeMotionState.ENCOURAGE, resolveBaizeMotion("proud"))
+        assertEquals(BaizeMotionState.LISTEN, resolveBaizeMotion("calm", isListening = true))
+        assertEquals(BaizeMotionState.IDLE, resolveBaizeMotion("calm"))
     }
 
     @Test

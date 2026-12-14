@@ -2556,15 +2556,6 @@ private fun TcmGuidanceCard(
                         modifier = Modifier.clickable(onClick = onOpenFiveTone)
                     )
                 }
-                if (item.hasWellnessArticleEntry) {
-                    Text(
-                        text = "养生资讯 ›",
-                        color = MinimalChatPalette.InkSecondary,
-                        fontFamily = FontFamily.SansSerif,
-                        fontSize = 12.sp,
-                        modifier = Modifier.clickable(onClick = onOpenWellnessArticles)
-                    )
-                }
             }
 
             TcmVoteButtonsRow(

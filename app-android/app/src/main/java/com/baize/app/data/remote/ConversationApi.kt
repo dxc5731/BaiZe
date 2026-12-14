@@ -226,6 +226,14 @@ interface ConversationApi {
         @Part("kind") kind: RequestBody
     ): ApiResponse<UploadResultDto>
 
+    // 后端语音识别（AudioRecord + VAD 录制的 16kHz WAV -> 中文文字）
+    @Multipart
+    @POST("asr/transcribe")
+    suspend fun transcribeAudio(
+        @Part file: MultipartBody.Part,
+        @Part("language") language: RequestBody
+    ): ApiResponse<AsrTranscribeResultDto>
+
     // 每日白泽灵签（真实后端 GET /api/v1/fortunes/today）
     @GET("fortunes/today")
     suspend fun fetchDailyLot(): ApiResponse<DailyLotDto>

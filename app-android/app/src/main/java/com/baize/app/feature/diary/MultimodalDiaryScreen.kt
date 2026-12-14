@@ -30,6 +30,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -186,9 +187,11 @@ private fun resolveMoodOption(emotionType: String?, colorKey: String?): DiaryMoo
 
 @Composable
 fun MultimodalDiaryScreen(
-    onBack: () -> Unit,
+    onBack: () -> Unit = {},
     onNavigateToStarfield: (String?) -> Unit = {},
-    initialEntry: DiaryEntryDto? = null
+    initialEntry: DiaryEntryDto? = null,
+    isMainTab: Boolean = false,
+    onEditorModeChanged: (Boolean) -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     val repo = remember { ConversationRepository() }
@@ -206,7 +209,15 @@ fun MultimodalDiaryScreen(
         diaries = LocalCacheStore.loadDiaries().toList()
     }
 
-    BackHandler {
+    LaunchedEffect(inEditorMode) {
+        onEditorModeChanged(inEditorMode)
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { onEditorModeChanged(false) }
+    }
+
+    BackHandler(enabled = !isMainTab || inEditorMode) {
         if (inEditorMode && initialEntry == null) {
             inEditorMode = false
             editingDiary = null
@@ -215,7 +226,36 @@ fun MultimodalDiaryScreen(
         }
     }
 
-    SubPageThemeContainer { palette ->
+    // 主 Tab 列表态直接透出全局 LingjingWatercolorBackground，保持底部毛玻璃导航苹果式透底色与全 App 统一；
+    // 进入编辑态或从星野独立进入时继续使用 SubPageThemeContainer 提供清爽书写底纸。
+    val mainTabWatercolorPalette = remember {
+        SubPagePalette(
+            isPureWhite = false,
+            pageBg = Color.Transparent,
+            cardBg = Color(0xB8FFFFFF),
+            elevatedBg = Color(0xDCFFFFFF),
+            chipBg = Color(0x96FFFFFF),
+            chipSelectedBg = Color(0xDCE4EDF5),
+            divider = Color(0x2447637C),
+            inkPrimary = Color(0xFF1E293B),
+            inkSecondary = Color(0xFF475569),
+            inkMuted = Color(0xFF6B7F90),
+            accent = Color(0xFF47637C),
+            accentSoftBg = Color(0xB8E6EFF6)
+        )
+    }
+    val transparentMainTab = isMainTab && !inEditorMode
+    val hostContainer: @Composable (@Composable BoxScope.(SubPagePalette) -> Unit) -> Unit = { content ->
+        if (transparentMainTab) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                content(mainTabWatercolorPalette)
+            }
+        } else {
+            SubPageThemeContainer { palette -> content(palette) }
+        }
+    }
+
+    hostContainer { palette ->
         AnimatedContent(
             targetState = inEditorMode,
             transitionSpec = {
@@ -235,6 +275,7 @@ fun MultimodalDiaryScreen(
                     onSelectFilterEmotion = { next ->
                         filterEmotion = if (filterEmotion == next) null else next
                     },
+                    isMainTab = isMainTab,
                     onBack = onBack,
                     onCreateNew = {
                         editingDiary = null
@@ -408,6 +449,7 @@ private fun DiaryTimelineListView(
     onSearchChange: (String) -> Unit,
     filterEmotion: String?,
     onSelectFilterEmotion: (String?) -> Unit,
+    isMainTab: Boolean,
     onBack: () -> Unit,
     onCreateNew: () -> Unit,
     onOpenDiary: (DiaryEntryDto) -> Unit,
@@ -433,31 +475,33 @@ private fun DiaryTimelineListView(
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
-            .navigationBarsPadding()
+            .then(if (isMainTab) Modifier else Modifier.navigationBarsPadding())
             .padding(horizontal = 18.dp, vertical = 12.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(palette.cardBg)
-                    .clickable(onClick = onBack),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Default.ArrowBack,
-                    contentDescription = "返回",
-                    tint = palette.inkPrimary,
-                    modifier = Modifier.size(19.dp)
-                )
+            if (!isMainTab) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(palette.cardBg)
+                        .clickable(onClick = onBack),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.ArrowBack,
+                        contentDescription = "返回",
+                        tint = palette.inkPrimary,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
             }
-            Spacer(Modifier.width(12.dp))
             Text(
-                text = "随心手札",
+                text = if (isMainTab) "执笔随记" else "随心手札",
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 19.sp,
                 color = palette.inkPrimary,
@@ -621,7 +665,7 @@ private fun DiaryTimelineListView(
         } else {
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(bottom = 48.dp),
+                contentPadding = PaddingValues(bottom = if (isMainTab) 104.dp else 48.dp),
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()

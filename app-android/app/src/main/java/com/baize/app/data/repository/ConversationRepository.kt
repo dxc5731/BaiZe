@@ -244,6 +244,10 @@ class ConversationRepository(
                 suspend fun dispatch(parsed: ParsedSseEvent) {
                     when (parsed) {
                         is ParsedSseEvent.MessageStart -> assistantId = parsed.messageId
+                        is ParsedSseEvent.ExpressionHint -> {
+                            expr = parsed.expression
+                            emit(StreamChunk(expression = expr, assistantMessageId = assistantId))
+                        }
                         is ParsedSseEvent.TextDelta -> {
                             receivedAnyContent = true
                             emit(StreamChunk(deltaText = parsed.text, expression = expr, assistantMessageId = assistantId))
@@ -324,8 +328,11 @@ class ConversationRepository(
     }
 
     private fun inferExpression(text: String): String = when {
-        listOf("开心", "通过", "搞定", "哈哈", "太棒", "顺利", "刷完").any { text.contains(it) } -> "happy"
-        listOf("累", "烦", "睡不着", "失眠", "难受", "闷", "焦虑", "慌", "委屈", "想哭").any { text.contains(it) } -> "empathetic"
+        listOf("不开心", "难过", "伤心", "委屈", "想哭", "失落", "低落", "心碎").any { text.contains(it) } -> "sad"
+        listOf("获奖", "拿奖", "得奖", "一等奖", "二等奖", "三等奖", "金奖", "奖学金", "夺冠", "第一名").any { text.contains(it) } -> "encourage"
+        listOf("开心", "高兴", "通过", "搞定", "哈哈", "太棒", "顺利", "刷完", "好消息", "成功").any { text.contains(it) } -> "happy"
+        listOf("加油", "鼓励", "紧张", "没信心", "打气", "撑不住", "害怕搞砸", "面试", "考试", "答辩").any { text.contains(it) } -> "encourage"
+        listOf("累", "烦", "睡不着", "失眠", "难受", "闷", "焦虑", "慌").any { text.contains(it) } -> "empathetic"
         listOf("怎么", "为什么", "计划", "怎么办", "帮我").any { text.contains(it) } -> "thinking"
         listOf("困", "晚安", "睡觉", "熬夜").any { text.contains(it) } -> "sleepy"
         else -> "calm"
@@ -339,18 +346,24 @@ class ConversationRepository(
             if (imageCount > 0) append("我仔细看了你发来的 ${imageCount} 张图片，")
         }
         return when {
+            listOf("不开心", "难过", "伤心", "委屈", "想哭", "失落", "低落", "心碎").any { text.contains(it) } ->
+                "${prefix}听起来你现在心里沉甸甸的，不用硬撑着装没事，先靠过来歇一歇，我一直陪着你。"
+            listOf("获奖", "拿奖", "得奖", "一等奖", "二等奖", "三等奖", "金奖", "奖学金", "夺冠", "第一名").any { text.contains(it) } ->
+                "${prefix}太厉害啦！白泽给你竖起大拇指大大称赞，这份荣誉全是你认真努力换来的，真的太为你骄傲啦！"
+            listOf("开心", "高兴", "通过", "搞定", "顺利", "哈哈", "刷完", "好消息", "成功").any { text.contains(it) } ->
+                "${prefix}哇，真替你开心呀！这么亮堂堂的好消息，一定要好好奖励一下自己呢！"
+            listOf("加油", "鼓励", "紧张", "没信心", "打气", "撑不住", "害怕搞砸", "面试", "考试", "答辩").any { text.contains(it) } ->
+                "${prefix}你已经努力准备这么久啦！深吸一口气稳住节奏，白泽给你竖大拇指打气，一定没问题！"
             listOf("睡不着", "失眠", "熬夜").any { text.contains(it) } ->
-                "${prefix}越想逼自己快点睡着，念头反而越清醒。先把手机屏幕调暗一点，今天脑子里一直在转的，是哪一件还没放下的事？"
-            listOf("累", "烦", "闷", "焦虑", "委屈", "压力", "肩").any { text.contains(it) } ->
+                "${prefix}越想逼自己快点睡着，念头反而越清醒。先把手机调暗一点，今晚脑子里转不停的是哪件事？"
+            listOf("累", "烦", "闷", "焦虑", "压力", "肩").any { text.contains(it) } ->
                 if (highEmpathy) {
-                    "${prefix}听起来这段时间确实绷得很紧。不用急着立刻把所有事都理顺。先缓一缓，愿意说说刚才最让你难受的那件事吗？"
+                    "${prefix}听起来这段时间确实绷得很紧，先不用急着把所有事理顺，慢慢跟我说说吧。"
                 } else {
-                    "${prefix}先把压力拆小一点来看：先起身做两分钟舒展让身体松下来，再只处理今晚第一件最小的事。"
+                    "${prefix}先把压力拆小一点：起身舒展两分钟，再只处理眼下最轻的一件小事就好。"
                 }
-            listOf("开心", "通过", "顺利", "哈哈", "刷完").any { text.contains(it) } ->
-                "${prefix}真替你开心！这段亮堂堂的时刻很值得记下来，聊完可以点右上角「保存」收进星野里。"
             else ->
-                "${prefix}我在听。无论只是想随口聊聊，还是有什么卡住的念头想一起理一理，都可以直接说。"
+                "${prefix}我在认真听呢，不管想随口聊聊还是理一理心事，都可以直接跟我说。"
         }
     }
 

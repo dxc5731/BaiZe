@@ -1,39 +1,138 @@
 package com.baize.app.feature.spirit
 
-import androidx.compose.animation.core.*
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.SurfaceTexture
+import android.media.MediaMetadataRetriever
+import android.media.MediaPlayer
+import android.net.Uri
+import android.view.Surface
+import android.view.TextureView
+import androidx.annotation.RawRes
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.withInfiniteAnimationFrameMillis
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.baize.app.R
-import com.baize.app.ui.components.BaizeStageAura
 import com.baize.app.ui.theme.BaizeColors
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.min
 import kotlin.math.sin
 import kotlin.random.Random
+
+/**
+ * 白泽五组实拍/精绘动作视频状态（全静默无音轨、720x1280、首尾坐姿高度一致）。
+ */
+enum class BaizeMotionState(
+    @RawRes val rawResId: Int,
+    val isLooping: Boolean
+) {
+    IDLE(R.raw.baize_anim_idle, isLooping = true),
+    LISTEN(R.raw.baize_anim_listen, isLooping = true),
+    HAPPY(R.raw.baize_anim_happy, isLooping = false),
+    SAD(R.raw.baize_anim_sad, isLooping = false),
+    ENCOURAGE(R.raw.baize_anim_encourage, isLooping = false)
+}
+
+fun resolveBaizeMotion(
+    expression: String?,
+    isListening: Boolean = false,
+    isThinking: Boolean = false
+): BaizeMotionState {
+    return when (expression?.lowercase()) {
+        "happy", "giggle", "surprised" -> BaizeMotionState.HAPPY
+        "sad", "empathetic" -> BaizeMotionState.SAD
+        "encourage", "proud" -> BaizeMotionState.ENCOURAGE
+        "thinking" -> BaizeMotionState.LISTEN
+        else -> if (isListening || isThinking) BaizeMotionState.LISTEN else BaizeMotionState.IDLE
+    }
+}
+
+private data class BaizePosterAssets(
+    val bitmap: ImageBitmap,
+    val topEdgeColor: Color,
+    val bottomEdgeColor: Color
+)
+
+private object BaizeVideoPosterCache {
+    @Volatile
+    private var cached: BaizePosterAssets? = null
+
+    suspend fun getOrLoad(context: Context): BaizePosterAssets? {
+        cached?.let { return it }
+        return withContext(Dispatchers.IO) {
+            cached?.let { return@withContext it }
+            val mmr = MediaMetadataRetriever()
+            try {
+                val uri = Uri.parse("android.resource://${context.packageName}/${R.raw.baize_anim_idle}")
+                mmr.setDataSource(context, uri)
+                val bmp: Bitmap? = mmr.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                if (bmp != null) {
+                    val w = bmp.width.coerceAtLeast(1)
+                    val h = bmp.height.coerceAtLeast(1)
+                    val topPixel = bmp.getPixel(w / 2, (h * 0.02f).toInt().coerceIn(0, h - 1))
+                    val bottomPixel = bmp.getPixel(w / 2, (h * 0.98f).toInt().coerceIn(0, h - 1))
+                    BaizePosterAssets(
+                        bitmap = bmp.asImageBitmap(),
+                        topEdgeColor = Color(topPixel),
+                        bottomEdgeColor = Color(bottomPixel)
+                    ).also { cached = it }
+                } else {
+                    null
+                }
+            } catch (_: Throwable) {
+                null
+            } finally {
+                runCatching { mmr.release() }
+            }
+        }
+    }
+}
 
 private enum class ParticleKind { STAR, SPIRIT_ORB, PETAL, NOTE, RIPPLE }
 
@@ -47,45 +146,229 @@ private data class TouchParticle(
     val sizePx: Float,
     val color: Color,
     val bornMs: Long,
-    val lifeMs: Long = 1100L,
+    val lifeMs: Long = 1050L,
     val phase: Float = Random.nextFloat() * 6.28f
 )
 
 /**
- * 灵兽白泽双图层骨骼分离舞台组件（严格遵循最新设计要求）：
- * - 身体层 (baize_body) 全程 100% 端坐静止不动；
- * - 头部层 (baize_head) 常态端正 0° 不歪，仅在点击或滑动抚摸时围绕颈部支点灵动歪脑袋；
- * - 取消一切其余造型切换，全程保持唯一清透嫩粉大眼与纯净无嘴造型。
+ * 白泽双槽位无缝交叉淡切视频舞台（零黑闪 / 零音轨干扰 / 20:9 不裁耳 + 上下边缘无痕融合）：
+ * - 底层静态首帧海报：启动 0ms 即显，彻底杜绝首帧黑屏；
+ * - 槽 A（常驻层）：循环播放 baize_anim_idle（呼吸+眨眼+摇尾），不申请 AudioFocus，零音量；
+ * - 槽 B（动作层）：收到情绪/倾听/互动状态后后台 prepareAsync，首帧出画后 180ms 淡入覆盖槽 A；
+ *   单次动作（开心/难过/鼓励）播完 4s 回归基准坐姿后 220ms 淡回槽 A 并立即 release 释放解码器；
+ * - 顶层手势与 60fps 灵光粒子层：支持滑动顺毛、双击鼓励、轻触灵角/长耳/脚垫触发真实动作与震动反馈。
  */
 @Composable
-fun InteractiveBaizeMascot(
-    externalExpression: String,
-    autoStrokeSeq: Int,
-    onTouchFeedback: (zoneTag: String, bubbleText: String, newExpr: String) -> Unit,
-    modifier: Modifier = Modifier,
-    neckPivotX: Float = 0.500f,
-    neckPivotY: Float = 0.579f
+fun BaizeVideoStage(
+    motionState: BaizeMotionState,
+    motionTriggerSeq: Int,
+    onMotionCompleted: (BaizeMotionState) -> Unit,
+    onTouchFeedback: (zoneTag: String, bubbleText: String, targetMotion: BaizeMotionState) -> Unit,
+    modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
-    var boxSize by remember { mutableStateOf(IntSize(600, 600)) }
+
+    var poster by remember { mutableStateOf<BaizePosterAssets?>(null) }
+    LaunchedEffect(Unit) {
+        poster = BaizeVideoPosterCache.getOrLoad(context)
+    }
+
+    // 槽 A：常驻 Idle 播放器状态
+    var idleSurface by remember { mutableStateOf<Surface?>(null) }
+    var idlePlayer by remember { mutableStateOf<MediaPlayer?>(null) }
+    var idleReady by remember { mutableStateOf(false) }
+
+    // 槽 B：情绪/倾听覆盖层播放器状态
+    var actionSurface by remember { mutableStateOf<Surface?>(null) }
+    var actionPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
+    var actionReady by remember { mutableStateOf(false) }
+    var actionVisibleTarget by remember { mutableStateOf(false) }
+
+    val actionAlpha by animateFloatAsState(
+        targetValue = if (actionReady && actionVisibleTarget) 1f else 0f,
+        animationSpec = tween(durationMillis = if (actionVisibleTarget) 180 else 220),
+        label = "baize_action_crossfade"
+    )
+
+    val idleAlpha by animateFloatAsState(
+        targetValue = if (idleReady) 1f else 0f,
+        animationSpec = tween(durationMillis = 180),
+        label = "baize_idle_fadein"
+    )
+
+    var stageSize by remember { mutableStateOf(IntSize(720, 1280)) }
     var lastTapTimeMs by remember { mutableLongStateOf(0L) }
-    var nextCenterDir by remember { mutableFloatStateOf(1f) }
-
-    // 仅控制头部旋转角（常态严格 0f 不歪，身体层完全不参与任何位移或旋转）
-    val headTiltDeg = remember { Animatable(0f) }
-
     val particles = remember { mutableStateListOf<TouchParticle>() }
     var frameClockMs by remember { mutableLongStateOf(0L) }
 
-    // 外部神态变更时驱动头部做轻柔灵动微倾回正，消除未使用参数同时增强生命感
-    LaunchedEffect(externalExpression) {
-        if (externalExpression != "calm") {
-            val deg = if (externalExpression == "happy" || externalExpression == "proud") 5.5f else -4.5f
-            headTiltDeg.animateTo(deg, tween(180))
-            headTiltDeg.animateTo(0f, tween(340))
+    fun releaseActionPlayer() {
+        val old = actionPlayer
+        actionPlayer = null
+        if (old != null) {
+            runCatching {
+                if (old.isPlaying) old.stop()
+                old.reset()
+                old.release()
+            }
         }
     }
 
+    // 槽 A 初始化：Surface 就绪后启动常驻 Idle 循环
+    DisposableEffect(idleSurface) {
+        val surf = idleSurface
+        if (surf == null) {
+            onDispose {}
+        } else {
+            val mp = MediaPlayer()
+            idlePlayer = mp
+            runCatching {
+                val uri = Uri.parse("android.resource://${context.packageName}/${BaizeMotionState.IDLE.rawResId}")
+                mp.setDataSource(context, uri)
+                mp.setSurface(surf)
+                mp.isLooping = true
+                mp.setVolume(0f, 0f)
+                mp.setVideoScalingMode(MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT)
+                mp.setOnInfoListener { _, what, _ ->
+                    if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) {
+                        idleReady = true
+                    }
+                    false
+                }
+                mp.setOnPreparedListener { player ->
+                    player.setVolume(0f, 0f)
+                    player.start()
+                    scope.launch {
+                        delay(80)
+                        idleReady = true
+                    }
+                }
+                mp.prepareAsync()
+            }
+            onDispose {
+                idleReady = false
+                if (idlePlayer === mp) idlePlayer = null
+                runCatching {
+                    if (mp.isPlaying) mp.stop()
+                    mp.release()
+                }
+            }
+        }
+    }
+
+    // 槽 B 驱动：状态切换到非 IDLE 或重复触发同一情绪时，预加载并在首帧出画后交叉淡切
+    LaunchedEffect(motionState, motionTriggerSeq, actionSurface) {
+        val surf = actionSurface
+        if (motionState == BaizeMotionState.IDLE || surf == null) {
+            actionVisibleTarget = false
+            delay(230)
+            actionReady = false
+            releaseActionPlayer()
+            return@LaunchedEffect
+        }
+
+        // 先收起上一动作避免闪帧，再准备新动作
+        actionVisibleTarget = false
+        actionReady = false
+        releaseActionPlayer()
+
+        val mp = MediaPlayer()
+        actionPlayer = mp
+        var revealed = false
+
+        fun revealOverlay() {
+            if (!revealed && actionPlayer === mp) {
+                revealed = true
+                actionReady = true
+                actionVisibleTarget = true
+            }
+        }
+
+        runCatching {
+            val uri = Uri.parse("android.resource://${context.packageName}/${motionState.rawResId}")
+            mp.setDataSource(context, uri)
+            mp.setSurface(surf)
+            mp.isLooping = motionState.isLooping
+            mp.setVolume(0f, 0f)
+            mp.setVideoScalingMode(MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT)
+            mp.setOnInfoListener { _, what, _ ->
+                if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) {
+                    revealOverlay()
+                }
+                false
+            }
+            mp.setOnPreparedListener { player ->
+                if (actionPlayer !== mp) {
+                    runCatching { player.release() }
+                    return@setOnPreparedListener
+                }
+                player.setVolume(0f, 0f)
+                player.start()
+                scope.launch {
+                    delay(95)
+                    revealOverlay()
+                }
+            }
+            if (!motionState.isLooping) {
+                mp.setOnCompletionListener {
+                    if (actionPlayer === mp) {
+                        scope.launch {
+                            actionVisibleTarget = false
+                            delay(230)
+                            if (actionPlayer === mp) {
+                                actionReady = false
+                                releaseActionPlayer()
+                                onMotionCompleted(motionState)
+                            }
+                        }
+                    }
+                }
+            }
+            mp.setOnErrorListener { _, _, _ ->
+                if (actionPlayer === mp) {
+                    actionVisibleTarget = false
+                    actionReady = false
+                    releaseActionPlayer()
+                    onMotionCompleted(motionState)
+                }
+                true
+            }
+            mp.prepareAsync()
+        }.onFailure {
+            releaseActionPlayer()
+            onMotionCompleted(motionState)
+        }
+    }
+
+    // 生命周期联动：退后台暂停渲染省电，回前台自动恢复
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> {
+                    runCatching { if (idlePlayer?.isPlaying == true) idlePlayer?.pause() }
+                    runCatching { if (actionPlayer?.isPlaying == true) actionPlayer?.pause() }
+                }
+                Lifecycle.Event.ON_RESUME -> {
+                    runCatching { if (idleReady && idlePlayer?.isPlaying == false) idlePlayer?.start() }
+                    runCatching { if (actionReady && actionVisibleTarget && actionPlayer?.isPlaying == false) actionPlayer?.start() }
+                }
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            releaseActionPlayer()
+            runCatching { idleSurface?.release() }
+            runCatching { actionSurface?.release() }
+            idleSurface = null
+            actionSurface = null
+        }
+    }
+
+    // 60fps 触控粒子驱动
     LaunchedEffect(particles.size > 0) {
         if (particles.isEmpty()) return@LaunchedEffect
         while (particles.isNotEmpty()) {
@@ -116,60 +399,54 @@ fun InteractiveBaizeMascot(
                     startY = y,
                     vx = 0f,
                     vy = 0f,
-                    sizePx = 54f,
+                    sizePx = 58f,
                     color = Color(0xFFFFB8CC),
                     bornMs = t,
-                    lifeMs = 680L
+                    lifeMs = 660L
                 )
             )
         }
         val palette = listOf(
-            Color(0xFFFFB8CC),       // 嫩樱花粉
-            BaizeColors.ShiYangJin,  // 十样锦柔粉
-            BaizeColors.BiQing,      // 碧青灵光
-            BaizeColors.ShiQing,     // 石青莹光
-            Color(0xFFFFFFFF)        // 冰晶银白
+            Color(0xFFFFB8CC),
+            BaizeColors.ShiYangJin,
+            BaizeColors.BiQing,
+            Color(0xFFFFDF8E),
+            Color(0xFFFFFFFF)
         )
         repeat(count) { i ->
             val angle = (-PI * 0.88) + (PI * 0.76) * (i.toFloat() / count.coerceAtLeast(1)) + (Random.nextFloat() - 0.5f) * 0.42
-            val speed = 48f + Random.nextFloat() * 68f
+            val speed = 52f + Random.nextFloat() * 72f
             particles.add(
                 TouchParticle(
                     id = Random.nextLong(),
                     kind = kinds[i % kinds.size],
-                    startX = x + (Random.nextFloat() - 0.5f) * 24f,
-                    startY = y + (Random.nextFloat() - 0.5f) * 16f,
+                    startX = x + (Random.nextFloat() - 0.5f) * 26f,
+                    startY = y + (Random.nextFloat() - 0.5f) * 18f,
                     vx = (cos(angle) * speed).toFloat(),
-                    vy = (sin(angle) * speed - 40f).toFloat(),
-                    sizePx = 13f + Random.nextFloat() * 7f,
+                    vy = (sin(angle) * speed - 44f).toFloat(),
+                    sizePx = 14f + Random.nextFloat() * 8f,
                     color = palette.random(),
                     bornMs = t,
-                    lifeMs = 980L + Random.nextLong(340L)
+                    lifeMs = 960L + Random.nextLong(320L)
                 )
             )
         }
     }
 
-    // 底部「抚摸顺毛」按钮：仅头部左右轻柔歪动，身子稳稳不动
-    LaunchedEffect(autoStrokeSeq) {
-        if (autoStrokeSeq <= 0) return@LaunchedEffect
-        onTouchFeedback("轻抚顺毛", "……手法倒还温润。本瑞兽便许你多抚片刻。", "calm")
-        val cx = boxSize.width * 0.5f
-        val cy = boxSize.height * 0.28f
-        repeat(3) { step ->
-            val dir = if (step % 2 == 0) 1f else -1f
-            spawnParticles(cx + dir * 36f, cy, 3, listOf(ParticleKind.STAR, ParticleKind.SPIRIT_ORB, ParticleKind.PETAL), addRipple = step == 0)
-            headTiltDeg.animateTo(dir * 10.5f, tween(340, easing = FastOutSlowInEasing))
-        }
-        headTiltDeg.animateTo(0f, spring(Spring.DampingRatioNoBouncy, Spring.StiffnessLow))
-    }
+    BoxWithConstraints(
+        contentAlignment = Alignment.Center,
+        modifier = modifier.fillMaxSize()
+    ) {
+        // 保持 9:16 完整宽度居中（超长 20:9 全面屏绝不裁切白泽双耳；超宽平板自动按高度自适应）
+        val targetWidth = min(maxWidth.value, maxHeight.value * 9f / 16f).dp
+        val targetHeight = (targetWidth.value * 16f / 9f).dp
 
-    BaizeStageAura(modifier = modifier) {
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(222.dp)
-                .onSizeChanged { if (it.width > 0 && it.height > 0) boxSize = it }
+                .width(targetWidth)
+                .height(targetHeight)
+                .onSizeChanged { if (it.width > 0 && it.height > 0) stageSize = it }
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
@@ -188,22 +465,19 @@ fun InteractiveBaizeMascot(
                             lastPos = change.position
                             totalDrag += hypot(delta.x, delta.y)
 
-                            if (totalDrag > 18f) {
+                            if (totalDrag > 22f) {
                                 if (!isDraggingRub) {
                                     isDraggingRub = true
+                                    runCatching { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
                                     onTouchFeedback(
                                         "轻抚顺毛",
-                                        "……手法倒还轻柔，桌边灵犀也正静静听着呢。",
-                                        "calm"
+                                        "绒毛被你顺得好舒服呀，白泽开心得直晃尾巴～",
+                                        BaizeMotionState.HAPPY
                                     )
                                 }
                                 change.consume()
-                                val relX = ((change.position.x / size.width.coerceAtLeast(1)) - 0.5f) * 2f
-                                scope.launch {
-                                    headTiltDeg.snapTo((relX * 12.5f).coerceIn(-13.5f, 13.5f))
-                                }
                                 val now = nowMs()
-                                if (now - lastParticleEmitMs > 115L) {
+                                if (now - lastParticleEmitMs > 110L) {
                                     lastParticleEmitMs = now
                                     spawnParticles(
                                         change.position.x,
@@ -216,104 +490,122 @@ fun InteractiveBaizeMascot(
                             }
                         }
 
-                        if (isDraggingRub) {
-                            scope.launch {
-                                headTiltDeg.animateTo(0f, spring(Spring.DampingRatioNoBouncy, Spring.StiffnessLow))
-                            }
-                        } else {
-                            val tapTime = nowMs()
-                            val isDoubleTap = (tapTime - lastTapTimeMs) < 320L
-                            lastTapTimeMs = tapTime
+                        if (!isDraggingRub) {
+                            val nx = (startPos.x / stageSize.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                            val ny = (startPos.y / stageSize.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+                            // 仅在白泽身体所在核心热区响应触控，避免空白处误触
+                            if (ny in 0.25f..0.76f && nx in 0.10f..0.90f) {
+                                val tapTime = nowMs()
+                                val isDoubleTap = (tapTime - lastTapTimeMs) < 340L
+                                lastTapTimeMs = tapTime
+                                runCatching { haptic.performHapticFeedback(HapticFeedbackType.LongPress) }
 
-                            val nx = (startPos.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                            val ny = (startPos.y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
-
-                            if (isDoubleTap) {
-                                // 双击：仅头部左右灵动双歪头，身体不动
-                                onTouchFeedback(
-                                    "灵犀共鸣",
-                                    "灵犀既通，四时皆安——无论何时，白泽都在你身侧。",
-                                    "calm"
-                                )
-                                spawnParticles(
-                                    size.width * 0.5f,
-                                    size.height * 0.36f,
-                                    9,
-                                    listOf(ParticleKind.STAR, ParticleKind.SPIRIT_ORB, ParticleKind.PETAL)
-                                )
-                                scope.launch {
-                                    headTiltDeg.animateTo(-11.5f, tween(210, easing = FastOutSlowInEasing))
-                                    headTiltDeg.animateTo(11.5f, tween(260, easing = FastOutSlowInEasing))
-                                    delay(500)
-                                    headTiltDeg.animateTo(0f, spring(Spring.DampingRatioNoBouncy, Spring.StiffnessLow))
-                                }
-                            } else {
-                                // 单击：按点击方位决定歪脑袋方向，身子纹丝不动
-                                val tiltTarget = when {
-                                    nx < 0.42f -> -11.5f
-                                    nx > 0.58f -> 11.5f
-                                    else -> {
-                                        val d = nextCenterDir
-                                        nextCenterDir = -nextCenterDir
-                                        d * 11.5f
+                                if (isDoubleTap) {
+                                    spawnParticles(
+                                        stageSize.width * 0.5f,
+                                        stageSize.height * 0.45f,
+                                        10,
+                                        listOf(ParticleKind.STAR, ParticleKind.SPIRIT_ORB, ParticleKind.PETAL)
+                                    )
+                                    onTouchFeedback(
+                                        "灵犀打气",
+                                        "灵犀相通啦！白泽给你竖起大拇指，今天一定顺顺利利～",
+                                        BaizeMotionState.ENCOURAGE
+                                    )
+                                } else {
+                                    val (tag, msg, motion, kinds) = when {
+                                        ny < 0.38f -> Quad(
+                                            "轻触灵角",
+                                            "灵角闪闪发光啦！想聊什么都可以直接说给我听～",
+                                            BaizeMotionState.ENCOURAGE,
+                                            listOf(ParticleKind.STAR, ParticleKind.SPIRIT_ORB)
+                                        )
+                                        ny in 0.38f..0.54f && (nx < 0.30f || nx > 0.70f) -> Quad(
+                                            "轻触长耳",
+                                            "耳朵竖起来啦，风声和你的心事我都一字不落地听着呢。",
+                                            BaizeMotionState.LISTEN,
+                                            listOf(ParticleKind.NOTE, ParticleKind.STAR)
+                                        )
+                                        ny > 0.60f -> Quad(
+                                            "轻戳脚垫",
+                                            "嘿嘿，粉粉的脚垫好痒呀，被你逗笑啦！",
+                                            BaizeMotionState.HAPPY,
+                                            listOf(ParticleKind.PETAL, ParticleKind.STAR)
+                                        )
+                                        else -> Quad(
+                                            "轻触白泽",
+                                            "我在呢～随时开口和我说说今天的事吧。",
+                                            BaizeMotionState.HAPPY,
+                                            listOf(ParticleKind.SPIRIT_ORB, ParticleKind.PETAL)
+                                        )
                                     }
-                                }
-                                val (tag, msg, pKinds) = when {
-                                    ny < 0.30f -> Triple(
-                                        "轻触灵角",
-                                        "灵角通晓星象，莫要随手轻叩……不过若是你，倒也无妨。",
-                                        listOf(ParticleKind.STAR, ParticleKind.SPIRIT_ORB)
-                                    )
-                                    ny in 0.24f..0.54f && (nx < 0.28f || nx > 0.72f) -> Triple(
-                                        "轻触长耳",
-                                        "风声与你的心事，我都一字不落地听着呢。",
-                                        listOf(ParticleKind.NOTE, ParticleKind.STAR)
-                                    )
-                                    ny in 0.30f..0.60f -> Triple(
-                                        "轻点花钿",
-                                        "眉心花钿映着你的气色呢——今日神思可还清明？",
-                                        listOf(ParticleKind.SPIRIT_ORB, ParticleKind.STAR)
-                                    )
-                                    else -> Triple(
-                                        "轻触白泽",
-                                        "流云生辉，愿今日烦忧皆随清风散去。",
-                                        listOf(ParticleKind.PETAL, ParticleKind.SPIRIT_ORB)
-                                    )
-                                }
-                                onTouchFeedback(tag, msg, "calm")
-                                spawnParticles(startPos.x, startPos.y, 5, pKinds)
-                                scope.launch {
-                                    headTiltDeg.animateTo(tiltTarget, tween(220, easing = FastOutSlowInEasing))
-                                    delay(950)
-                                    headTiltDeg.animateTo(0f, spring(Spring.DampingRatioNoBouncy, Spring.StiffnessLow))
+                                    spawnParticles(startPos.x, startPos.y, 6, kinds)
+                                    onTouchFeedback(tag, msg, motion)
                                 }
                             }
                         }
                     }
                 }
         ) {
-            // 底层：身体、前爪、粉脚垫与云尾 —— 100% 静止端坐不动
-            Image(
-                painter = painterResource(id = R.drawable.baize_body),
-                contentDescription = null,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.size(214.dp)
-            )
+            // 0. 底层首帧静态海报兜底（零黑屏闪烁）
+            poster?.let { p ->
+                Image(
+                    bitmap = p.bitmap,
+                    contentDescription = "灵兽白泽",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
 
-            // 顶层：仅头部围绕颈部支点平滑歪脑袋，眼睛与无嘴造型全程恒定不变
-            Image(
-                painter = painterResource(id = R.drawable.baize_head),
-                contentDescription = "灵兽白泽",
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .size(214.dp)
-                    .graphicsLayer {
-                        transformOrigin = TransformOrigin(neckPivotX, neckPivotY)
-                        rotationZ = headTiltDeg.value
+            // 1. 槽 A：常驻呼吸眨眼视频层
+            AndroidView(
+                factory = { ctx ->
+                    TextureView(ctx).apply {
+                        isOpaque = false
+                        surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                            override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
+                                idleSurface = Surface(st)
+                            }
+                            override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) = Unit
+                            override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
+                                idleSurface?.release()
+                                idleSurface = null
+                                return true
+                            }
+                            override fun onSurfaceTextureUpdated(st: SurfaceTexture) = Unit
+                        }
                     }
+                },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = idleAlpha }
             )
 
-            // 60fps 嫩粉与碧青灵光粒子层
+            // 2. 槽 B：情绪/倾听覆盖视频层（首帧就绪后 180ms 淡入）
+            AndroidView(
+                factory = { ctx ->
+                    TextureView(ctx).apply {
+                        isOpaque = false
+                        surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                            override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
+                                actionSurface = Surface(st)
+                            }
+                            override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) = Unit
+                            override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
+                                actionSurface?.release()
+                                actionSurface = null
+                                return true
+                            }
+                            override fun onSurfaceTextureUpdated(st: SurfaceTexture) = Unit
+                        }
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = actionAlpha }
+            )
+
+            // 3. 60fps 触控星芒与花瓣灵光粒子层
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val now = frameClockMs
                 particles.forEach { p ->
@@ -323,7 +615,7 @@ fun InteractiveBaizeMascot(
                     val tSec = elapsed / 1000f
 
                     if (p.kind == ParticleKind.RIPPLE) {
-                        val r = 12f + progress * p.sizePx
+                        val r = 14f + progress * p.sizePx
                         drawCircle(
                             color = p.color.copy(alpha = alpha * 0.52f),
                             radius = r,
@@ -357,14 +649,40 @@ fun InteractiveBaizeMascot(
                                 drawLine(c, Offset(px + curSize * 0.16f, py + 4f), Offset(px + curSize * 0.16f, py - curSize * 0.52f), strokeWidth = 2.0f)
                                 drawLine(c, Offset(px + curSize * 0.16f, py - curSize * 0.52f), Offset(px + curSize * 0.50f, py - curSize * 0.36f), strokeWidth = 2.2f)
                             }
-                            else -> {}
+                            else -> Unit
                         }
                     }
                 }
             }
         }
+
+        // 4. 上下柔和羽化回融原版 bg_lingjing 水彩底图，使顶部与底部苹果式毛玻璃导航栏 100% 透出原版水彩底色、零色差断层
+        Image(
+            painter = painterResource(id = R.drawable.bg_lingjing),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawContent()
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0.00f to Color.Black,
+                            0.13f to Color.Black,
+                            0.25f to Color.Transparent,
+                            0.73f to Color.Transparent,
+                            0.86f to Color.Black,
+                            1.00f to Color.Black
+                        ),
+                        blendMode = BlendMode.DstIn
+                    )
+                }
+        )
     }
 }
+
+private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 
 private fun DrawScope.drawFourPointStar(center: Offset, r: Float, color: Color) {
     val inner = r * 0.24f

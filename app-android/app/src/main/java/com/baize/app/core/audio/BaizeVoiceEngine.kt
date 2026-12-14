@@ -103,6 +103,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -234,6 +235,38 @@ object BaizeTtsManager {
     private var systemTtsReady = false
     private var audioFocusRequest: AudioFocusRequest? = null
     private val playbackToken = java.util.concurrent.atomic.AtomicLong(0L)
+    private var streamChannel: Channel<String>? = null
+    private var streamExpression: String = "calm"
+    private var streamActiveUtterance: CompletableDeferred<Unit>? = null
+    private var streamActiveUtteranceId: String? = null
+
+    private data class ResolvedProsody(
+        val edgePitch: String,
+        val edgeRate: String,
+        val mediaPitch: Float,
+        val ttsPitch: Float,
+        val ttsRate: Float
+    )
+
+    private fun resolveProsody(opt: BaizeVoiceOption, expression: String): ResolvedProsody {
+        val basePitchHz = opt.edgePitch.removeSuffix("Hz").toIntOrNull() ?: 0
+        val baseRatePct = opt.edgeRate.removeSuffix("%").toIntOrNull() ?: 0
+        val (dHz, dRate, dMedia, dTtsPitch, dTtsRate) = when (expression) {
+            "happy", "proud", "encourage" -> arrayOf(4f, 6f, 0.03f, 0.06f, 0.06f)
+            "sad", "empathetic" -> arrayOf(-4f, -9f, -0.03f, -0.06f, -0.09f)
+            "sleepy" -> arrayOf(-5f, -12f, -0.04f, -0.07f, -0.12f)
+            else -> arrayOf(0f, 0f, 0f, 0f, 0f)
+        }
+        val finalHz = basePitchHz + dHz.toInt()
+        val finalPct = baseRatePct + dRate.toInt()
+        return ResolvedProsody(
+            edgePitch = if (finalHz >= 0) "+${finalHz}Hz" else "${finalHz}Hz",
+            edgeRate = if (finalPct >= 0) "+${finalPct}%" else "${finalPct}%",
+            mediaPitch = (opt.mediaPitch + dMedia).coerceIn(0.85f, 1.35f),
+            ttsPitch = (opt.ttsPitch + dTtsPitch).coerceIn(0.85f, 1.65f),
+            ttsRate = (opt.ttsRate + dTtsRate).coerceIn(0.80f, 1.20f)
+        )
+    }
 
     fun init(context: Context) {
         val app = context.applicationContext
@@ -266,17 +299,29 @@ object BaizeTtsManager {
                                 }
                             }
                             override fun onDone(utteranceId: String?) {
+                                if (utteranceId != null && utteranceId == streamActiveUtteranceId) {
+                                    streamActiveUtterance?.complete(Unit)
+                                    return
+                                }
                                 if (matchesCurrentToken(utteranceId)) {
                                     mainScope.launch { finishPlaybackState() }
                                 }
                             }
                             @Deprecated("Deprecated in Java")
                             override fun onError(utteranceId: String?) {
+                                if (utteranceId != null && utteranceId == streamActiveUtteranceId) {
+                                    streamActiveUtterance?.complete(Unit)
+                                    return
+                                }
                                 if (matchesCurrentToken(utteranceId)) {
                                     mainScope.launch { finishPlaybackState() }
                                 }
                             }
                             override fun onError(utteranceId: String?, errorCode: Int) {
+                                if (utteranceId != null && utteranceId == streamActiveUtteranceId) {
+                                    streamActiveUtterance?.complete(Unit)
+                                    return
+                                }
                                 if (matchesCurrentToken(utteranceId)) {
                                     mainScope.launch { finishPlaybackState() }
                                 }
@@ -292,6 +337,11 @@ object BaizeTtsManager {
 
     fun stop() {
         playbackToken.incrementAndGet()
+        runCatching { streamChannel?.close() }
+        streamChannel = null
+        streamActiveUtteranceId = null
+        streamActiveUtterance?.complete(Unit)
+        streamActiveUtterance = null
         activeJob?.cancel()
         activeJob = null
         runCatching { activeWs?.cancel() }
@@ -386,7 +436,8 @@ object BaizeTtsManager {
         context: Context,
         rawText: String,
         messageId: String? = null,
-        forceSpeak: Boolean = false
+        forceSpeak: Boolean = false,
+        expression: String = "calm"
     ) {
         init(context)
         if (!forceSpeak && !TokenManager.isTtsEnabled()) return
@@ -400,13 +451,14 @@ object BaizeTtsManager {
         stop()
         val token = playbackToken.incrementAndGet()
         val opt = resolveVoiceOption(TokenManager.voiceId())
+        val prosody = resolveProsody(opt, expression)
         _isSpeaking.value = true
         _speakingMessageId.value = messageId ?: "live_tts"
         requestFocus(context)
 
         activeJob = mainScope.launch {
             val cacheDir = File(context.cacheDir, "baize_tts_cache").apply { mkdirs() }
-            val cacheKey = sha256Hex("${opt.id}|v2|$clean").take(28)
+            val cacheKey = sha256Hex("${opt.id}|$expression|v3|$clean").take(28)
             val edgeFile = File(cacheDir, "edge_$cacheKey.mp3")
             val sogouFile = File(cacheDir, "sg_$cacheKey.mp3")
 
@@ -415,7 +467,7 @@ object BaizeTtsManager {
                 if (edgeFile.exists() && edgeFile.length() > 1200L) {
                     return@withContext edgeFile
                 }
-                val bytes = synthesizeEdgeNeuralMp3(clean, opt)
+                val bytes = synthesizeEdgeNeuralMp3(clean, opt, prosody.edgePitch, prosody.edgeRate)
                 if (bytes != null && bytes.size > 1200) {
                     runCatching { edgeFile.writeBytes(bytes) }
                     return@withContext edgeFile
@@ -442,7 +494,7 @@ object BaizeTtsManager {
             }
 
             if (playbackToken.get() != token) return@launch
-            if (fallbackHttpFile != null && playAudioFile(fallbackHttpFile, pitch = opt.mediaPitch, token = token)) {
+            if (fallbackHttpFile != null && playAudioFile(fallbackHttpFile, pitch = prosody.mediaPitch, token = token)) {
                 return@launch
             }
 
@@ -450,8 +502,8 @@ object BaizeTtsManager {
             val tts = systemTts
             if (systemTtsReady && tts != null && playbackToken.get() == token) {
                 val res = runCatching {
-                    tts.setPitch(opt.ttsPitch)
-                    tts.setSpeechRate(opt.ttsRate)
+                    tts.setPitch(prosody.ttsPitch)
+                    tts.setSpeechRate(prosody.ttsRate)
                     tts.speak(clean.take(280), TextToSpeech.QUEUE_FLUSH, null, "baize_utt_$token")
                 }.getOrDefault(TextToSpeech.ERROR)
                 if (res == TextToSpeech.SUCCESS) {
@@ -464,6 +516,171 @@ object BaizeTtsManager {
                 audition(context, opt.id)
             }
         }
+    }
+
+    /**
+     * 句级流式播报入口：SSE 每收到完整短句立即入队合成播放，显著压缩首字发声延迟。
+     */
+    fun beginVoiceStream(
+        context: Context,
+        messageId: String,
+        expression: String = "calm"
+    ) {
+        init(context)
+        if (!TokenManager.isTtsEnabled()) return
+        stop()
+        val token = playbackToken.incrementAndGet()
+        streamExpression = expression
+        val channel = Channel<String>(Channel.UNLIMITED)
+        streamChannel = channel
+        val opt = resolveVoiceOption(TokenManager.voiceId())
+        _isSpeaking.value = true
+        _speakingMessageId.value = messageId
+        requestFocus(context)
+
+        activeJob = mainScope.launch {
+            try {
+                var segIdx = 0
+                for (rawSentence in channel) {
+                    if (playbackToken.get() != token) break
+                    val clean = sanitizeSpeechText(rawSentence)
+                    if (clean.isBlank()) continue
+                    val prosody = resolveProsody(opt, streamExpression)
+                    speakSingleSegmentSuspend(context, clean, opt, prosody, token, segIdx++)
+                }
+            } finally {
+                if (playbackToken.get() == token) {
+                    if (streamChannel === channel) streamChannel = null
+                    finishPlaybackState()
+                }
+            }
+        }
+    }
+
+    fun updateStreamExpression(expression: String) {
+        if (expression.isNotBlank()) {
+            streamExpression = expression
+        }
+    }
+
+    fun enqueueStreamSentence(sentence: String) {
+        val clean = sanitizeSpeechText(sentence)
+        if (clean.isNotBlank()) {
+            streamChannel?.trySend(clean)
+        }
+    }
+
+    fun finishVoiceStream() {
+        streamChannel?.close()
+    }
+
+    private suspend fun speakSingleSegmentSuspend(
+        context: Context,
+        clean: String,
+        opt: BaizeVoiceOption,
+        prosody: ResolvedProsody,
+        token: Long,
+        segIndex: Int
+    ): Boolean {
+        val cacheDir = File(context.cacheDir, "baize_tts_cache").apply { mkdirs() }
+        val cacheKey = sha256Hex("${opt.id}|$streamExpression|v3|$clean").take(28)
+        val edgeFile = File(cacheDir, "edge_$cacheKey.mp3")
+        val sogouFile = File(cacheDir, "sg_$cacheKey.mp3")
+
+        val neuralFile = withContext(Dispatchers.IO) {
+            if (edgeFile.exists() && edgeFile.length() > 1200L) return@withContext edgeFile
+            val bytes = synthesizeEdgeNeuralMp3(clean, opt, prosody.edgePitch, prosody.edgeRate)
+            if (bytes != null && bytes.size > 1200) {
+                runCatching { edgeFile.writeBytes(bytes) }
+                return@withContext edgeFile
+            }
+            null
+        }
+        if (playbackToken.get() != token) return false
+        if (neuralFile != null && playAudioFileSuspend(neuralFile, pitch = 1.0f, token = token)) {
+            return true
+        }
+
+        val fallbackHttpFile = withContext(Dispatchers.IO) {
+            if (sogouFile.exists() && sogouFile.length() > 800L) return@withContext sogouFile
+            val bytes = fetchSogouMp3(clean, opt.sogouSpeaker)
+            if (bytes != null && bytes.size > 800) {
+                runCatching { sogouFile.writeBytes(bytes) }
+                return@withContext sogouFile
+            }
+            null
+        }
+        if (playbackToken.get() != token) return false
+        if (fallbackHttpFile != null && playAudioFileSuspend(fallbackHttpFile, pitch = prosody.mediaPitch, token = token)) {
+            return true
+        }
+
+        val tts = systemTts
+        if (systemTtsReady && tts != null && playbackToken.get() == token) {
+            val done = CompletableDeferred<Unit>()
+            val uttId = "baize_seg_${token}_$segIndex"
+            streamActiveUtteranceId = uttId
+            streamActiveUtterance = done
+            val res = runCatching {
+                tts.setPitch(prosody.ttsPitch)
+                tts.setSpeechRate(prosody.ttsRate)
+                tts.speak(clean.take(280), TextToSpeech.QUEUE_FLUSH, null, uttId)
+            }.getOrDefault(TextToSpeech.ERROR)
+            if (res == TextToSpeech.SUCCESS) {
+                withTimeoutOrNull(18_000L) { done.await() }
+                if (streamActiveUtteranceId == uttId) {
+                    streamActiveUtteranceId = null
+                    streamActiveUtterance = null
+                }
+                return true
+            }
+            streamActiveUtteranceId = null
+            streamActiveUtterance = null
+        }
+        return false
+    }
+
+    private suspend fun playAudioFileSuspend(file: File, pitch: Float, token: Long): Boolean {
+        val done = CompletableDeferred<Unit>()
+        val started = runCatching {
+            runCatching {
+                mediaPlayer?.let { prev ->
+                    if (prev.isPlaying) prev.stop()
+                    prev.release()
+                }
+            }
+            val mp = MediaPlayer()
+            mediaPlayer = mp
+            mp.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
+            mp.setDataSource(file.absolutePath)
+            mp.setOnCompletionListener {
+                done.complete(Unit)
+            }
+            mp.setOnErrorListener { _, _, _ ->
+                done.complete(Unit)
+                true
+            }
+            mp.prepare()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && abs(pitch - 1.0f) > 0.02f) {
+                runCatching {
+                    mp.playbackParams = PlaybackParams().setPitch(pitch).setSpeed(1.0f)
+                }
+            }
+            if (playbackToken.get() != token) {
+                mp.release()
+                return false
+            }
+            mp.start()
+            true
+        }.getOrDefault(false)
+        if (!started) return false
+        withTimeoutOrNull(25_000L) { done.await() }
+        return true
     }
 
     private fun playAudioFile(file: File, pitch: Float, token: Long): Boolean {
@@ -495,7 +712,12 @@ object BaizeTtsManager {
         }.getOrDefault(false)
     }
 
-    private suspend fun synthesizeEdgeNeuralMp3(text: String, opt: BaizeVoiceOption): ByteArray? {
+    private suspend fun synthesizeEdgeNeuralMp3(
+        text: String,
+        opt: BaizeVoiceOption,
+        pitch: String = opt.edgePitch,
+        rate: String = opt.edgeRate
+    ): ByteArray? {
         val safeXmlText = text
             .take(360)
             .replace("&", "和")
@@ -546,7 +768,7 @@ object BaizeTtsManager {
                     "Path:ssml\r\n\r\n" +
                     "<speak version=\"1.0\" xmlns=\"http://www.w3.org/2001/10/synthesis\" xml:lang=\"zh-CN\">" +
                     "<voice name=\"${opt.edgeVoice}\">" +
-                    "<prosody pitch=\"${opt.edgePitch}\" rate=\"${opt.edgeRate}\">$safeXmlText</prosody>" +
+                    "<prosody pitch=\"$pitch\" rate=\"$rate\">$safeXmlText</prosody>" +
                     "</voice></speak>"
                 webSocket.send(cfgMsg)
                 webSocket.send(ssmlMsg)

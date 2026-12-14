@@ -45,7 +45,6 @@ import com.baize.app.data.model.StarDto
 import com.baize.app.feature.auth.AuthAndOnboardingFlow
 import com.baize.app.feature.diary.MultimodalDiaryScreen
 import com.baize.app.feature.lingjing.LingjingDeviceHubScreen
-import com.baize.app.feature.profile.ProfileScreen
 import com.baize.app.feature.settings.SettingsScreen
 import com.baize.app.feature.spirit.ChatCabinScreen
 import com.baize.app.feature.spirit.FiveToneAudioSheet
@@ -75,8 +74,8 @@ fun AppNavigation() {
 
     var loggedIn by remember { mutableStateOf(TokenManager.isLoggedInOrDemo()) }
     var onboardingStage by remember { mutableStateOf<String?>(if (!loggedIn) "auth" else null) }
-    // 五大主页面：companion(伴聊) | starfield(星野) | profile(识人卷) | lingjing(灵境) | settings(洞天)
-    // 独立沉浸全屏页：chat(全模态对话舱) | diary(灵犀生活手札)
+    // 五大主页面：companion(伴聊) | starfield(星野) | diary(执笔随记) | lingjing(灵境) | settings(洞天)
+    // 独立沉浸全屏页：chat(全模态对话舱，供灵境引星续谈复用) | star_diary(从星野跳入的独立手札页)
     var route by remember { mutableStateOf("companion") }
     var prevMainTab by remember { mutableStateOf("companion") }
     var condensedToastStar by remember { mutableStateOf<StarDto?>(null) }
@@ -88,7 +87,7 @@ fun AppNavigation() {
     // 【星野】竖屏温柔引导弹窗：严格仅在用户点击「横屏推门入星野」按钮后才横屏进入
     var showStarfieldPrompt by remember { mutableStateOf(false) }
     var fadingToStarfield by remember { mutableStateOf(false) }
-    var homeInlineChatActive by remember { mutableStateOf(false) }
+    var diaryEditorActive by remember { mutableStateOf(false) }
 
     val density = LocalDensity.current
     val imeVisible = WindowInsets.ime.getBottom(density) > 0
@@ -124,7 +123,7 @@ fun AppNavigation() {
     }
 
     fun requestEnterStarfield(fromTab: String = route) {
-        if (fromTab in listOf("companion", "profile", "lingjing", "settings")) {
+        if (fromTab in listOf("companion", "diary", "lingjing", "settings")) {
             prevMainTab = fromTab
         }
         showStarfieldPrompt = true
@@ -185,36 +184,17 @@ fun AppNavigation() {
     if (route == "chat") {
         Box(modifier = Modifier.fillMaxSize()) {
             ChatCabinScreen(
-                onBackKeepDraft = { route = "companion" },
+                onBackKeepDraft = { route = prevMainTab },
                 onCondenseSuccess = { star ->
                     condensedToastStar = star
                     route = "companion"
                 },
                 onOpenFiveToneSheet = { showSharedFiveToneModal = true },
-                onOpenWellnessArticles = {
-                    LocalCacheStore.setPendingOpenWellnessHub(true)
-                    prevMainTab = "profile"
-                    route = "profile"
-                }
+                onOpenWellnessArticles = {}
             )
             if (showSharedFiveToneModal) {
                 FiveToneAudioSheet(onDismiss = { showSharedFiveToneModal = false })
             }
-        }
-        return
-    }
-
-    // 独立全屏【灵犀手札 · 多模态生活日记】
-    if (route == "diary") {
-        LingjingWatercolorBackground {
-            MultimodalDiaryScreen(
-                onBack = { route = prevMainTab },
-                onNavigateToStarfield = { starId ->
-                    returnToStarId = starId
-                    route = prevMainTab
-                    requestEnterStarfield(prevMainTab)
-                }
-            )
         }
         return
     }
@@ -235,48 +215,28 @@ fun AppNavigation() {
                     modifier = Modifier.fillMaxSize(),
                     condensedToastStar = condensedToastStar,
                     onDismissCondensedToast = { condensedToastStar = null },
-                    onOpenChat = {
-                        homeInlineChatActive = false
-                        LocalCacheStore.setPendingChatOpenMode("new")
-                        route = "chat"
-                    },
-                    onResumeLatestChat = {
-                        homeInlineChatActive = false
-                        LocalCacheStore.setPendingChatOpenMode("resume")
-                        route = "chat"
-                    },
-                    onOpenDiary = {
-                        homeInlineChatActive = false
-                        prevMainTab = "companion"
-                        route = "diary"
-                    },
-                    onNavigateToLingjingDevices = {
-                        homeInlineChatActive = false
-                        route = "lingjing"
-                    },
                     onInlineCondensed = { condensedToastStar = it },
                     onStarCondensedToStarfield = { starId ->
                         returnToStarId = starId
-                        homeInlineChatActive = false
                         requestEnterStarfield("companion")
-                    },
-                    onInlineChatActiveChanged = { active ->
-                        homeInlineChatActive = active
                     }
                 )
-                "profile" -> ProfileScreen(
-                    modifier = Modifier.fillMaxSize(),
-                    onNavigateToRetakeQuiz = { onboardingStage = "quiz" },
-                    onNavigateToStarfield = { requestEnterStarfield("profile") },
-                    onOpenDiary = {
-                        prevMainTab = "profile"
-                        route = "diary"
-                    }
+                "diary" -> MultimodalDiaryScreen(
+                    isMainTab = true,
+                    onBack = { route = "companion" },
+                    onNavigateToStarfield = { starId ->
+                        returnToStarId = starId
+                        requestEnterStarfield("diary")
+                    },
+                    onEditorModeChanged = { active -> diaryEditorActive = active }
                 )
                 "lingjing" -> LingjingDeviceHubScreen(
                     modifier = Modifier.fillMaxSize(),
                     onOpenBindWizard = { onboardingStage = "bind" },
-                    onContinueStarInChat = { route = "chat" },
+                    onContinueStarInChat = {
+                        prevMainTab = "lingjing"
+                        route = "chat"
+                    },
                     onOpenFiveToneModal = { showSharedFiveToneModal = true }
                 )
                 "settings" -> SettingsScreen(
@@ -285,7 +245,7 @@ fun AppNavigation() {
                     onOpenVoiceFaceSampleWizard = { onboardingStage = "bind_sample" },
                     onNavigateToLingjingDevices = { route = "lingjing" },
                     onOpenDiary = {
-                        prevMainTab = "settings"
+                        prevMainTab = "diary"
                         route = "diary"
                     },
                     onRetakeQuiz = { onboardingStage = "quiz" },
@@ -334,8 +294,8 @@ fun AppNavigation() {
             }
         }
 
-        // 绝对悬浮贴底清透毛玻璃五栏导航（软键盘弹起或伴聊内联轻聊激活时平滑退隐，消除底部空隙）
-        val hideBottomNav = imeVisible || (route == "companion" && homeInlineChatActive)
+        // 绝对悬浮贴底清透毛玻璃五栏导航（软键盘弹起或手札编辑时平滑退隐）
+        val hideBottomNav = imeVisible || (route == "diary" && diaryEditorActive)
         AnimatedVisibility(
             visible = !hideBottomNav,
             enter = fadeIn(tween(180)) + slideInVertically(tween(200)) { it / 2 },
@@ -395,7 +355,7 @@ fun AppNavigation() {
 
 /**
  * 五栏底部导航栏（严格复刻官方 lucide-react 矢量路径与国风毛玻璃规范）：
- * - 五个栏目与配文：伴聊(MessageCircle)、星野(Orbit)、识人卷(Leaf)、灵境(Flower2)、洞天(UserRound)
+ * - 五个栏目与配文：伴聊(MessageCircle)、星野(Orbit)、执笔随记(PenLine)、灵境(Flower2)、洞天(UserRound)
  * - 字体：Serif 12sp；未选中 #5F6D82 字重 400 线宽 1.5；选中 #34364B 字重 600 线宽 2.2
  * - 颜色与线宽过渡时长 200ms；无多余背景色块/滑块
  */
@@ -417,7 +377,7 @@ private fun FloatingGlassBottomNav(
         listOf(
             "companion" to "伴聊",
             "starfield" to "星野",
-            "profile" to "识人卷",
+            "diary" to "执笔随记",
             "lingjing" to "灵境",
             "settings" to "洞天"
         )
@@ -550,9 +510,9 @@ private fun LucideExactNavIcon(
                 "M10.4 21.9a10 10 0 0 0 9.941-15.416",
                 "M13.5 2.1a10 10 0 0 0-9.841 15.416"
             )
-            "profile" -> listOf(
-                "M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z",
-                "M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"
+            "diary" -> listOf(
+                "M12 20h9",
+                "M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"
             )
             "lingjing" -> listOf(
                 "M12 5a3 3 0 1 1 3 3m-3-3a3 3 0 1 0-3 3m3-3v1M9 8a3 3 0 1 0 3 3M9 8h1m5 0a3 3 0 1 1-3 3m3-3h-1m-2 3v-1",
