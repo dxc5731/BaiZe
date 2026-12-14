@@ -62,7 +62,7 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 @Composable
-fun AppNavigation() {
+fun AppNavigation(initialRoute: String = "companion") {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     remember {
@@ -76,7 +76,7 @@ fun AppNavigation() {
     var onboardingStage by remember { mutableStateOf<String?>(if (!loggedIn) "auth" else null) }
     // 五大主页面：companion(伴聊) | starfield(星野) | diary(执笔随记) | lingjing(灵境) | settings(洞天)
     // 独立沉浸全屏页：chat(全模态对话舱，供灵境引星续谈复用) | star_diary(从星野跳入的独立手札页)
-    var route by remember { mutableStateOf("companion") }
+    var route by remember { mutableStateOf(initialRoute) }
     var prevMainTab by remember { mutableStateOf("companion") }
     var condensedToastStar by remember { mutableStateOf<StarDto?>(null) }
     var archiveSource by remember { mutableStateOf<StarDto?>(null) }
@@ -87,7 +87,6 @@ fun AppNavigation() {
     // 【星野】竖屏温柔引导弹窗：严格仅在用户点击「横屏推门入星野」按钮后才横屏进入
     var showStarfieldPrompt by remember { mutableStateOf(false) }
     var fadingToStarfield by remember { mutableStateOf(false) }
-    var diaryEditorActive by remember { mutableStateOf(false) }
 
     val density = LocalDensity.current
     val imeVisible = WindowInsets.ime.getBottom(density) > 0
@@ -199,6 +198,15 @@ fun AppNavigation() {
         return
     }
 
+    fun selectTab(target: String) {
+        if (target == route) return
+        if (target == "starfield") {
+            requestEnterStarfield(route)
+        } else {
+            prevMainTab = if (target == "diary") route else target
+            route = target
+        }
+    }
     // 全局唯一水彩底图 + 五大核心主页面 + 绝对贴底悬浮五栏 Lucide 毛玻璃导航
     LingjingWatercolorBackground {
         AnimatedContent(
@@ -222,13 +230,12 @@ fun AppNavigation() {
                     }
                 )
                 "diary" -> MultimodalDiaryScreen(
-                    isMainTab = true,
-                    onBack = { route = "companion" },
+                    onBack = { route = prevMainTab.takeUnless { it == "diary" } ?: "companion" },
                     onNavigateToStarfield = { starId ->
                         returnToStarId = starId
                         requestEnterStarfield("diary")
                     },
-                    onEditorModeChanged = { active -> diaryEditorActive = active }
+                    bottomBar = { FloatingGlassBottomNav("diary", ::selectTab) }
                 )
                 "lingjing" -> LingjingDeviceHubScreen(
                     modifier = Modifier.fillMaxSize(),
@@ -244,10 +251,7 @@ fun AppNavigation() {
                     onOpenBindWizard = { onboardingStage = "bind" },
                     onOpenVoiceFaceSampleWizard = { onboardingStage = "bind_sample" },
                     onNavigateToLingjingDevices = { route = "lingjing" },
-                    onOpenDiary = {
-                        prevMainTab = "diary"
-                        route = "diary"
-                    },
+                    onOpenDiary = { selectTab("diary") },
                     onRetakeQuiz = { onboardingStage = "quiz" },
                     onLogout = {
                         BaizeRealtimeClient.stop()
@@ -294,8 +298,8 @@ fun AppNavigation() {
             }
         }
 
-        // 绝对悬浮贴底清透毛玻璃五栏导航（软键盘弹起或手札编辑时平滑退隐）
-        val hideBottomNav = imeVisible || (route == "diary" && diaryEditorActive)
+        // 绝对悬浮贴底清透毛玻璃五栏导航（执笔随记由画册内置底栏承载，软键盘弹起时平滑退隐）
+        val hideBottomNav = route == "diary" || imeVisible
         AnimatedVisibility(
             visible = !hideBottomNav,
             enter = fadeIn(tween(180)) + slideInVertically(tween(200)) { it / 2 },
@@ -304,14 +308,7 @@ fun AppNavigation() {
         ) {
             FloatingGlassBottomNav(
                 currentRoute = route,
-                onSelectRoute = { target ->
-                    if (target == "starfield") {
-                        requestEnterStarfield(route)
-                    } else {
-                        prevMainTab = target
-                        route = target
-                    }
-                }
+                onSelectRoute = ::selectTab
             )
         }
 
@@ -355,7 +352,7 @@ fun AppNavigation() {
 
 /**
  * 五栏底部导航栏（严格复刻官方 lucide-react 矢量路径与国风毛玻璃规范）：
- * - 五个栏目与配文：伴聊(MessageCircle)、星野(Orbit)、执笔随记(PenLine)、灵境(Flower2)、洞天(UserRound)
+ * - 五个栏目与配文：伴聊、星野、执笔随记、灵境、洞天
  * - 字体：Serif 12sp；未选中 #5F6D82 字重 400 线宽 1.5；选中 #34364B 字重 600 线宽 2.2
  * - 颜色与线宽过渡时长 200ms；无多余背景色块/滑块
  */
@@ -511,8 +508,8 @@ private fun LucideExactNavIcon(
                 "M13.5 2.1a10 10 0 0 0-9.841 15.416"
             )
             "diary" -> listOf(
-                "M12 20h9",
-                "M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"
+                "M12 7v14M2 4q5-2 10 1q5-3 10-1v15q-5-2-10 1q-5-3-10-1Z",
+                "M6 9h2M6 13h2"
             )
             "lingjing" -> listOf(
                 "M12 5a3 3 0 1 1 3 3m-3-3a3 3 0 1 0-3 3m3-3v1M9 8a3 3 0 1 0 3 3M9 8h1m5 0a3 3 0 1 1-3 3m3-3h-1m-2 3v-1",

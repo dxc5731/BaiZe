@@ -1,7 +1,9 @@
-# BaiZe Android（骨架）
+# BaiZe Android
+
+**快速看相册**　使用 Android Studio 打开本目录，在 Build Variants 里选 `journalDemo` 并运行。首次进入即有 45 张照片和 9 篇中文手账。详见[执笔随记图文教程与数据来源](docs/journal/README.md)。
 
 Kotlin + Jetpack Compose 壳 + WebView 特色页。当前提供：
-- 底部四栏导航：灵境 / 星野 / 识人卷 / 洞天
+- 底部五栏导航：伴聊 / 星野 / 执笔随记 / 灵境 / 洞天
 - 灵境对话页：输入、消息列表、Mock SSE 流式回复（可接入真实 SSE）
 - 星野 / 识人卷 WebView 占位页
 - WebViewBridge 通信骨架

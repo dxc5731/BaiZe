@@ -224,4 +224,155 @@ class FullFeatureAndContractVerificationTest {
         assertTrue(snap.bmi in 15.0f..35.0f)
         assertTrue(snap.musclePct in 20.0f..60.0f)
     }
+    @Test
+    fun serverMetadata_recognizesFrozenSafetyFlagAndActionCode() {
+        val event = com.baize.app.core.network.SseFrameAccumulator.parseEvent(
+            "response_meta", """{"action_card_id":null,"action_card_code":"AC-1","safety_intercepted":true}"""
+        ) as com.baize.app.core.network.ParsedSseEvent.ResponseMeta
+        assertTrue(event.isSafetyAlert)
+        assertEquals("AC-1", event.actionCardId)
+    }
+
+    @Test
+    fun wf3Profile_acceptsCompleteNestedFieldsAndDoesNotInventMissingValues() {
+        val gson = com.google.gson.Gson()
+        val type = com.baize.app.data.model.RemoteProfileDto::class.java
+        val profile = gson.fromJson(
+            """
+            {
+              "portrait": {
+                "constitution": {
+                  "scores": {"pinghe":71,"qixu":62,"yangxu":44,"yinxu":58,"tanshi":34,"shire":31,"xueyu":39,"qiyu":68,"tebing":26},
+                  "primary_tendency": "pinghe",
+                  "secondary_tendencies": ["qiyu", "qixu"],
+                  "summary_text": "整体呈平和兼气郁日常倾向参考。"
+                },
+                "emotion_weather": "近期思虑略有起伏，晚间放慢节奏更安稳。",
+                "stress_wordcloud": [
+                  {"word": "作息节律", "weight": 65, "four_symbol": "xuanwu"},
+                  {"word": "期末复习", "weight": 88, "four_symbol": "baihu"}
+                ],
+                "rhythm": {
+                  "score": 82,
+                  "comment": "近一周存在少量晚睡波动。",
+                  "breathing_effect_note": "正念呼吸后心率平均平复约 11.0 BPM"
+                },
+                "care_notes": {
+                  "tea": "陈皮温水慢饮",
+                  "diet": "三餐温热规律",
+                  "acupoint": "内关穴轻揉 2 分钟",
+                  "routine": "晚间 23:00 前放松"
+                },
+                "disclaimer": "仅作日常养生倾向参考，不作为临床医疗诊断依据。"
+              },
+              "config_suggestions": [
+                {"field": "ignore_foods", "action": "append", "value": ["牛奶", 12]},
+                {"field": "ignore_foods", "action": "append", "value": "生冷冰饮"},
+                {"field": "sensitive_topics", "action": "append", "value": "考试"}
+              ],
+              "evidence": [
+                {"source": "quiz", "ref": "req-quiz-1"},
+                {"source": "star", "ref": "star-1"}
+              ],
+              "updated_at": "2026-12-09T15:00:00Z"
+            }
+            """.trimIndent(),
+            type
+        )
+        assertTrue(profile.hasPortrait)
+        assertEquals(71, profile.nineTendencies?.pinghe)
+        assertEquals("整体呈平和兼气郁日常倾向参考。", profile.constitutionSummary)
+        assertEquals("近期思虑略有起伏，晚间放慢节奏更安稳。", profile.emotionWeather)
+        assertEquals(82, profile.rhythmScore)
+        assertEquals("近一周存在少量晚睡波动。", profile.rhythmComment)
+        assertEquals("正念呼吸后心率平均平复约 11.0 BPM", profile.breathingEffectNote)
+        assertEquals(listOf("期末复习", "作息节律"), profile.stressWords.map { it.word })
+        assertEquals("陈皮温水慢饮", profile.careNotes?.tea)
+        assertEquals("晚间 23:00 前放松", profile.careNotes?.routine)
+        assertEquals(listOf("牛奶", "生冷冰饮"), profile.pendingFoodTaboos)
+        assertEquals(2, profile.evidence?.size)
+        assertEquals("2026-12-09T15:00:00Z", profile.updatedAt)
+
+        val emptyProfile = gson.fromJson("""{"portrait":null,"config_suggestions":[],"evidence":[]}""", type)
+        assertFalse(emptyProfile.hasPortrait)
+        assertNull(emptyProfile.nineTendencies)
+        assertNull(emptyProfile.emotionWeather)
+        assertNull(emptyProfile.rhythmScore)
+
+        assertNull(gson.fromJson("""{"portrait":{"constitution":{"scores":{"pinghe":71}}}}""", type).nineTendencies)
+    }
+
+    @Test
+    fun wf3TriggerRequest_serializesOnboardingQuizAndStarArchivedPayloadsMatchingBackendSchema() {
+        val gson = com.google.gson.Gson()
+        val quizMap = ConversationRepository.buildQuizPayloadForWf3(
+            choices = listOf(1, 2, 1, 1, 1, 2, 0, 1, 2, 1),
+            finalFoods = listOf("牛奶乳制品", "生冷冰饮")
+        )
+        assertEquals("cold_limbs", quizMap["q1_temp_feeling"])
+        assertEquals("tense_sigh", quizMap["q2_energy"])
+        assertEquals("hard_to_fall", quizMap["q3_sleep"])
+        assertEquals("cold_sensitive", quizMap["q4_digestion"])
+        assertEquals("stiff_ache", quizMap["q5_sensitivity"])
+        assertEquals("empathy_first", quizMap["q6_comfort_style"])
+        assertEquals("gentle", quizMap["q7_persona"])
+        assertEquals(listOf("牛奶乳制品", "生冷冰饮"), quizMap["ignore_foods"])
+
+        val req = com.baize.app.data.model.ProfileTriggerRequest(
+            trigger = "onboarding_quiz",
+            quiz = quizMap,
+            rhythmStats = com.baize.app.data.model.RhythmStatsInputDto(
+                lateNightSessions7d = 2,
+                avgHrDropAfterBreathing = 10.5f
+            )
+        )
+        val json = gson.toJsonTree(req).asJsonObject
+        assertEquals("onboarding_quiz", json.get("trigger").asString)
+        assertEquals("cold_limbs", json.getAsJsonObject("quiz").get("q1_temp_feeling").asString)
+        assertEquals(2, json.getAsJsonObject("rhythm_stats").get("late_night_sessions_7d").asInt)
+
+        val star = StarDto(
+            id = "star-real-1",
+            title = "期末高数压力",
+            summary = "复习微积分感到紧绷",
+            emotionType = "you",
+            tags = listOf("高数复习", "深夜晚睡", "伴聊凝星"),
+            createdAt = "2026-12-09T23:30:00+08:00"
+        )
+        val clues = ConversationRepository.buildCluesFromStar(star)
+        assertNotNull(clues)
+        assertTrue("高数复习" in clues!!.stressKeywords)
+        assertFalse("伴聊凝星" in clues.stressKeywords)
+    }
+
+    @Test
+    fun wf6ReportAndDevicePrimaryContracts_alignWithBackendSnakeCaseFields() {
+        val gson = com.google.gson.Gson()
+        val reportReqJson = gson.toJsonTree(
+            com.baize.app.data.model.ReportCreateRequestDto(
+                style = "guofeng_scroll",
+                periodStart = "2026-12-03",
+                periodEnd = "2026-12-09"
+            )
+        ).asJsonObject
+        assertEquals("guofeng_scroll", reportReqJson.get("style").asString)
+        assertEquals("2026-12-03", reportReqJson.get("period_start").asString)
+        assertEquals("2026-12-09", reportReqJson.get("period_end").asString)
+
+        val detail = gson.fromJson(
+            """{"device":{"device_id":"BAIZE-REAL-01","online_status":"online"},"online":true,"bound_users":[],"default_user_id":"u-2","is_primary":false}""",
+            com.baize.app.data.model.DeviceDetailDto::class.java
+        )
+        assertEquals("u-2", detail.effectiveDefaultUserId)
+        assertFalse(detail.isPrimary)
+    }
+
+    @Test
+    fun legacyBreathingHeartRate_isNotTreatedAsMeasurement() {
+        val gson = com.google.gson.Gson()
+        val type = com.baize.app.data.model.BreathingRecordDto::class.java
+        val record = """{"id":"br-old","dateLabel":"12/02","preHr":94,"postHr":75,"durationSec":38}"""
+        assertFalse(gson.fromJson(record, type).hasMeasuredHeartRate)
+        assertTrue(gson.fromJson(record.dropLast(1) + """, "measurementSource":"desk_sensor"}""", type).hasMeasuredHeartRate)
+    }
 }

@@ -1,0 +1,13 @@
+{
+  "name": "baize-motion",
+  "private": true,
+  "dependencies": {
+    "@napi-rs/canvas": "^0.1.80",
+    "three": "^0.180.0",
+    "remotion": "^4.0.390",
+    "gsap": "^3.13.0",
+    "playwright-core": "^1.55.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  }
+}

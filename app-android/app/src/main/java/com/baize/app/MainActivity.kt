@@ -15,6 +15,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import com.baize.app.core.audio.BaizeTtsManager
 import com.baize.app.core.util.FiveToneAudioEngine
@@ -22,7 +23,10 @@ import com.baize.app.navigation.AppNavigation
 import com.baize.app.ui.components.BaizeToastWindowHost
 import com.baize.app.ui.theme.BaiZeTheme
 
-class MainActivity : ComponentActivity() {
+open class MainActivity : ComponentActivity() {
+    @Composable
+    protected open fun MainContent() = AppNavigation()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         FiveToneAudioEngine.init(applicationContext)
@@ -52,7 +56,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             BaiZeTheme {
                 Box(modifier = Modifier.fillMaxSize()) {
-                    AppNavigation()
+                    MainContent()
                     BaizeToastWindowHost()
                 }
             }

@@ -111,6 +111,13 @@ def prepare_backend():
         "AUTO_CREATE_TABLES": "false",
         "ACTION_SEED_DIR": str(ROOT / "ai-workflows" / "seeds" / "actions"),
     }
+    if os.name == 'nt' and not env.get('BAIZE_FILM_KEY'):
+        try:
+            import win32cred
+            credential = win32cred.CredRead('BaiZe/Film/KKSJ', win32cred.CRED_TYPE_GENERIC)
+            env['BAIZE_FILM_KEY'] = credential['CredentialBlob'].decode('utf-16-le')
+        except (ImportError, OSError, UnicodeError):
+            print('Film AI not configured. Local editing remains available.', flush=True)
     subprocess.run([str(python), "-m", "alembic", "upgrade", "head"], cwd=BACKEND, env=env, check=True)
     return python, env
 
