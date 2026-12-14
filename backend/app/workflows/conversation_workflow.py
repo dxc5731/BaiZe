@@ -34,6 +34,7 @@ from app.workflows.contracts import (
     WF1ControlCmdEvent,
     WF1ErrorEvent,
     WF1Event,
+    WF1ExpressionHintEvent,
     WF1Input,
     WF1MetaEvent,
     WF1ResponseMetaEvent,
@@ -90,6 +91,43 @@ def _env_bool(name: str, default: bool = False) -> bool:
     if not raw:
         return default
     return raw in {"1", "true", "yes", "on"}
+
+
+_AWARD_KEYWORDS = ("获奖", "拿奖", "得奖", "一等奖", "二等奖", "三等奖", "金奖", "银奖", "铜奖", "奖学金", "夺冠", "第一名")
+_SAD_KEYWORDS = ("难过", "伤心", "委屈", "想哭", "失落", "低落", "不开心", "心碎", "吵架", "被批评", "挨批", "受挫", "崩溃", "难受")
+_ENCOURAGE_KEYWORDS = ("加油", "鼓励", "紧张", "没信心", "打气", "撑不住", "害怕搞砸", "面试", "考试", "答辩")
+_HAPPY_KEYWORDS = ("开心", "高兴", "太棒", "通过", "搞定", "顺利", "哈哈", "好消息", "成功", "喜事")
+_EMPATHETIC_KEYWORDS = ("睡不好", "失眠", "熬夜", "累", "疲惫", "焦虑", "压力大", "头疼", "心慌")
+
+
+def _infer_expression_from_user_text(text: str) -> tuple[str, str]:
+    """当多轮对话中大模型漏输出 [META] 或误标为 calm 时的确定性情绪兜底。"""
+    clean = (text or "").strip()
+    if not clean:
+        return "calm", "calm"
+    if any(k in clean for k in _SAD_KEYWORDS):
+        return "sad", "sad"
+    if any(k in clean for k in _AWARD_KEYWORDS):
+        return "encourage", "happy"
+    if any(k in clean for k in _HAPPY_KEYWORDS):
+        return "happy", "happy"
+    if any(k in clean for k in _ENCOURAGE_KEYWORDS):
+        return "encourage", "need_encourage"
+    if any(k in clean for k in _EMPATHETIC_KEYWORDS):
+        return "empathetic", "tired"
+    return "calm", "calm"
+
+
+def _emotion_tag_to_expression(emotion_tag: str | None) -> str:
+    return {
+        "happy": "happy",
+        "sad": "sad",
+        "need_encourage": "encourage",
+        "anxious": "encourage",
+        "tired": "empathetic",
+        "stressed": "empathetic",
+        "surprised": "surprised",
+    }.get((emotion_tag or "").strip().lower(), "calm")
 
 
 @dataclass
@@ -219,6 +257,46 @@ class ConversationWorkflow:
             )
         ignore_foods = req.config.ignore_foods if req.config else []
         matched = match_action_card(text, ignore_foods=ignore_foods)
+        if any(k in text for k in ("获奖", "拿奖", "得奖", "一等奖", "二等奖", "三等奖", "金奖", "奖学金", "夺冠", "第一名")):
+            return (
+                [
+                    "太厉害啦！白泽必须给你竖起大拇指大大称赞！",
+                    "这份荣誉全是你一点点努力换来的，真的太为你骄傲了！",
+                ],
+                "encourage",
+                "happy",
+                None,
+            )
+        if any(k in text for k in ("开心", "高兴", "太棒", "通过", "搞定", "顺利", "哈哈", "好消息", "成功")):
+            return (
+                [
+                    "哇，听你这么说我也跟着开心起来啦！",
+                    "这么棒的瞬间一定要好好庆祝一下呀！",
+                ],
+                "happy",
+                "happy",
+                None,
+            )
+        if any(k in text for k in ("加油", "鼓励", "紧张", "没信心", "打气", "撑不住", "害怕搞砸", "面试", "考试", "答辩")):
+            return (
+                [
+                    "你已经准备了这么久，",
+                    "深吸一口气稳住节奏，白泽给你竖大拇指打气，一定没问题！",
+                ],
+                "encourage",
+                "need_encourage",
+                None,
+            )
+        if any(k in text for k in ("难过", "伤心", "委屈", "想哭", "失落", "低落", "不开心", "心碎")):
+            return (
+                [
+                    "听起来你现在心里沉甸甸的，",
+                    "不用强装没事，先靠过来歇一歇，我安静陪着你。",
+                ],
+                "sad",
+                "sad",
+                None,
+            )
         if any(k in text for k in ("睡不好", "失眠", "熬夜", "累", "疲惫", "焦虑")):
             code = str(matched["code"]) if matched else "AC-BREATHE-478"
             return (
@@ -258,6 +336,11 @@ class ConversationWorkflow:
         context_lines = [
             f"【当前通道与情境】channel={req.channel}, is_guest={req.is_guest}, trigger_source={req.trigger_source}, 节气={solar_term}",
         ]
+        if req.trigger_source == "voice_companion":
+            context_lines.append(
+                "【语音伴聊模式】用户正通过实时语音与白泽面对面聊天：回复严格控制在 25~65 字（1~3 句自然口语），"
+                "直觉共情、像贴身小灵兽说话，并在首行 [META] 精准匹配 expression（获奖/取得好成绩值得称赞或需要打气鼓励用 encourage、普通开心用 happy、难过用 sad、共情安慰用 empathetic）。"
+            )
         if req.client_time:
             context_lines.append(f"【当前客户端时间】{req.client_time.isoformat()}")
 
@@ -316,7 +399,18 @@ class ConversationWorkflow:
 
         history_window = req.history[-6:] if req.is_guest else req.history[-12:]
         for item in history_window:
-            messages.append({"role": item.role, "content": item.content})
+            if item.role == "assistant" and not item.content.lstrip().startswith("[META]"):
+                # 历史助手消息落库时已剥离 [META]，回灌上下文时补回微标签示例，防止多轮后大模型忘记输出 [META]
+                hist_emo = item.emotion_tag or "calm"
+                hist_expr = _emotion_tag_to_expression(hist_emo)
+                meta_prefix = json.dumps(
+                    {"expression": hist_expr, "emotion_tag": hist_emo, "action_card_code": None},
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                )
+                messages.append({"role": "assistant", "content": f"[META] {meta_prefix}\n{item.content}"})
+            else:
+                messages.append({"role": item.role, "content": item.content})
 
         user_content = (req.message or "").strip() or "（用户安静地轻抚了屏幕，没有说话）"
         image_urls = (
@@ -455,6 +549,20 @@ class ConversationWorkflow:
                 llm_messages, has_images = self._compose_llm_messages(req, analysis, candidate_card)
 
                 parser = ThreePartStreamParser(valid_action_codes=get_valid_action_codes())
+                hint_emitted = False
+
+                def resolve_effective_expression() -> tuple[str, str]:
+                    expr = parser.result.expression
+                    emo = parser.result.emotion_tag
+                    fb_expr, fb_emo = _infer_expression_from_user_text(clean_text)
+                    # 获奖称赞优先升级为 encourage（竖大拇指）
+                    if any(k in clean_text for k in _AWARD_KEYWORDS) and not any(k in clean_text for k in _SAD_KEYWORDS):
+                        return "encourage", (emo if emo != "calm" else "happy")
+                    if not parser.header_parsed or expr == "calm":
+                        if fb_expr != "calm":
+                            return fb_expr, fb_emo
+                    return expr, emo
+
                 async for raw_delta, _actual_model in self._llm.stream_chat(
                     llm_messages,
                     temperature=0.4,
@@ -463,11 +571,32 @@ class ConversationWorkflow:
                     total_timeout=WF1_TOTAL_TIMEOUT_SECONDS,
                     require_vision=has_images,
                 ):
-                    for spoken in parser.feed(raw_delta):
+                    spoken_list = parser.feed(raw_delta)
+                    if parser.header_done and not hint_emitted:
+                        hint_emitted = True
+                        eff_expr, eff_emo = resolve_effective_expression()
+                        parser.result.expression = eff_expr  # type: ignore[assignment]
+                        parser.result.emotion_tag = eff_emo
+                        yield WF1ExpressionHintEvent(
+                            request_id=req.request_id,
+                            expression=eff_expr,  # type: ignore[arg-type]
+                            emotion_tag=eff_emo,
+                        )
+                    for spoken in spoken_list:
                         emitted_text = True
                         yield WF1TextDeltaEvent(request_id=req.request_id, text=spoken)
 
                 for tail in parser.finalize():
+                    if not hint_emitted:
+                        hint_emitted = True
+                        eff_expr, eff_emo = resolve_effective_expression()
+                        parser.result.expression = eff_expr  # type: ignore[assignment]
+                        parser.result.emotion_tag = eff_emo
+                        yield WF1ExpressionHintEvent(
+                            request_id=req.request_id,
+                            expression=eff_expr,  # type: ignore[arg-type]
+                            emotion_tag=eff_emo,
+                        )
                     emitted_text = True
                     yield WF1TextDeltaEvent(request_id=req.request_id, text=tail)
 
@@ -519,6 +648,13 @@ class ConversationWorkflow:
                     command_type="command.display",
                     payload={"state": expression, "text": "我在听"},
                     ttl_seconds=30,
+                )
+
+            if req.trigger_source == "voice_companion":
+                yield WF1ExpressionHintEvent(
+                    request_id=req.request_id,
+                    expression=expression,  # type: ignore[arg-type]
+                    emotion_tag=emotion_tag,
                 )
 
             async for chunk in self._iter_text_chunks(chunks):

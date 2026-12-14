@@ -260,6 +260,7 @@ async def send_message(
         {
             "role": message.role,
             "content": message.content,
+            "emotion_tag": message.emotion_tag,
             "created_at": message.created_at.isoformat() if message.created_at else None,
         }
         for message in reversed(history_rows.scalars().all())

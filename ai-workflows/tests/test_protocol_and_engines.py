@@ -342,6 +342,103 @@ class MockedLLMEngineTests(unittest.TestCase):
         self.assertEqual(res3.status, "ok")
         self.assertEqual(res3.portrait.constitution.scores["qiyu"], old_qiyu + 5)
 
+    def test_voice_companion_expression_hint_emitted_before_text(self) -> None:
+        # 1. LLM 模式：首行 [META] 解析完立即发 expression_hint（早于首片 text_delta）
+        def handler(request: httpx.Request) -> httpx.Response:
+            sse_body = (
+                'data: {"model":"qwen-plus","choices":[{"delta":{"content":"[META] {\\"expression\\":\\"encourage\\",\\"emotion_tag\\":\\"need_encourage\\",\\"action_card_code\\":null}\\n"}}]}\n\n'
+                'data: {"model":"qwen-plus","choices":[{"delta":{"content":"别慌，你准备得很充分啦，白泽给你点赞打气！"}}]}\n\n'
+                "data: [DONE]\n\n"
+            )
+            return httpx.Response(200, content=sse_body.encode("utf-8"), headers={"content-type": "text/event-stream"})
+
+        client = AsyncLLMClient(
+            [ProviderEndpoint("qwen-primary", "https://primary.test/v1", "sk-test-123456789", "qwen-plus")],
+            transport=httpx.MockTransport(handler),
+        )
+        wf = ConversationWorkflow(llm_client=client, enable_llm_analysis=False)
+        req = WF1Input(
+            request_id="req-voice-1",
+            user_id="u-1",
+            session_id="s-1",
+            message="明天要面试了好紧张，帮我打打气",
+            trigger_source="voice_companion",
+        )
+        events = asyncio.run(self._collect_stream(wf, req))
+        names = [e.event for e in events]
+        self.assertIn("expression_hint", names)
+        self.assertLess(names.index("expression_hint"), names.index("text_delta"))
+        hint = next(e for e in events if e.event == "expression_hint")
+        self.assertEqual(hint.expression, "encourage")
+
+        # 2. 离线模式：voice_companion 下同样先发 expression_hint，且识别 happy/sad/encourage
+        wf_off = ConversationWorkflow(llm_client=AsyncLLMClient([]))
+        for msg, expected_expr in [
+            ("今天答辩通过了太开心啦", "happy"),
+            ("今天被批评了好难过好委屈", "sad"),
+            ("好紧张没信心，给我加油鼓励一下", "encourage"),
+            ("我比赛获奖拿了一等奖！", "encourage"),
+        ]:
+            evts = asyncio.run(
+                self._collect_stream(
+                    wf_off,
+                    WF1Input(
+                        request_id="req-v-off",
+                        user_id="u-1",
+                        session_id="s-1",
+                        message=msg,
+                        trigger_source="voice_companion",
+                    ),
+                )
+            )
+            ev_names = [e.event for e in evts]
+            self.assertLess(ev_names.index("expression_hint"), ev_names.index("text_delta"))
+            self.assertEqual(evts[ev_names.index("expression_hint")].expression, expected_expr)
+
+        # 3. 多轮历史回灌 [META] 防漂移 + 即使 LLM 漏掉 [META] 仍能通过语义兜底发出 expression_hint
+        seen_hist: list[dict] = []
+
+        def missing_meta_handler(request: httpx.Request) -> httpx.Response:
+            seen_hist.append(json.loads(request.content.decode("utf-8")))
+            sse_body = (
+                'data: {"model":"deepseek-chat","choices":[{"delta":{"content":"和朋友吵架肯定心里不好受，我陪着你。"}}]}\n\n'
+                "data: [DONE]\n\n"
+            )
+            return httpx.Response(200, content=sse_body.encode("utf-8"), headers={"content-type": "text/event-stream"})
+
+        c_missing = AsyncLLMClient(
+            [ProviderEndpoint("deepseek", "https://ds.test/v1", "sk-test-123456789", "deepseek-chat")],
+            transport=httpx.MockTransport(missing_meta_handler),
+        )
+        wf_missing = ConversationWorkflow(llm_client=c_missing, enable_llm_analysis=False)
+        evts_missing = asyncio.run(
+            self._collect_stream(
+                wf_missing,
+                WF1Input(
+                    request_id="req-v-hist",
+                    user_id="u-1",
+                    session_id="s-1",
+                    message="但是我和朋友吵架了很难过",
+                    trigger_source="voice_companion",
+                    history=[
+                        HistoryMessage(role="user", content="我拿了一等奖"),
+                        HistoryMessage(role="assistant", content="太厉害啦！", emotion_tag="happy"),
+                    ],
+                ),
+            )
+        )
+        # 校验发给 LLM 的历史助手消息已补回 [META]
+        hist_assistant_msg = seen_hist[0]["messages"][-2]["content"]
+        self.assertTrue(hist_assistant_msg.startswith("[META] "))
+        # 校验即使模型未输出 [META]，仍早于正文发出 sad 的 expression_hint
+        ev_names_m = [e.event for e in evts_missing]
+        self.assertLess(ev_names_m.index("expression_hint"), ev_names_m.index("text_delta"))
+        self.assertEqual(evts_missing[ev_names_m.index("expression_hint")].expression, "sad")
+        self.assertEqual(evts_missing[-1].expression, "sad")
+
+    async def _collect_stream(self, wf: ConversationWorkflow, req: WF1Input):
+        return [e async for e in wf.stream(req)]
+
 
 if __name__ == "__main__":
     unittest.main()

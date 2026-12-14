@@ -28,7 +28,7 @@ from app.workflows.contracts import (
 
 META_PREFIX = "[META]"
 CMD_MARKER = "[[CMD]]"
-_VALID_EXPRESSIONS = {"happy", "proud", "empathetic", "calm", "thinking", "sleepy"}
+_VALID_EXPRESSIONS = {"happy", "proud", "empathetic", "sad", "encourage", "surprised", "calm", "thinking", "sleepy"}
 _VALID_COMMANDS = {"command.display", "command.voice", "command.light"}
 _SIDE_EFFECT_ADAPTER = TypeAdapter(WF1SideEffect)
 
@@ -77,6 +77,8 @@ class ThreePartStreamParser:
         self._cmd_buf = ""
         self._body_emitted = False
         self._valid_action_codes = valid_action_codes
+        self.header_parsed = False
+        self.header_done = False
         self.result = ParsedProtocolResult()
 
     def _parse_header_line(self, line: str) -> None:
@@ -89,6 +91,7 @@ class ThreePartStreamParser:
             return
         if not isinstance(obj, dict):
             return
+        self.header_parsed = True
         expr = obj.get("expression")
         if expr in _VALID_EXPRESSIONS:
             self.result.expression = expr
@@ -191,6 +194,7 @@ class ThreePartStreamParser:
                 return []
             # 确定不是 [META] 开头，直接转入正文态
             self._state = "body"
+            self.header_done = True
             pending = self._header_buf
             self._header_buf = ""
             return self._consume_body(pending)
@@ -198,6 +202,7 @@ class ThreePartStreamParser:
         if not stripped_leading.startswith(META_PREFIX):
             # 模型未输出微标签，优雅降级为纯正文
             self._state = "body"
+            self.header_done = True
             pending = self._header_buf
             self._header_buf = ""
             return self._consume_body(pending)
@@ -208,6 +213,7 @@ class ThreePartStreamParser:
             # 保护：若异常长行超过 600 字符仍无换行，回退正文避免卡死
             if len(stripped_leading) > 600:
                 self._state = "body"
+                self.header_done = True
                 pending = self._header_buf
                 self._header_buf = ""
                 return self._consume_body(pending)
@@ -218,6 +224,7 @@ class ThreePartStreamParser:
         self._parse_header_line(header_line)
         self._header_buf = ""
         self._state = "body"
+        self.header_done = True
         if rest:
             return self._consume_body(rest)
         return []

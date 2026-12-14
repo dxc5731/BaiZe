@@ -31,7 +31,7 @@ WF3_TIMEOUT_SECONDS = 30
 # ============================================================================
 
 ChannelType = Literal["app", "device"]
-TriggerSource = Literal["chat", "silent_comfort", "reminder_reply", "hd_capture_followup"]
+TriggerSource = Literal["chat", "voice_companion", "silent_comfort", "reminder_reply", "hd_capture_followup"]
 
 FourSymbol = Literal["qinglong", "zhuque", "baihu", "xuanwu"]
 StarHost = Literal[
@@ -46,7 +46,7 @@ StarHost = Literal[
 ]
 StarColor = Literal["danzhu", "hupo", "shuangyue", "cangdai", "xuanming", "wenyu"]
 EmotionType = Literal["xi", "si", "you", "nu", "kong", "he"]
-ExpressionType = Literal["happy", "proud", "empathetic", "calm", "thinking", "sleepy"]
+ExpressionType = Literal["happy", "proud", "empathetic", "sad", "encourage", "surprised", "calm", "thinking", "sleepy"]
 RiskLevel = Literal["low", "medium", "high"]
 
 MemoryType = Literal["repeated_event", "ongoing_stress", "explicit_preference", "ongoing_goal"]
@@ -222,6 +222,15 @@ class WF1MetaEvent(WF1EventBase):
     started_at: datetime = Field(default_factory=utcnow)
 
 
+class WF1ExpressionHintEvent(WF1EventBase):
+    """首行 [META] 解析完成后即刻下发的早期表情/情绪提示事件，让前端在正文流式输出前就同步切换白泽动作。"""
+
+    event: Literal["expression_hint"] = "expression_hint"
+    request_id: str
+    expression: ExpressionType = "calm"
+    emotion_tag: str = "calm"
+
+
 class WF1TextDeltaEvent(WF1EventBase):
     event: Literal["text_delta"] = "text_delta"
     request_id: str
@@ -310,6 +319,7 @@ class WF1ErrorEvent(WF1EventBase):
 
 WF1Event = Annotated[
     WF1MetaEvent
+    | WF1ExpressionHintEvent
     | WF1TextDeltaEvent
     | WF1ControlCmdEvent
     | WF1ResponseMetaEvent

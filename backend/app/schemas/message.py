@@ -32,7 +32,7 @@ class SendMessageRequest(BaseModel):
     channel: Literal["app", "device"] | None = None
     is_guest: bool = False
     trigger_source: Literal[
-        "chat", "silent_comfort", "reminder_reply", "hd_capture_followup"
+        "chat", "voice_companion", "silent_comfort", "reminder_reply", "hd_capture_followup"
     ] | None = None
     device_context: dict[str, Any] | None = None
     multimodal: dict[str, Any] | None = None
@@ -41,7 +41,12 @@ class SendMessageRequest(BaseModel):
     @field_validator("trigger_source", mode="before")
     @classmethod
     def normalize_client_trigger(cls, value):
-        return {"normal": "chat", "companion_inline": "chat", "hd_capture": "hd_capture_followup"}.get(value, value)
+        return {
+            "normal": "chat",
+            "companion_inline": "chat",
+            "voice_companion": "voice_companion",
+            "hd_capture": "hd_capture_followup",
+        }.get(value, value)
 
     @field_validator("attachments", mode="before")
     @classmethod
