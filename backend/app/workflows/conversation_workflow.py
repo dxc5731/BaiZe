@@ -57,7 +57,8 @@ from app.workflows.knowledge_loader import (
 )
 from app.workflows.llm_client import AsyncLLMClient, LLMError
 from app.workflows.protocol_parser import ThreePartStreamParser
-from app.workflows.safety import SUICIDE_INTERCEPT_TEXT, assess_safety
+from app.workflows.safety import MEDICAL_INTERCEPT_TEXT, SUICIDE_INTERCEPT_TEXT, assess_safety
+from app.workflows.state_snapshot_bridge import TurnSnapshotBundle, build_turn_state_snapshot
 
 FALLBACK_REPLY_TEXT = "我这会儿有点卡住，先陪你慢慢缓一缓，等一下再接着聊好吗？"
 _CN_TZ = timezone(timedelta(hours=8))
@@ -328,6 +329,7 @@ class ConversationWorkflow:
         req: WF1Input,
         analysis: EmpathyContextAnalysis | None,
         candidate_card: dict[str, Any] | None,
+        snapshot_bundle: TurnSnapshotBundle | None = None,
     ) -> tuple[list[dict[str, Any]], bool]:
         """组装 LLM 对话消息，返回 ``(messages, has_images)``。"""
         system_base = load_prompt("wf1_baize_system_zh_v1.txt")
@@ -386,6 +388,8 @@ class ConversationWorkflow:
                 sit_style = analysis.situation.get("response_style")
                 if sit_style:
                     context_lines.append(f"【情境回应提示】{sit_style}")
+            if snapshot_bundle and snapshot_bundle.prompt_summary:
+                context_lines.append(snapshot_bundle.prompt_summary)
             if candidate_card:
                 context_lines.append(
                     f"【候选动作卡（仅合适时推荐，填入 action_card_code）】"
@@ -494,6 +498,7 @@ class ConversationWorkflow:
             # 1. 前置红旗高危硬拦截（0ms 规则第一道保险，熔断跳过大模型与普通动作卡）
             safety = assess_safety(clean_text)
             if safety.intercepted and safety.response_text:
+                crit_bundle = build_turn_state_snapshot(req, None, safety)
                 emitted_text = True
                 yield WF1TextDeltaEvent(request_id=req.request_id, text=safety.response_text)
                 yield WF1ResponseMetaEvent(
@@ -506,6 +511,8 @@ class ConversationWorkflow:
                     risk_level="high",
                     safety_intercepted=True,
                     side_effects=[],
+                    state_snapshot=crit_bundle.snapshot_dict if crit_bundle else None,
+                    conflict_policy=crit_bundle.conflict_policy if crit_bundle else "crisis_circuit_breaker",
                 )
                 return
 
@@ -527,6 +534,7 @@ class ConversationWorkflow:
                 # 第二道保险：若开启内联九维分析且校验出明确正向自杀意念，同样硬拦截熔断
                 suic = analysis.nine_dimensions.get("suicidal_ideation") or {}
                 if suic.get("status") == "measured" and isinstance(suic.get("value"), (int, float)) and suic["value"] > 0:
+                    suic_bundle = build_turn_state_snapshot(req, analysis, safety)
                     emitted_text = True
                     yield WF1TextDeltaEvent(request_id=req.request_id, text=SUICIDE_INTERCEPT_TEXT)
                     yield WF1ResponseMetaEvent(
@@ -539,14 +547,43 @@ class ConversationWorkflow:
                         risk_level="high",
                         safety_intercepted=True,
                         side_effects=[],
+                        state_snapshot=suic_bundle.snapshot_dict if suic_bundle else None,
+                        conflict_policy="crisis_circuit_breaker",
                     )
                     return
+
+            # 2.5 调用 A 侧六维证据融合内核（0ms 无状态快照 + 多源冲突判定 + 体征极值安全阀）
+            snapshot_bundle = build_turn_state_snapshot(req, analysis, safety)
+            if snapshot_bundle is not None and snapshot_bundle.is_physio_critical:
+                emitted_text = True
+                yield WF1TextDeltaEvent(request_id=req.request_id, text=MEDICAL_INTERCEPT_TEXT)
+                yield WF1ResponseMetaEvent(
+                    request_id=req.request_id,
+                    session_id=req.session_id,
+                    expression="empathetic",
+                    action_card_id=None,
+                    action_card_code=None,
+                    emotion_tag="high_risk",
+                    risk_level="high",
+                    safety_intercepted=True,
+                    side_effects=[],
+                    state_snapshot=snapshot_bundle.snapshot_dict,
+                    conflict_policy="crisis_circuit_breaker",
+                )
+                return
+
+            risk_rank = {"low": 0, "medium": 1, "high": 2}
+            effective_risk = safety.risk_level
+            if snapshot_bundle is not None and risk_rank[snapshot_bundle.risk_level_legacy] > risk_rank[effective_risk]:
+                effective_risk = snapshot_bundle.risk_level_legacy
 
             # 3A. 真实大模型流式分支（带多模态视觉路由 + 三段式协议实时拆包）
             if self._llm.is_configured:
                 ignore_foods = [] if req.is_guest or not req.config else req.config.ignore_foods
                 candidate_card = None if req.is_guest else match_action_card(clean_text, ignore_foods=ignore_foods)
-                llm_messages, has_images = self._compose_llm_messages(req, analysis, candidate_card)
+                llm_messages, has_images = self._compose_llm_messages(
+                    req, analysis, candidate_card, snapshot_bundle=snapshot_bundle
+                )
 
                 parser = ThreePartStreamParser(valid_action_codes=get_valid_action_codes())
                 hint_emitted = False
@@ -630,16 +667,29 @@ class ConversationWorkflow:
                     action_card_id=None,
                     action_card_code=parsed.action_card_code,
                     emotion_tag=parsed.emotion_tag,
-                    risk_level=safety.risk_level,
+                    risk_level=effective_risk,
                     safety_intercepted=False,
                     degraded=False,
                     memory_updates=memory_updates,
                     side_effects=parsed.side_effects,
+                    state_snapshot=snapshot_bundle.snapshot_dict if snapshot_bundle else None,
+                    conflict_policy=snapshot_bundle.conflict_policy if snapshot_bundle else None,
                 )
                 return
 
             # 3B. 离线内核模式（未配置 API Key 时无缝支持本地联调与测试）
             chunks, expression, emotion_tag, action_card_code = self._build_mock_chunks(req)
+            # 若 A 侧多源冲突检出“只发问不裁决”，离线模式同样遵循温和澄清提问
+            if (
+                not req.is_guest
+                and snapshot_bundle is not None
+                and snapshot_bundle.conflict_policy == "ask_only_no_verdict"
+                and snapshot_bundle.suggested_questions
+            ):
+                chunks = [snapshot_bundle.suggested_questions[0]]
+                expression = "empathetic"
+                emotion_tag = "uncertain"
+                action_card_code = None
             offline_effects = [] if req.is_guest else self._build_offline_side_effects(req, clean_text)
 
             if req.device_context and req.device_context.online and req.channel == "device":
@@ -668,11 +718,13 @@ class ConversationWorkflow:
                 action_card_id=None,
                 action_card_code=action_card_code,
                 emotion_tag=emotion_tag,
-                risk_level=safety.risk_level,
+                risk_level=effective_risk,
                 safety_intercepted=False,
                 degraded=False,
                 memory_updates=[],
                 side_effects=offline_effects,
+                state_snapshot=snapshot_bundle.snapshot_dict if snapshot_bundle else None,
+                conflict_policy=snapshot_bundle.conflict_policy if snapshot_bundle else None,
             )
         except Exception as exc:
             err_code: WorkflowErrorCode = (

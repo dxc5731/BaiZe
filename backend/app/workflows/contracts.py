@@ -303,6 +303,8 @@ class WF1ResponseMetaEvent(WF1EventBase):
     error_code: WorkflowErrorCode | None = None
     memory_updates: list[MemoryItem] = Field(default_factory=list)
     side_effects: list[WF1SideEffect] = Field(default_factory=list)
+    state_snapshot: dict[str, Any] | None = None
+    conflict_policy: str | None = None
     finished_at: datetime = Field(default_factory=utcnow)
 
 
