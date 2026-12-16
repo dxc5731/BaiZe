@@ -1,0 +1,60 @@
+{
+  "snapshot_id": "ss_20261214_0905",
+  "user_id": "u_1024",
+  "ts": "2026-12-14T09:05:00+08:00",
+  "window": "instant",
+  "d1": {
+    "value": -0.2,
+    "confidence": 0.7,
+    "label": "tense",
+    "evidence_ids": [
+      "evt_20261214_0905_voice_001",
+      "evt_20261214_0905_text_004"
+    ]
+  },
+  "d2": {
+    "value": 0.8,
+    "confidence": 0.65,
+    "label": "high_load",
+    "evidence_ids": [
+      "evt_20261214_0905_hr_009"
+    ]
+  },
+  "d3": null,
+  "d4": {
+    "value": 0.4,
+    "confidence": 0.4,
+    "label": "low_energy",
+    "evidence_ids": [
+      "evt_20261214_0905_steps_011"
+    ]
+  },
+  "d5": {
+    "value": null,
+    "confidence": 0.7,
+    "label": "listen",
+    "evidence_ids": [
+      "evt_20261214_0905_intent_006"
+    ]
+  },
+  "d6": null,
+  "risk_level": "normal",
+  "readiness": {
+    "d1": true,
+    "d2": true,
+    "d3": false,
+    "d4": true,
+    "d5": true,
+    "d6": false
+  },
+  "evidence_ids": [
+    "evt_20261214_0905_voice_001",
+    "evt_20261214_0905_text_004",
+    "evt_20261214_0905_intent_006",
+    "evt_20261214_0905_hr_009",
+    "evt_20261214_0905_steps_011",
+    "evt_20261214_0905_gaze_015"
+  ],
+  "schema_version": "1.0",
+  "produced_at": "2026-12-14T09:05:02+08:00"
+}

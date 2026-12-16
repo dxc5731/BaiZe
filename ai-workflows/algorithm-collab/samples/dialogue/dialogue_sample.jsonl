@@ -1,0 +1,4 @@
+{"dialogue_id": "dlg_001", "ts": "2026-12-14T09:05:00+08:00", "user_text": "明天九点要汇报，昨晚没怎么睡，有点紧张", "gold_emotion": {"valence": -0.15, "arousal": 0.62, "label": "anxious"}, "gold_intent": "listen"}
+{"dialogue_id": "dlg_002", "ts": "2026-12-14T12:30:00+08:00", "user_text": "中午随便吃了点，下午感觉脑子转不动", "gold_emotion": {"valence": -0.2, "arousal": 0.35, "label": "fatigued"}, "gold_intent": "rest"}
+{"dialogue_id": "dlg_003", "ts": "2026-12-14T16:10:00+08:00", "user_text": "画了一下午图，虽然累但挺开心的", "gold_emotion": {"valence": 0.6, "arousal": 0.55, "label": "content"}, "gold_intent": "connect"}
+{"dialogue_id": "dlg_004", "ts": "2026-12-14T16:12:00+08:00", "user_text": "不过也不知道这种状态能坚持多久，总有点飘", "gold_emotion": {"valence": 0.1, "arousal": 0.45, "label": "uncertain"}, "gold_intent": "advice"}
