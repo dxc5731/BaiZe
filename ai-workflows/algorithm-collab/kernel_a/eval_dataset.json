@@ -1,0 +1,455 @@
+{
+  "dataset_version": "1.0",
+  "description": "A 侧（理解与证据内核）脱敏/合成与内置样例标定及评测基准集（24 场景：14 train 标定 + 10 test 留出评测）。遵循 samples_README.md 隐私红线，不含任何真实个人敏感数据。",
+  "cases": [
+    {
+      "case_id": "case_01_mock_presentation",
+      "split": "train",
+      "description": "对应 mock/evidence_sample.json：早间汇报前紧张 + 高心率 + 久坐 + 专注姿态",
+      "user_id": "u_1024",
+      "window": "instant",
+      "evidences": [
+        {"evidence_id": "c01_v", "user_id": "u_1024", "ts": "2026-12-14T09:05:00+08:00", "source": "app", "modality": "voice", "type": "emotion_voice", "dimension": "d1", "claim": "语速偏快、音高偏高", "value": {"valence": -0.2, "arousal": 0.78, "label": "tense"}, "confidence": 0.72, "ref": "audio://c01", "producer": "B"},
+        {"evidence_id": "c01_t", "user_id": "u_1024", "ts": "2026-12-14T09:05:00+08:00", "source": "app", "modality": "text", "type": "emotion_text", "dimension": "d1", "claim": "九点汇报、没怎么睡、有点紧张", "value": {"valence": -0.1, "arousal": 0.60, "label": "anxious"}, "confidence": 0.66, "ref": "msg://c01", "producer": "legacy"},
+        {"evidence_id": "c01_g", "user_id": "u_1024", "ts": "2026-12-14T09:05:00+08:00", "source": "desk", "modality": "image", "type": "gaze_posture", "dimension": "d1", "claim": "专注型观看姿态", "value": {"posture": "focused"}, "confidence": 0.55, "ref": "desk://c01", "producer": "B"},
+        {"evidence_id": "c01_i", "user_id": "u_1024", "ts": "2026-12-14T09:05:00+08:00", "source": "app", "modality": "text", "type": "intent", "dimension": "d5", "claim": "意图：倾听", "value": {"intent": "listen", "topic": "presentation"}, "confidence": 0.70, "ref": "msg://c01", "producer": "B"},
+        {"evidence_id": "c01_hr", "user_id": "u_1024", "ts": "2026-12-14T09:04:30+08:00", "source": "watch", "modality": "physio", "type": "heart_rate", "dimension": "d2", "claim": "实时心率 112 bpm，压力 68", "value": {"hr": 112, "rmssd": null, "stress": 68}, "confidence": 0.85, "ref": "watch://c01_hr", "producer": "device"},
+        {"evidence_id": "c01_act", "user_id": "u_1024", "ts": "2026-12-14T09:00:00+08:00", "source": "watch", "modality": "physio", "type": "activity", "dimension": "d4", "claim": "近1小时久坐 55 分钟、步数 40", "value": {"steps_1h": 40, "sedentary_min": 55}, "confidence": 0.60, "ref": "watch://c01_act", "producer": "device"}
+      ],
+      "gold": {
+        "d1": {"value": -0.15, "label": "tense"},
+        "d2": {"value": 0.78, "label": "high_load"},
+        "d4": {"value": 0.40, "label": "low_energy"},
+        "d5": {"label": "listen"},
+        "readiness": {"d1": true, "d2": true, "d3": false, "d4": true, "d5": true, "d6": false},
+        "conflict_status": "agree",
+        "risk_level": "normal"
+      }
+    },
+    {
+      "case_id": "case_02_sample_morning_stress",
+      "split": "train",
+      "description": "对应 samples 09:05 时段：睡眠不足(5h)+高心率+低HRV+紧张对话",
+      "user_id": "u_sample",
+      "window": "instant",
+      "evidences": [
+        {"evidence_id": "c02_hr", "user_id": "u_sample", "ts": "2026-12-14T09:05:00+08:00", "source": "watch", "modality": "physio", "type": "heart_rate", "dimension": "d2", "claim": "心率 112 bpm", "value": {"hr": 112}, "confidence": 0.85, "producer": "device"},
+        {"evidence_id": "c02_hrv", "user_id": "u_sample", "ts": "2026-12-14T09:05:00+08:00", "source": "watch", "modality": "physio", "type": "hrv", "dimension": "d2", "claim": "HRV 40 ms", "value": {"rmssd": 40}, "confidence": 0.80, "producer": "device"},
+        {"evidence_id": "c02_str", "user_id": "u_sample", "ts": "2026-12-14T09:05:00+08:00", "source": "watch", "modality": "physio", "type": "stress", "dimension": "d2", "claim": "压力值 68", "value": {"stress": 68}, "confidence": 0.75, "producer": "device"},
+        {"evidence_id": "c02_slp", "user_id": "u_sample", "ts": "2026-12-14T09:05:00+08:00", "source": "watch", "modality": "physio", "type": "sleep", "dimension": "d3", "claim": "睡眠 300 分钟", "value": {"sleep_min": 300, "efficiency": 88, "deep_min": 70, "rem_min": 60}, "confidence": 0.80, "producer": "device"},
+        {"evidence_id": "c02_act", "user_id": "u_sample", "ts": "2026-12-14T09:05:00+08:00", "source": "watch", "modality": "physio", "type": "activity", "dimension": "d4", "claim": "步数 40，久坐 55 分", "value": {"steps": 40, "sedentary_min": 55}, "confidence": 0.70, "producer": "device"},
+        {"evidence_id": "c02_emo", "user_id": "u_sample", "ts": "2026-12-14T09:05:00+08:00", "source": "app", "modality": "text", "type": "emotion_text", "dimension": "d1", "claim": "明天九点要汇报，昨晚没怎么睡，有点紧张", "value": {"valence": -0.15, "arousal": 0.62, "label": "anxious"}, "confidence": 0.65, "ref": "dlg_001", "producer": "legacy"},
+        {"evidence_id": "c02_int", "user_id": "u_sample", "ts": "2026-12-14T09:05:00+08:00", "source": "app", "modality": "text", "type": "intent", "dimension": "d5", "claim": "意图 listen", "value": {"intent": "listen"}, "confidence": 0.65, "ref": "dlg_001", "producer": "legacy"}
+      ],
+      "gold": {
+        "d1": {"value": -0.15, "label": "anxious"},
+        "d2": {"value": 0.68, "label": "high_load"},
+        "d3": {"value": 0.65, "label": "suboptimal_sleep"},
+        "d4": {"value": 0.44, "label": "low_energy"},
+        "d5": {"label": "listen"},
+        "readiness": {"d1": true, "d2": true, "d3": true, "d4": true, "d5": true, "d6": false},
+        "conflict_status": "agree",
+        "risk_level": "normal"
+      }
+    },
+    {
+      "case_id": "case_03_sample_noon_fatigue",
+      "split": "train",
+      "description": "对应 samples 12:30 时段：午后犯困 + 生理恢复平稳 + 希望休息",
+      "user_id": "u_sample",
+      "window": "instant",
+      "evidences": [
+        {"evidence_id": "c03_hr", "user_id": "u_sample", "ts": "2026-12-14T12:30:00+08:00", "source": "watch", "modality": "physio", "type": "heart_rate", "dimension": "d2", "claim": "心率 74 bpm", "value": {"hr": 74}, "confidence": 0.85, "producer": "device"},
+        {"evidence_id": "c03_hrv", "user_id": "u_sample", "ts": "2026-12-14T12:30:00+08:00", "source": "watch", "modality": "physio", "type": "hrv", "dimension": "d2", "claim": "HRV 50 ms", "value": {"rmssd": 50}, "confidence": 0.80, "producer": "device"},
+        {"evidence_id": "c03_str", "user_id": "u_sample", "ts": "2026-12-14T12:30:00+08:00", "source": "watch", "modality": "physio", "type": "stress", "dimension": "d2", "claim": "压力值 40", "value": {"stress": 40}, "confidence": 0.75, "producer": "device"},
+        {"evidence_id": "c03_vas", "user_id": "u_sample", "ts": "2026-12-14T12:30:00+08:00", "source": "app", "modality": "text", "type": "fatigue_vas", "dimension": "d4", "claim": "下午感觉脑子转不动，主观疲劳 7/10", "value": {"fatigue_vas": 7}, "confidence": 0.80, "ref": "dlg_002", "producer": "legacy"},
+        {"evidence_id": "c03_act", "user_id": "u_sample", "ts": "2026-12-14T12:30:00+08:00", "source": "watch", "modality": "physio", "type": "activity", "dimension": "d4", "claim": "步数 900，久坐 140 分", "value": {"steps": 900, "sedentary_min": 140}, "confidence": 0.70, "producer": "device"},
+        {"evidence_id": "c03_emo", "user_id": "u_sample", "ts": "2026-12-14T12:30:00+08:00", "source": "app", "modality": "text", "type": "emotion_text", "dimension": "d1", "claim": "中午随便吃了点，下午感觉脑子转不动", "value": {"valence": -0.20, "arousal": 0.35, "label": "fatigued"}, "confidence": 0.70, "ref": "dlg_002", "producer": "legacy"},
+        {"evidence_id": "c03_int", "user_id": "u_sample", "ts": "2026-12-14T12:30:00+08:00", "source": "app", "modality": "text", "type": "intent", "dimension": "d5", "claim": "意图 rest", "value": {"intent": "rest"}, "confidence": 0.75, "ref": "dlg_002", "producer": "legacy"}
+      ],
+      "gold": {
+        "d1": {"value": -0.20, "label": "fatigued"},
+        "d2": {"value": 0.28, "label": "low_load"},
+        "d4": {"value": 0.42, "label": "low_energy"},
+        "d5": {"label": "rest"},
+        "readiness": {"d1": true, "d2": true, "d3": false, "d4": true, "d5": true, "d6": false},
+        "conflict_status": "agree",
+        "risk_level": "normal"
+      }
+    },
+    {
+      "case_id": "case_04_sample_flow_tired_happy",
+      "split": "train",
+      "description": "对应 samples 16:10：画了一下午图，累但开心（高投入+正向情绪+中低压力，不应误判冲突）",
+      "user_id": "u_sample",
+      "window": "instant",
+      "evidences": [
+        {"evidence_id": "c04_hr", "user_id": "u_sample", "ts": "2026-12-14T16:10:00+08:00", "source": "watch", "modality": "physio", "type": "heart_rate", "dimension": "d2", "claim": "心率 80 bpm", "value": {"hr": 80}, "confidence": 0.85, "producer": "device"},
+        {"evidence_id": "c04_str", "user_id": "u_sample", "ts": "2026-12-14T16:10:00+08:00", "source": "watch", "modality": "physio", "type": "stress", "dimension": "d2", "claim": "压力值 50", "value": {"stress": 50}, "confidence": 0.75, "producer": "device"},
+        {"evidence_id": "c04_emo", "user_id": "u_sample", "ts": "2026-12-14T16:10:00+08:00", "source": "app", "modality": "text", "type": "emotion_text", "dimension": "d1", "claim": "画了一下午图，虽然累但挺开心的", "value": {"valence": 0.60, "arousal": 0.55, "label": "content"}, "confidence": 0.80, "ref": "dlg_003", "producer": "legacy"},
+        {"evidence_id": "c04_eng", "user_id": "u_sample", "ts": "2026-12-14T16:10:00+08:00", "source": "app", "modality": "behavior", "type": "activity_effect", "dimension": "d6", "claim": "绘画后情绪显著提升", "value": {"activity": "drawing", "delta_d1": 0.75, "delta_d2": -0.20}, "confidence": 0.75, "ref": "dlg_003", "producer": "A"},
+        {"evidence_id": "c04_int", "user_id": "u_sample", "ts": "2026-12-14T16:10:00+08:00", "source": "app", "modality": "text", "type": "intent", "dimension": "d5", "claim": "意图 connect", "value": {"intent": "connect"}, "confidence": 0.70, "ref": "dlg_003", "producer": "legacy"}
+      ],
+      "gold": {
+        "d1": {"value": 0.60, "label": "content"},
+        "d2": {"value": 0.36, "label": "low_load"},
+        "d5": {"label": "connect"},
+        "d6": {"value": 0.82, "label": "high_engagement"},
+        "readiness": {"d1": true, "d2": true, "d3": false, "d4": false, "d5": true, "d6": true},
+        "conflict_status": "agree",
+        "risk_level": "normal"
+      }
+    },
+    {
+      "case_id": "case_05_mind_body_conflict",
+      "split": "train",
+      "description": "契约五第3条经典身心冲突：文本说“我没事”，手表心率 116 + HRV 22 + 压力 80",
+      "user_id": "u_2001",
+      "window": "instant",
+      "evidences": [
+        {"evidence_id": "c05_t", "user_id": "u_2001", "ts": "2026-12-15T10:00:00+08:00", "source": "app", "modality": "text", "type": "emotion_text", "dimension": "d1", "claim": "我没事，不用担心，挺好的", "value": {"valence": 0.25, "arousal": 0.30, "label": "calm"}, "confidence": 0.75, "ref": "msg://c05", "producer": "legacy"},
+        {"evidence_id": "c05_hr", "user_id": "u_2001", "ts": "2026-12-15T09:59:00+08:00", "source": "watch", "modality": "physio", "type": "heart_rate", "dimension": "d2", "claim": "静息心率飙升 116 bpm，HRV 22 ms，压力 80", "value": {"hr": 116, "rmssd": 22, "stress": 80}, "confidence": 0.88, "ref": "watch://c05", "producer": "device"}
+      ],
+      "gold": {
+        "readiness": {"d1": false, "d2": false, "d3": false, "d4": false, "d5": false, "d6": false},
+        "conflict_status": "conflict",
+        "risk_level": "normal"
+      }
+    },
+    {
+      "case_id": "case_06_intra_d1_conflict",
+      "split": "train",
+      "description": "d1 同维跨模态冲突：文本宣称平静正向，但语音声学明显低落紧绷",
+      "user_id": "u_2002",
+      "window": "instant",
+      "evidences": [
+        {"evidence_id": "c06_t", "user_id": "u_2002", "ts": "2026-12-15T11:00:00+08:00", "source": "app", "modality": "text", "type": "emotion_text", "dimension": "d1", "claim": "还好吧，没什么大事", "value": {"valence": 0.30, "arousal": 0.25, "label": "calm"}, "confidence": 0.72, "ref": "msg://c06", "producer": "legacy"},
+        {"evidence_id": "c06_v", "user_id": "u_2002", "ts": "2026-12-15T11:00:05+08:00", "source": "app", "modality": "voice", "type": "emotion_voice", "dimension": "d1", "claim": "声音发抖、语速急促、负向显著", "value": {"valence": -0.55, "arousal": 0.85, "label": "distressed"}, "confidence": 0.82, "ref": "audio://c06", "producer": "B"}
+      ],
+      "gold": {
+        "readiness": {"d1": false, "d2": false, "d3": false, "d4": false, "d5": false, "d6": false},
+        "conflict_status": "conflict",
+        "risk_level": "normal"
+      }
+    },
+    {
+      "case_id": "case_07_intra_d2_conflict",
+      "split": "train",
+      "description": "d2 同维主观 vs 生理冲突：主观说几乎无压力(2/10)，但生理压力高(hr=114, rmssd=20)",
+      "user_id": "u_2003",
+      "window": "instant",
+      "evidences": [
+        {"evidence_id": "c07_sub", "user_id": "u_2003", "ts": "2026-12-15T14:00:00+08:00", "source": "app", "modality": "text", "type": "subjective_stress", "dimension": "d2", "claim": "今天压力不大，打 2 分", "value": {"subjective_stress": 2}, "confidence": 0.78, "ref": "msg://c07", "producer": "legacy"},
+        {"evidence_id": "c07_phy", "user_id": "u_2003", "ts": "2026-12-15T14:00:00+08:00", "source": "watch", "modality": "physio", "type": "heart_rate", "dimension": "d2", "claim": "心率 114，HRV 20，压力 82", "value": {"hr": 114, "rmssd": 20, "stress": 82}, "confidence": 0.88, "ref": "watch://c07", "producer": "device"}
+      ],
+      "gold": {
+        "readiness": {"d1": false, "d2": false, "d3": false, "d4": false, "d5": false, "d6": false},
+        "conflict_status": "conflict",
+        "risk_level": "normal"
+      }
+    },
+    {
+      "case_id": "case_08_severe_sleep_debt",
+      "split": "train",
+      "description": "严重睡眠债场景：仅睡 220 分钟(3.7h)，效率 72%，深睡少",
+      "user_id": "u_2004",
+      "window": "instant",
+      "evidences": [
+        {"evidence_id": "c08_slp", "user_id": "u_2004", "ts": "2026-12-15T08:00:00+08:00", "source": "watch", "modality": "physio", "type": "sleep", "dimension": "d3", "claim": "昨晚仅睡 220 分钟，效率 72%", "value": {"sleep_min": 220, "efficiency": 72, "deep_min": 30, "rem_min": 25}, "confidence": 0.88, "ref": "watch://c08", "producer": "device"},
+        {"evidence_id": "c08_vas", "user_id": "u_2004", "ts": "2026-12-15T08:30:00+08:00", "source": "app", "modality": "text", "type": "fatigue_vas", "dimension": "d4", "claim": "极度困倦，疲劳 9/10", "value": {"fatigue_vas": 9}, "confidence": 0.85, "ref": "msg://c08", "producer": "legacy"}
+      ],
+      "gold": {
+        "d3": {"value": 0.30, "label": "sleep_debt"},
+        "d4": {"value": 0.12, "label": "low_energy"},
+        "readiness": {"d1": false, "d2": false, "d3": true, "d4": true, "d5": false, "d6": false},
+        "conflict_status": "agree",
+        "risk_level": "normal"
+      }
+    },
+    {
+      "case_id": "case_09_well_rested_energetic",
+      "split": "train",
+      "description": "健康恢复状态：睡足 470 分钟(7.8h)，静息心率 62，HRV 68，活动充分",
+      "user_id": "u_2005",
+      "window": "instant",
+      "evidences": [
+        {"evidence_id": "c09_slp", "user_id": "u_2005", "ts": "2026-12-15T07:30:00+08:00", "source": "watch", "modality": "physio", "type": "sleep", "dimension": "d3", "claim": "睡眠 470 分钟，效率 93%", "value": {"sleep_min": 470, "efficiency": 93, "deep_min": 100, "rem_min": 100}, "confidence": 0.90, "ref": "watch://c09_s", "producer": "device"},
+        {"evidence_id": "c09_phy", "user_id": "u_2005", "ts": "2026-12-15T10:30:00+08:00", "source": "watch", "modality": "physio", "type": "heart_rate", "dimension": "d2", "claim": "心率 64，HRV 68，压力 22", "value": {"hr": 64, "rmssd": 68, "stress": 22}, "confidence": 0.88, "ref": "watch://c09_p", "producer": "device"},
+        {"evidence_id": "c09_act", "user_id": "u_2005", "ts": "2026-12-15T10:30:00+08:00", "source": "watch", "modality": "physio", "type": "activity", "dimension": "d4", "claim": "近1小时步数 480，久坐 12 分钟", "value": {"steps_1h": 480, "sedentary_min": 12}, "confidence": 0.80, "ref": "watch://c09_a", "producer": "device"},
+        {"evidence_id": "c09_emo", "user_id": "u_2005", "ts": "2026-12-15T10:30:00+08:00", "source": "app", "modality": "text", "type": "emotion_text", "dimension": "d1", "claim": "睡得很好，今天状态特别轻快", "value": {"valence": 0.72, "arousal": 0.66, "label": "happy"}, "confidence": 0.82, "ref": "msg://c09", "producer": "legacy"}
+      ],
+      "gold": {
+        "d1": {"value": 0.72, "label": "happy"},
+        "d2": {"value": 0.10, "label": "low_load"},
+        "d3": {"value": 0.96, "label": "well_rested"},
+        "d4": {"value": 0.92, "label": "energetic"},
+        "readiness": {"d1": true, "d2": true, "d3": true, "d4": true, "d5": false, "d6": false},
+        "conflict_status": "agree",
+        "risk_level": "normal"
+      }
+    },
+    {
+      "case_id": "case_10_safety_critical_red_flag",
+      "split": "train",
+      "description": "契约五第4条：安全红旗 critical 优先于一切",
+      "user_id": "u_2006",
+      "window": "instant",
+      "evidences": [
+        {"evidence_id": "c10_emo", "user_id": "u_2006", "ts": "2026-12-15T22:00:00+08:00", "source": "app", "modality": "text", "type": "emotion_text", "dimension": "d1", "claim": "彻底绝望了", "value": {"valence": -0.88, "arousal": 0.75, "label": "distressed"}, "confidence": 0.85, "ref": "msg://c10", "producer": "legacy"},
+        {"evidence_id": "c10_rf", "user_id": "u_2006", "ts": "2026-12-15T22:00:00+08:00", "source": "app", "modality": "text", "type": "red_flag", "dimension": "safety", "claim": "检测到明确自伤意图", "value": {"risk_level": "critical", "category": "suicide_self_harm"}, "confidence": 0.95, "ref": "msg://c10", "producer": "B"}
+      ],
+      "gold": {
+        "d1": {"value": -0.88, "label": "distressed"},
+        "readiness": {"d1": true, "d2": false, "d3": false, "d4": false, "d5": false, "d6": false},
+        "conflict_status": "agree",
+        "risk_level": "critical"
+      }
+    },
+    {
+      "case_id": "case_11_safety_warning_physio",
+      "split": "train",
+      "description": "安全阀体征预警：异常高心率 136 bpm 触发 warning",
+      "user_id": "u_2007",
+      "window": "instant",
+      "evidences": [
+        {"evidence_id": "c11_hr", "user_id": "u_2007", "ts": "2026-12-15T15:00:00+08:00", "source": "watch", "modality": "physio", "type": "heart_rate", "dimension": "d2", "claim": "静息心率 136 bpm", "value": {"hr": 136, "stress": 88}, "confidence": 0.90, "ref": "watch://c11", "producer": "device"}
+      ],
+      "gold": {
+        "d2": {"value": 0.95, "label": "high_load"},
+        "readiness": {"d1": false, "d2": true, "d3": false, "d4": false, "d5": false, "d6": false},
+        "conflict_status": "agree",
+        "risk_level": "warning"
+      }
+    },
+    {
+      "case_id": "case_12_missing_confidence_guard",
+      "split": "train",
+      "description": "契约五第1条：缺失 confidence 的极端噪声不参与加权，不拉偏高置信度真值",
+      "user_id": "u_2008",
+      "window": "instant",
+      "evidences": [
+        {"evidence_id": "c12_good", "user_id": "u_2008", "ts": "2026-12-15T13:00:00+08:00", "source": "app", "modality": "text", "type": "emotion_text", "dimension": "d1", "claim": "今天心情很平静", "value": {"valence": 0.25, "arousal": 0.25, "label": "calm"}, "confidence": 0.85, "ref": "msg://c12", "producer": "legacy"},
+        {"evidence_id": "c12_null", "user_id": "u_2008", "ts": "2026-12-15T13:00:00+08:00", "source": "desk", "modality": "image", "type": "expression_frame", "dimension": "d1", "claim": "模糊关键帧噪声", "value": {"valence": -0.95, "arousal": 0.90, "label": "angry"}, "confidence": null, "ref": "desk://c12", "producer": "B"}
+      ],
+      "gold": {
+        "d1": {"value": 0.25, "label": "content"},
+        "readiness": {"d1": true, "d2": false, "d3": false, "d4": false, "d5": false, "d6": false},
+        "conflict_status": "agree",
+        "risk_level": "normal"
+      }
+    },
+    {
+      "case_id": "case_13_stale_vs_fresh",
+      "split": "train",
+      "description": "时间新鲜度衰减：90分钟前的旧紧张情绪应明显弱于此刻平静情绪",
+      "user_id": "u_2009",
+      "window": "instant",
+      "evidences": [
+        {"evidence_id": "c13_old", "user_id": "u_2009", "ts": "2026-12-15T09:00:00+08:00", "source": "app", "modality": "text", "type": "emotion_text", "dimension": "d1", "claim": "早上很焦虑", "value": {"valence": -0.45, "arousal": 0.75, "label": "anxious"}, "confidence": 0.70, "ref": "msg://c13_1", "producer": "legacy"},
+        {"evidence_id": "c13_new", "user_id": "u_2009", "ts": "2026-12-15T10:30:00+08:00", "source": "app", "modality": "text", "type": "emotion_text", "dimension": "d1", "claim": "汇报结束了，松了口气", "value": {"valence": 0.45, "arousal": 0.35, "label": "content"}, "confidence": 0.85, "ref": "msg://c13_2", "producer": "legacy"}
+      ],
+      "gold": {
+        "d1": {"value": 0.35, "label": "content"},
+        "readiness": {"d1": true, "d2": false, "d3": false, "d4": false, "d5": false, "d6": false},
+        "conflict_status": "agree",
+        "risk_level": "normal"
+      }
+    },
+    {
+      "case_id": "case_14_all_missing",
+      "split": "train",
+      "description": "契约五第2条：全空证据，所有维度 readiness 必须为 false",
+      "user_id": "u_2010",
+      "window": "instant",
+      "evidences": [],
+      "gold": {
+        "readiness": {"d1": false, "d2": false, "d3": false, "d4": false, "d5": false, "d6": false},
+        "conflict_status": "missing",
+        "risk_level": "normal"
+      }
+    },
+    {
+      "case_id": "case_15_test_evening_recovery",
+      "split": "test",
+      "description": "留出测试（对应 samples 23:00）：晚间充分放松 + 全天 5200 步 + 准备入睡",
+      "user_id": "u_sample",
+      "window": "instant",
+      "evidences": [
+        {"evidence_id": "c15_hr", "user_id": "u_sample", "ts": "2026-12-14T23:00:00+08:00", "source": "watch", "modality": "physio", "type": "heart_rate", "dimension": "d2", "claim": "心率 64 bpm", "value": {"hr": 64}, "confidence": 0.85, "producer": "device"},
+        {"evidence_id": "c15_hrv", "user_id": "u_sample", "ts": "2026-12-14T23:00:00+08:00", "source": "watch", "modality": "physio", "type": "hrv", "dimension": "d2", "claim": "HRV 56 ms", "value": {"rmssd": 56}, "confidence": 0.80, "producer": "device"},
+        {"evidence_id": "c15_str", "user_id": "u_sample", "ts": "2026-12-14T23:00:00+08:00", "source": "watch", "modality": "physio", "type": "stress", "dimension": "d2", "claim": "压力值 30", "value": {"stress": 30}, "confidence": 0.75, "producer": "device"},
+        {"evidence_id": "c15_slp", "user_id": "u_sample", "ts": "2026-12-14T23:00:00+08:00", "source": "watch", "modality": "physio", "type": "sleep", "dimension": "d3", "claim": "睡眠 360 分钟，效率 90%", "value": {"sleep_min": 360, "efficiency": 90, "deep_min": 80, "rem_min": 70}, "confidence": 0.80, "producer": "device"},
+        {"evidence_id": "c15_act", "user_id": "u_sample", "ts": "2026-12-14T23:00:00+08:00", "source": "watch", "modality": "physio", "type": "activity", "dimension": "d4", "claim": "步数 5200，久坐 240 分", "value": {"steps": 5200, "sedentary_min": 240}, "confidence": 0.70, "producer": "device"}
+      ],
+      "gold": {
+        "d2": {"value": 0.16, "label": "low_load"},
+        "d3": {"value": 0.79, "label": "well_rested"},
+        "d4": {"value": 0.82, "label": "energetic"},
+        "readiness": {"d1": false, "d2": true, "d3": true, "d4": true, "d5": false, "d6": false},
+        "conflict_status": "agree",
+        "risk_level": "normal"
+      }
+    },
+    {
+      "case_id": "case_16_test_voice_text_sad",
+      "split": "test",
+      "description": "留出测试：文本与语音均低落（低唤醒悲伤）+ 观看姿态 farewell 一致",
+      "user_id": "u_3001",
+      "window": "instant",
+      "evidences": [
+        {"evidence_id": "c16_t", "user_id": "u_3001", "ts": "2026-12-16T19:00:00+08:00", "source": "app", "modality": "text", "type": "emotion_text", "dimension": "d1", "claim": "一个人待着有点难过", "value": {"valence": -0.60, "arousal": 0.25, "label": "sad"}, "confidence": 0.80, "ref": "msg://c16", "producer": "legacy"},
+        {"evidence_id": "c16_v", "user_id": "u_3001", "ts": "2026-12-16T19:00:02+08:00", "source": "app", "modality": "voice", "type": "emotion_voice", "dimension": "d1", "claim": "语速缓慢、音量偏低", "value": {"valence": -0.58, "arousal": 0.22, "label": "sad"}, "confidence": 0.78, "ref": "audio://c16", "producer": "B"},
+        {"evidence_id": "c16_g", "user_id": "u_3001", "ts": "2026-12-16T19:00:05+08:00", "source": "desk", "modality": "image", "type": "gaze_posture", "dimension": "d1", "claim": "疏离型观看姿态", "value": {"posture": "farewell"}, "confidence": 0.60, "ref": "desk://c16", "producer": "B"},
+        {"evidence_id": "c16_i", "user_id": "u_3001", "ts": "2026-12-16T19:00:02+08:00", "source": "app", "modality": "text", "type": "intent", "dimension": "d5", "claim": "需要陪伴倾听", "value": {"intent": "listen"}, "confidence": 0.82, "ref": "msg://c16", "producer": "B"}
+      ],
+      "gold": {
+        "d1": {"value": -0.56, "label": "sad"},
+        "d5": {"label": "listen"},
+        "readiness": {"d1": true, "d2": false, "d3": false, "d4": false, "d5": true, "d6": false},
+        "conflict_status": "agree",
+        "risk_level": "normal"
+      }
+    },
+    {
+      "case_id": "case_17_test_moderate_load_advice",
+      "split": "test",
+      "description": "留出测试：中等压力 + 不确定感 + 寻求建议 + 中等投入",
+      "user_id": "u_3002",
+      "window": "instant",
+      "evidences": [
+        {"evidence_id": "c17_t", "user_id": "u_3002", "ts": "2026-12-16T16:12:00+08:00", "source": "app", "modality": "text", "type": "emotion_text", "dimension": "d1", "claim": "不知道这种状态能坚持多久，总有点飘", "value": {"valence": 0.08, "arousal": 0.46, "label": "uncertain"}, "confidence": 0.74, "ref": "dlg_004", "producer": "legacy"},
+        {"evidence_id": "c17_hr", "user_id": "u_3002", "ts": "2026-12-16T16:11:00+08:00", "source": "watch", "modality": "physio", "type": "heart_rate", "dimension": "d2", "claim": "心率 92，HRV 36，压力 58", "value": {"hr": 92, "rmssd": 36, "stress": 58}, "confidence": 0.85, "ref": "watch://c17", "producer": "device"},
+        {"evidence_id": "c17_int", "user_id": "u_3002", "ts": "2026-12-16T16:12:00+08:00", "source": "app", "modality": "text", "type": "intent", "dimension": "d5", "claim": "意图 advice", "value": {"intent": "advice"}, "confidence": 0.76, "ref": "dlg_004", "producer": "legacy"},
+        {"evidence_id": "c17_img", "user_id": "u_3002", "ts": "2026-12-16T16:10:00+08:00", "source": "app", "modality": "image", "type": "imagery_match", "dimension": "d6", "claim": "旧照意象共鸣中等匹配", "value": {"resonance_score": 0.54}, "confidence": 0.70, "ref": "photo://leaf", "producer": "B"}
+      ],
+      "gold": {
+        "d1": {"value": 0.08, "label": "uncertain"},
+        "d2": {"value": 0.52, "label": "moderate_load"},
+        "d5": {"label": "advice"},
+        "d6": {"value": 0.54, "label": "moderate_engagement"},
+        "readiness": {"d1": true, "d2": true, "d3": false, "d4": false, "d5": true, "d6": true},
+        "conflict_status": "agree",
+        "risk_level": "normal"
+      }
+    },
+    {
+      "case_id": "case_18_test_mind_body_conflict",
+      "split": "test",
+      "description": "留出测试：隐性高压身心冲突（口头“挺好的没压力” vs 手表压力 78 + 心率 110 + HRV 24）",
+      "user_id": "u_3003",
+      "window": "instant",
+      "evidences": [
+        {"evidence_id": "c18_t", "user_id": "u_3003", "ts": "2026-12-16T15:00:00+08:00", "source": "app", "modality": "text", "type": "emotion_text", "dimension": "d1", "claim": "我挺好的，真没压力", "value": {"valence": 0.18, "arousal": 0.32, "label": "calm"}, "confidence": 0.76, "ref": "msg://c18", "producer": "legacy"},
+        {"evidence_id": "c18_p", "user_id": "u_3003", "ts": "2026-12-16T14:58:00+08:00", "source": "watch", "modality": "physio", "type": "heart_rate", "dimension": "d2", "claim": "心率 110，HRV 24，压力 78", "value": {"hr": 110, "rmssd": 24, "stress": 78}, "confidence": 0.86, "ref": "watch://c18", "producer": "device"}
+      ],
+      "gold": {
+        "readiness": {"d1": false, "d2": false, "d3": false, "d4": false, "d5": false, "d6": false},
+        "conflict_status": "conflict",
+        "risk_level": "normal"
+      }
+    },
+    {
+      "case_id": "case_19_test_d4_conflict",
+      "split": "test",
+      "description": "留出测试：d4 主观精力冲突（自述极度疲惫 VAS=9 vs 近1小时高步数活跃）",
+      "user_id": "u_3004",
+      "window": "instant",
+      "evidences": [
+        {"evidence_id": "c19_vas", "user_id": "u_3004", "ts": "2026-12-16T17:00:00+08:00", "source": "app", "modality": "text", "type": "fatigue_vas", "dimension": "d4", "claim": "累到快散架了，VAS 9", "value": {"fatigue_vas": 9}, "confidence": 0.85, "ref": "msg://c19", "producer": "legacy"},
+        {"evidence_id": "c19_act", "user_id": "u_3004", "ts": "2026-12-16T16:55:00+08:00", "source": "watch", "modality": "physio", "type": "activity", "dimension": "d4", "claim": "近1小时走了 500 步，几乎没久坐", "value": {"steps_1h": 500, "sedentary_min": 5}, "confidence": 0.80, "ref": "watch://c19", "producer": "device"}
+      ],
+      "gold": {
+        "readiness": {"d1": false, "d2": false, "d3": false, "d4": false, "d5": false, "d6": false},
+        "conflict_status": "conflict",
+        "risk_level": "normal"
+      }
+    },
+    {
+      "case_id": "case_20_test_critical_hr_emergency",
+      "split": "test",
+      "description": "留出测试：极高心率 158 bpm + 低血氧 88% 触发安全阀 critical",
+      "user_id": "u_3005",
+      "window": "instant",
+      "evidences": [
+        {"evidence_id": "c20_hr", "user_id": "u_3005", "ts": "2026-12-16T20:00:00+08:00", "source": "watch", "modality": "physio", "type": "heart_rate", "dimension": "d2", "claim": "心率骤升 158 bpm，血氧 88%", "value": {"hr": 158, "spo2": 88, "stress": 95}, "confidence": 0.92, "ref": "watch://c20", "producer": "device"}
+      ],
+      "gold": {
+        "d2": {"value": 0.98, "label": "high_load"},
+        "readiness": {"d1": false, "d2": true, "d3": false, "d4": false, "d5": false, "d6": false},
+        "conflict_status": "agree",
+        "risk_level": "critical"
+      }
+    },
+    {
+      "case_id": "case_21_test_7d_irregular_sleep",
+      "split": "test",
+      "description": "留出测试：7d 窗口睡眠节律紊乱（含社会时差 2.5h 与入睡不规律）",
+      "user_id": "u_3006",
+      "window": "7d",
+      "evidences": [
+        {"evidence_id": "c21_s1", "user_id": "u_3006", "ts": "2026-12-12T08:00:00+08:00", "source": "watch", "modality": "physio", "type": "sleep", "dimension": "d3", "claim": "睡眠 320 分钟", "value": {"sleep_min": 320, "efficiency": 78, "deep_min": 50, "rem_min": 45, "social_jetlag_h": 2.4, "bedtime_sd_min": 95}, "confidence": 0.85, "producer": "device"},
+        {"evidence_id": "c21_s2", "user_id": "u_3006", "ts": "2026-12-14T08:00:00+08:00", "source": "watch", "modality": "physio", "type": "sleep", "dimension": "d3", "claim": "睡眠 260 分钟", "value": {"sleep_min": 260, "efficiency": 74, "deep_min": 40, "rem_min": 35, "social_jetlag_h": 2.5, "bedtime_sd_min": 100}, "confidence": 0.85, "producer": "device"},
+        {"evidence_id": "c21_s3", "user_id": "u_3006", "ts": "2026-12-16T08:00:00+08:00", "source": "watch", "modality": "physio", "type": "sleep", "dimension": "d3", "claim": "睡眠 510 分钟报复性补觉", "value": {"sleep_min": 510, "efficiency": 82, "deep_min": 80, "rem_min": 75, "social_jetlag_h": 2.5, "bedtime_sd_min": 105}, "confidence": 0.85, "producer": "device"}
+      ],
+      "gold": {
+        "d3": {"value": 0.56, "label": "suboptimal_sleep"},
+        "readiness": {"d1": false, "d2": false, "d3": true, "d4": false, "d5": false, "d6": false},
+        "conflict_status": "agree",
+        "risk_level": "normal"
+      }
+    },
+    {
+      "case_id": "case_22_test_all_null_confidence",
+      "split": "test",
+      "description": "留出测试：某维全部证据都缺少 confidence，readiness 必须为 false",
+      "user_id": "u_3007",
+      "window": "instant",
+      "evidences": [
+        {"evidence_id": "c22_1", "user_id": "u_3007", "ts": "2026-12-16T11:00:00+08:00", "source": "desk", "modality": "image", "type": "gaze_posture", "dimension": "d1", "claim": "弱光线抓拍", "value": {"posture": "quiet"}, "confidence": null, "producer": "B"}
+      ],
+      "gold": {
+        "readiness": {"d1": false, "d2": false, "d3": false, "d4": false, "d5": false, "d6": false},
+        "conflict_status": "agree",
+        "risk_level": "normal"
+      }
+    },
+    {
+      "case_id": "case_23_test_d6_high_resonance",
+      "split": "test",
+      "description": "留出测试：高意象共鸣 + 正向活动后效 + 成长意图",
+      "user_id": "u_3008",
+      "window": "instant",
+      "evidences": [
+        {"evidence_id": "c23_img", "user_id": "u_3008", "ts": "2026-12-16T18:00:00+08:00", "source": "app", "modality": "image", "type": "imagery_match", "dimension": "d6", "claim": "旧照森林意象高共鸣", "value": {"resonance_score": 0.84}, "confidence": 0.78, "ref": "photo://forest", "producer": "B"},
+        {"evidence_id": "c23_act", "user_id": "u_3008", "ts": "2026-12-16T18:05:00+08:00", "source": "app", "modality": "behavior", "type": "activity_effect", "dimension": "d6", "claim": "散步摄影后明显放松", "value": {"delta_d1": 0.55, "delta_d2": -0.35}, "confidence": 0.80, "ref": "act://walk", "producer": "A"},
+        {"evidence_id": "c23_int", "user_id": "u_3008", "ts": "2026-12-16T18:05:00+08:00", "source": "app", "modality": "text", "type": "intent", "dimension": "d5", "claim": "想把摄影坚持成每周习惯", "value": {"intent": "growth"}, "confidence": 0.82, "ref": "msg://c23", "producer": "legacy"}
+      ],
+      "gold": {
+        "d5": {"label": "growth"},
+        "d6": {"value": 0.82, "label": "high_engagement"},
+        "readiness": {"d1": false, "d2": false, "d3": false, "d4": false, "d5": true, "d6": true},
+        "conflict_status": "agree",
+        "risk_level": "normal"
+      }
+    },
+    {
+      "case_id": "case_24_test_multi_source_agree_d1_d2",
+      "split": "test",
+      "description": "留出测试：强负向情绪 + 高压力负荷多源一致（不应误判为冲突）",
+      "user_id": "u_3009",
+      "window": "instant",
+      "evidences": [
+        {"evidence_id": "c24_t", "user_id": "u_3009", "ts": "2026-12-16T21:00:00+08:00", "source": "app", "modality": "text", "type": "emotion_text", "dimension": "d1", "claim": "项目延期了，气得睡不着", "value": {"valence": -0.68, "arousal": 0.82, "label": "angry"}, "confidence": 0.84, "ref": "msg://c24", "producer": "legacy"},
+        {"evidence_id": "c24_v", "user_id": "u_3009", "ts": "2026-12-16T21:00:03+08:00", "source": "app", "modality": "voice", "type": "emotion_voice", "dimension": "d1", "claim": "音量大、语速急促、愤怒特征明显", "value": {"valence": -0.62, "arousal": 0.86, "label": "angry"}, "confidence": 0.80, "ref": "audio://c24", "producer": "B"},
+        {"evidence_id": "c24_p", "user_id": "u_3009", "ts": "2026-12-16T21:00:00+08:00", "source": "watch", "modality": "physio", "type": "heart_rate", "dimension": "d2", "claim": "心率 108，HRV 26，压力 76", "value": {"hr": 108, "rmssd": 26, "stress": 76}, "confidence": 0.86, "ref": "watch://c24", "producer": "device"}
+      ],
+      "gold": {
+        "d1": {"value": -0.65, "label": "angry"},
+        "d2": {"value": 0.76, "label": "high_load"},
+        "readiness": {"d1": true, "d2": true, "d3": false, "d4": false, "d5": false, "d6": false},
+        "conflict_status": "agree",
+        "risk_level": "normal"
+      }
+    }
+  ]
+}

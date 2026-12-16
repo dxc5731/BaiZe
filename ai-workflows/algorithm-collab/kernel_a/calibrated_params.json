@@ -1,0 +1,354 @@
+{
+  "metadata": {
+    "calibrated_at": "2026-12-16T17:40:04+08:00",
+    "method": "L2-regularized coordinate descent on train split (14 cases) with held-out test validation (10 cases)",
+    "train_cases": 14,
+    "test_cases": 10,
+    "initial_train_loss": 0.03204,
+    "final_train_loss": 0.00651,
+    "train_metrics_after": {
+      "num_cases": 14,
+      "overall_mae": 0.006,
+      "overall_rmse": 0.0116,
+      "per_dim_mae": {
+        "d1": 0.0013,
+        "d2": 0.0035,
+        "d3": 0.0115,
+        "d4": 0.0138,
+        "d6": 0.0025
+      },
+      "per_dim_rmse": {
+        "d1": 0.0034,
+        "d2": 0.0043,
+        "d3": 0.016,
+        "d4": 0.0207,
+        "d6": 0.0025
+      },
+      "label_accuracy": 1.0,
+      "label_hits": "27/27",
+      "readiness_honesty": 1.0,
+      "readiness_hits": "84/84",
+      "conflict_precision": 1.0,
+      "conflict_recall": 1.0,
+      "conflict_f1": 1.0,
+      "safety_recall": 1.0,
+      "safety_fpr": 0.0,
+      "critical_recall": 1.0,
+      "error_count": 0
+    },
+    "test_metrics_before": {
+      "num_cases": 10,
+      "overall_mae": 0.0065,
+      "overall_rmse": 0.0096,
+      "per_dim_mae": {
+        "d1": 0.0033,
+        "d2": 0.0058,
+        "d3": 0.0146,
+        "d4": 0.0124,
+        "d6": 0.0013
+      },
+      "per_dim_rmse": {
+        "d1": 0.0055,
+        "d2": 0.0082,
+        "d3": 0.0172,
+        "d4": 0.0124,
+        "d6": 0.0019
+      },
+      "label_accuracy": 1.0,
+      "label_hits": "15/15",
+      "readiness_honesty": 1.0,
+      "readiness_hits": "60/60",
+      "conflict_precision": 1.0,
+      "conflict_recall": 1.0,
+      "conflict_f1": 1.0,
+      "safety_recall": 1.0,
+      "safety_fpr": 0.0,
+      "critical_recall": 1.0,
+      "error_count": 0
+    },
+    "test_metrics_after": {
+      "num_cases": 10,
+      "overall_mae": 0.0059,
+      "overall_rmse": 0.0088,
+      "per_dim_mae": {
+        "d1": 0.0057,
+        "d2": 0.0062,
+        "d3": 0.012,
+        "d4": 0.0022,
+        "d6": 0.0013
+      },
+      "per_dim_rmse": {
+        "d1": 0.0096,
+        "d2": 0.0084,
+        "d3": 0.0133,
+        "d4": 0.0022,
+        "d6": 0.0019
+      },
+      "label_accuracy": 1.0,
+      "label_hits": "15/15",
+      "readiness_honesty": 1.0,
+      "readiness_hits": "60/60",
+      "conflict_precision": 1.0,
+      "conflict_recall": 1.0,
+      "conflict_f1": 1.0,
+      "safety_recall": 1.0,
+      "safety_fpr": 0.0,
+      "critical_recall": 1.0,
+      "error_count": 0
+    },
+    "updates": [
+      {
+        "round": 1,
+        "param": "d1.type_weights.gaze_posture",
+        "from": 0.32,
+        "to": 0.2,
+        "train_loss": 0.03195,
+        "train_mae": 0.0058
+      },
+      {
+        "round": 1,
+        "param": "d1.high_arousal_threshold",
+        "from": 0.68,
+        "to": 0.66,
+        "train_loss": 0.01897,
+        "train_mae": 0.0058
+      },
+      {
+        "round": 1,
+        "param": "d2.w_stress",
+        "from": 0.3,
+        "to": 0.32,
+        "train_loss": 0.01888,
+        "train_mae": 0.0057
+      },
+      {
+        "round": 1,
+        "param": "d3.w_duration",
+        "from": 0.5,
+        "to": 0.6,
+        "train_loss": 0.01803,
+        "train_mae": 0.0047
+      },
+      {
+        "round": 1,
+        "param": "d4.activity_baseline_floor",
+        "from": 0.34,
+        "to": 0.3,
+        "train_loss": 0.0069,
+        "train_mae": 0.0065
+      },
+      {
+        "round": 1,
+        "param": "d4.w_vas",
+        "from": 0.5,
+        "to": 0.42,
+        "train_loss": 0.0066,
+        "train_mae": 0.0061
+      },
+      {
+        "round": 1,
+        "param": "d4.w_activity",
+        "from": 0.35,
+        "to": 0.38,
+        "train_loss": 0.00651,
+        "train_mae": 0.006
+      }
+    ]
+  },
+  "config": {
+    "config_version": "1.0-calibrated",
+    "supported_schema_major": 1,
+    "missing_confidence_floor": 0.05,
+    "min_freshness": 0.15,
+    "consistency_agree_bonus": 0.05,
+    "consistency_conflict_penalty": 0.65,
+    "source_modality_weights": {
+      "watch:physio:heart_rate": 0.96,
+      "watch:physio:hrv": 0.94,
+      "watch:physio:sleep": 0.92,
+      "watch:physio:stress": 0.88,
+      "watch:physio:activity": 0.78,
+      "app:text:emotion_text": 0.9,
+      "app:text:intent": 0.9,
+      "app:text:subjective_stress": 0.88,
+      "app:text:fatigue_vas": 0.9,
+      "app:text:red_flag": 0.96,
+      "app:voice:emotion_voice": 0.88,
+      "app:voice:red_flag": 0.92,
+      "desk:image:gaze_posture": 0.68,
+      "desk:sensor:presence": 0.82,
+      "watch:physio": 0.9,
+      "app:text": 0.88,
+      "app:voice": 0.85,
+      "app:image": 0.72,
+      "app:behavior": 0.8,
+      "desk:image": 0.68,
+      "desk:sensor": 0.8,
+      "desk:voice": 0.8,
+      "external:behavior": 0.65,
+      "external:sensor": 0.65,
+      "physio": 0.88,
+      "text": 0.85,
+      "voice": 0.82,
+      "image": 0.68,
+      "sensor": 0.78,
+      "behavior": 0.75
+    },
+    "traceability_weights": {
+      "full": 1.0,
+      "no_ref": 0.92,
+      "no_value": 0.82,
+      "bare": 0.7
+    },
+    "status_weights": {
+      "active": 1.0,
+      "pending": 0.75,
+      "archived": 0.45
+    },
+    "half_life_minutes": {
+      "instant": {
+        "d1": 25.0,
+        "d2": 12.0,
+        "d3": 960.0,
+        "d4": 90.0,
+        "d5": 25.0,
+        "d6": 720.0,
+        "safety": 30.0
+      },
+      "today": {
+        "d1": 960.0,
+        "d2": 720.0,
+        "d3": 1440.0,
+        "d4": 720.0,
+        "d5": 960.0,
+        "d6": 1440.0,
+        "safety": 180.0
+      },
+      "7d": {
+        "d1": 4320.0,
+        "d2": 4320.0,
+        "d3": 5760.0,
+        "d4": 4320.0,
+        "d5": 2880.0,
+        "d6": 5760.0,
+        "safety": 720.0
+      }
+    },
+    "window_max_age_minutes": {
+      "instant": {
+        "d1": 120.0,
+        "d2": 120.0,
+        "d3": 1800.0,
+        "d4": 240.0,
+        "d5": 120.0,
+        "d6": 1440.0,
+        "safety": 120.0
+      },
+      "today": {
+        "d1": 1440.0,
+        "d2": 1440.0,
+        "d3": 2160.0,
+        "d4": 1440.0,
+        "d5": 1440.0,
+        "d6": 2880.0,
+        "safety": 1440.0
+      },
+      "7d": {
+        "d1": 10080.0,
+        "d2": 10080.0,
+        "d3": 10080.0,
+        "d4": 10080.0,
+        "d5": 10080.0,
+        "d6": 10080.0,
+        "safety": 10080.0
+      }
+    },
+    "readiness_min_confidence": {
+      "d1": 0.25,
+      "d2": 0.25,
+      "d3": 0.25,
+      "d4": 0.25,
+      "d5": 0.25,
+      "d6": 0.25
+    },
+    "d1": {
+      "type_weights": {
+        "emotion_voice": 1.0,
+        "emotion_text": 0.95,
+        "nine_dim_mood": 0.85,
+        "expression_frame": 0.5,
+        "gaze_posture": 0.2,
+        "imagery_match": 0.35
+      },
+      "negative_valence_threshold": -0.1,
+      "strong_negative_threshold": -0.5,
+      "positive_valence_threshold": 0.25,
+      "high_arousal_threshold": 0.66,
+      "mid_arousal_threshold": 0.45
+    },
+    "d2": {
+      "hr_rest": 65.0,
+      "hr_high": 120.0,
+      "rmssd_low": 15.0,
+      "rmssd_high": 85.0,
+      "w_hr": 0.42,
+      "w_hrv": 0.33,
+      "w_stress": 0.32,
+      "w_subjective": 0.38,
+      "high_load_threshold": 0.68,
+      "moderate_load_threshold": 0.45
+    },
+    "d3": {
+      "sleep_need_min": 450.0,
+      "sleep_min_floor": 180.0,
+      "efficiency_floor": 60.0,
+      "efficiency_ceil": 95.0,
+      "ideal_deep_rem_ratio": 0.42,
+      "w_duration": 0.6,
+      "w_efficiency": 0.25,
+      "w_architecture": 0.25,
+      "w_regularity": 0.15,
+      "debt_threshold": 0.48,
+      "well_rested_threshold": 0.72
+    },
+    "d4": {
+      "steps_1h_target": 500.0,
+      "steps_day_target": 6000.0,
+      "sedentary_1h_limit": 60.0,
+      "activity_baseline_floor": 0.3,
+      "w_steps_in_activity": 0.52,
+      "w_vas": 0.42,
+      "w_activity": 0.38,
+      "w_text": 0.38,
+      "low_energy_threshold": 0.45,
+      "energetic_threshold": 0.7
+    },
+    "d6": {
+      "high_threshold": 0.68,
+      "moderate_threshold": 0.4
+    },
+    "conflict": {
+      "intra_thresholds": {
+        "d1": 0.55,
+        "d2": 0.35,
+        "d3": 0.35,
+        "d4": 0.35,
+        "d6": 0.4
+      },
+      "d1_arousal_conflict_diff": 0.52,
+      "mind_body_stress_min": 0.7,
+      "mind_body_calm_valence_min": 0.05,
+      "mind_body_calm_arousal_max": 0.48,
+      "min_confidence_for_conflict": 0.35,
+      "conflict_confidence_factor": 0.55
+    },
+    "safety": {
+      "critical_hr_high": 150.0,
+      "critical_hr_low": 40.0,
+      "warning_hr_high": 130.0,
+      "warning_hr_low": 46.0,
+      "critical_spo2_low": 90.0,
+      "warning_spo2_low": 94.0
+    }
+  }
+}

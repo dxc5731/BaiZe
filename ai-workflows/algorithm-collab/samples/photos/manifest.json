@@ -1,0 +1,30 @@
+[
+  {
+    "photo_id": "ph_001",
+    "file": "photos/leaf.jpg",
+    "taken_at": "2025-04-03T16:20:00+08:00",
+    "note": "校园落叶特写，留白多，构图稳重",
+    "expected_posture": "quiet"
+  },
+  {
+    "photo_id": "ph_002",
+    "file": "photos/desk.jpg",
+    "taken_at": "2025-09-10T21:40:00+08:00",
+    "note": "书桌夜景，灯光局部，侧面有阴影",
+    "expected_posture": "focused"
+  },
+  {
+    "photo_id": "ph_003",
+    "file": "photos/sky.jpg",
+    "taken_at": "2025-06-21T18:55:00+08:00",
+    "note": "傍晚远景，云层辽阔，透明感",
+    "expected_posture": "open"
+  },
+  {
+    "photo_id": "ph_004",
+    "file": "photos/hallway.jpg",
+    "taken_at": "2025-11-22T07:50:00+08:00",
+    "note": "走廊纵深，人影模糊，朝向不明确",
+    "expected_posture": "hurried"
+  }
+]
