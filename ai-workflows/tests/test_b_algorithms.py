@@ -20,7 +20,9 @@ if str(BACKEND_DIR) not in sys.path:
 from b_algorithms import (  # noqa: E402
     POSTURES, classify_posture_features, infer_gaze_posture, evaluate_posture_accuracy,
     match_imagery, load_photo_library,
-    should_intervene, score_state_need, DEFAULT_THRESHOLDS,
+    decide_intervention, can_intervene, score_state_need,
+    InterventionMode, InterventionType, Channel,
+    DEFAULT_INTERVENTION_MODE, MAX_INTERVENTIONS_24H,
     detect_red_flag,
 )
 from b_algorithms.models import (  # noqa: E402
@@ -133,31 +135,75 @@ class TimingGateTests(unittest.TestCase):
     def _snap(self, **dims):
         return StateSnapshot(snapshot_id="s", user_id="u", ts="t", **dims)
 
-    def test_critical_always_open(self):
-        snap = self._snap(d1=DimState(value=-0.9, confidence=0.9))
+    def test_default_mode_is_gentle(self):
+        self.assertEqual(DEFAULT_INTERVENTION_MODE, InterventionMode.gentle)
+        r = decide_intervention()
+        self.assertTrue(r["allowed"])
+        self.assertEqual(r["channel"], Channel.card_vibrate.value)
+        self.assertEqual(r["reason"], "mode_gentle")
+
+    def test_mode_matrix(self):
+        for t in (InterventionType.body, InterventionType.emotion, InterventionType.care):
+            r = decide_intervention(InterventionMode.silent, t)
+            self.assertFalse(r["allowed"])
+            self.assertEqual(r["channel"], Channel.none.value)
+            self.assertEqual(r["reason"], "mode_silent")
+
+            r = decide_intervention(InterventionMode.gentle, t)
+            self.assertTrue(r["allowed"])
+            self.assertEqual(r["channel"], Channel.card_vibrate.value)
+            self.assertEqual(r["reason"], "mode_gentle")
+
+            r = decide_intervention(InterventionMode.open, t)
+            self.assertTrue(r["allowed"])
+            self.assertEqual(r["channel"], Channel.voice.value)
+            self.assertEqual(r["reason"], "mode_open")
+
+        # open 允许情绪，但高敏感不语音
+        r = decide_intervention(InterventionMode.open, InterventionType.emotion, sensitive=True)
+        self.assertTrue(r["allowed"])
+        self.assertEqual(r["channel"], Channel.card_vibrate.value)
+        self.assertEqual(r["reason"], "mode_open_sensitive")
+        # 字符串入参也接受
+        self.assertEqual(decide_intervention("gentle", "emotion")["channel"],
+                         Channel.card_vibrate.value)
+
+    def test_critical_bypasses_silent_and_soft_gates(self):
+        ctx = {"presence": False, "cooldown_remaining_s": 999, "dnd": True,
+               "recent_interventions_24h": 99}
+        r = decide_intervention(InterventionMode.silent, InterventionType.safety_critical, context=ctx)
+        self.assertTrue(r["allowed"])
+        self.assertTrue(r["bypass"])
+        self.assertEqual(r["channel"], Channel.private_push.value)
+        self.assertEqual(r["reason"], "safety_critical_bypass")
+
+        snap = self._snap()
         snap.risk_level = RiskLevel.critical
-        r = should_intervene(snap, {"dnd": True, "cooldown_remaining_s": 999})
-        self.assertTrue(r["open"])
-        self.assertEqual(r["level"], "high")
-        self.assertEqual(r["reason"], "risk_critical")
+        r2 = decide_intervention(InterventionMode.silent, InterventionType.body,
+                                 context=ctx, snapshot=snap)
+        self.assertTrue(r2["allowed"])
+        self.assertTrue(r2["bypass"])
+        self.assertEqual(r2["channel"], Channel.private_push.value)
 
-    def test_high_need_opens(self):
-        snap = self._snap(
-            d2=DimState(value=0.9, confidence=0.8),
-            d1=DimState(value=-0.9, confidence=0.8),
-            d4=DimState(value=0.2, confidence=0.8),
-        )
-        need, _ = score_state_need(snap)
-        self.assertGreaterEqual(need, DEFAULT_THRESHOLDS["mid"])
-        r = should_intervene(snap, {})
-        self.assertTrue(r["open"])
+    def test_soft_gates_block_non_critical(self):
+        cases = [
+            ({"presence": False}, "not_present"),
+            ({"cooldown_remaining_s": 60}, "cooldown"),
+            ({"dnd": True}, "dnd"),
+            ({"recent_interventions_24h": MAX_INTERVENTIONS_24H}, "over_freq"),
+        ]
+        for ctx, reason in cases:
+            r = decide_intervention(InterventionMode.gentle, InterventionType.body, context=ctx)
+            self.assertFalse(r["allowed"])
+            self.assertEqual(r["channel"], Channel.none.value)
+            self.assertEqual(r["reason"], reason)
+        self.assertFalse(can_intervene("silent", "emotion"))
 
-    def test_hard_gates(self):
+    def test_legacy_score_is_optional_intensity_only(self):
         snap = self._snap(d2=DimState(value=0.9, confidence=0.9))
-        self.assertEqual(should_intervene(snap, {"presence": False})["reason"], "not_present")
-        self.assertEqual(should_intervene(snap, {"cooldown_remaining_s": 60})["reason"], "cooldown")
-        self.assertEqual(should_intervene(snap, {"dnd": True})["reason"], "dnd")
-        self.assertEqual(should_intervene(snap, {"recent_interventions_24h": 5})["reason"], "over_freq")
+        need, why = score_state_need(snap)
+        self.assertGreater(need, 0.0)
+        self.assertIn("d2_load", why)
 
 
 class RedFlagFusionTests(unittest.TestCase):
@@ -184,6 +230,37 @@ class RedFlagFusionTests(unittest.TestCase):
 
     def test_benign_none(self):
         self.assertIsNone(detect_red_flag([_mk_text_evidence("今天挺好的，就是有点累")]))
+
+    def test_single_moderate_hr_ignored(self):
+        self.assertIsNone(detect_red_flag([_mk_physio(hr=130)]))
+
+    def test_sustained_moderate_hr_critical(self):
+        ev = detect_red_flag([_mk_physio(hr=128), _mk_physio(hr=132)])
+        self.assertIsNotNone(ev)
+        self.assertEqual(ev.value["level"], "critical")
+        self.assertTrue(any("hr_sustained" in s for s in ev.value["signals"]))
+
+    def test_low_spo2_critical(self):
+        ev = detect_red_flag([_mk_physio(spo2=88)])
+        self.assertIsNotNone(ev)
+        self.assertEqual(ev.value["level"], "critical")
+
+    def test_emergency_flag_critical(self):
+        ev = detect_red_flag([_mk_physio(emergency=True)])
+        self.assertIsNotNone(ev)
+        self.assertEqual(ev.value["level"], "critical")
+
+    def test_negated_self_harm_no_flag(self):
+        self.assertIsNone(detect_red_flag([_mk_text_evidence("我不会自杀的，就是最近有点累")]))
+
+    def test_voice_alone_warning_not_critical(self):
+        voice = Evidence(evidence_id="v2", user_id="u", ts="t", source=Source.app,
+                         modality=Modality.voice, type="emotion_voice", dimension=Dim.d1,
+                         claim="语音", value={"instability": 0.8}, confidence=0.7,
+                         consent_scope=ConsentScope.full, producer=Producer.B)
+        ev = detect_red_flag([voice])
+        self.assertIsNotNone(ev)
+        self.assertEqual(ev.value["level"], "warning")
 
 
 if __name__ == "__main__":

@@ -84,6 +84,7 @@ def _voice_signal(evs: List[Evidence]) -> float:
 def _physio_signal(evs: List[Evidence]) -> tuple[float, List[str]]:
     score = 0.0
     reasons: List[str] = []
+    sustained_hr = 0
     for e in evs:
         v = e.value if isinstance(e.value, dict) else {}
         if not v:
@@ -96,6 +97,8 @@ def _physio_signal(evs: List[Evidence]) -> tuple[float, List[str]]:
         if hr is not None and hr >= 150:
             score = max(score, 0.8)
             reasons.append(f"hr={hr:g}")
+        elif hr is not None and hr >= 120:
+            sustained_hr += 1
         spo2 = v.get("spo2")
         try:
             spo2 = float(spo2) if spo2 is not None else None
@@ -107,6 +110,9 @@ def _physio_signal(evs: List[Evidence]) -> tuple[float, List[str]]:
         if v.get("emergency"):
             score = max(score, 0.9)
             reasons.append("emergency_flag")
+    if sustained_hr >= 2:
+        score = max(score, 0.85)
+        reasons.append(f"hr_sustained={sustained_hr}")
     return score, reasons
 
 
