@@ -19,7 +19,7 @@ async def list_memories(
     user=Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    stmt = select(Memory).where(Memory.user_id == user.id, Memory.deleted_at.is_(None))
+    stmt = select(Memory).where(Memory.user_id == user.id, Memory.deleted_at.is_(None), Memory.is_demo.is_(False))
     if type:
         stmt = stmt.where(Memory.type == type)
     if status:

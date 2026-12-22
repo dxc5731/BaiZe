@@ -419,9 +419,9 @@ fun ProfileScreen(
 
     // 恢复温润清透、零荧光感的柔和半透水彩粉彩六宫格配色
     val featureCards = remember(stabilityScore, wearable, remoteProfile, isOnlineAccount) {
-        val bodySummary = "睡眠 ${wearable.sleepHours}h · 体重 ${wearable.weightKg}kg"
+        val bodySummary = "睡眠 ${wearable.sleepHours ?: "—"}h · 体重 ${wearable.weightKg ?: "—"}kg"
         val rhythmScore = remoteProfile?.rhythmScore
-        val trendSummary = if (rhythmScore != null) "平稳 $stabilityScore · 节律 $rhythmScore" else "平稳度 $stabilityScore 分"
+        val trendSummary = if (stabilityScore == null) "暂无综合评估" else if (rhythmScore != null) "平稳 $stabilityScore · 节律 $rhythmScore" else "平稳度 $stabilityScore 分"
         val dietSummary = if (isOnlineAccount && remoteProfile?.nineTendencies == null) "待生成云端画像" else "九种倾向与宜忌"
         listOf(
             CompactFeatureCardSpec(
@@ -1546,7 +1546,7 @@ private fun EmotionTrendDetailPage(
                         )
                         Spacer(Modifier.width(4.dp))
                         Text(
-                            text = "$stabilityScore",
+                            text = stabilityScore?.toString() ?: "—",
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Normal,
                             fontFamily = ModernDisplayFont,
@@ -2316,15 +2316,17 @@ private fun BodyMetricsDetailPage(
     onBack: () -> Unit
 ) {
     val stressState = when {
-        wearable.stressIndex <= 50 -> "平稳"
-        wearable.stressIndex <= 68 -> "偏紧"
+        wearable.stressIndex == null -> "暂无测量"
+        (wearable.stressIndex?.let { it <= 50 } == true) -> "平稳"
+        (wearable.stressIndex?.let { it <= 68 } == true) -> "偏紧"
         else -> "偏高"
     }
     val stepsFormatted = remember(wearable.steps) {
-        String.format(Locale.US, "%,d", wearable.steps)
+        wearable.steps?.let { String.format(Locale.US, "%,d", it) } ?: "—"
     }
-    val bmiText = String.format(Locale.CHINA, "%.1f", wearable.bmi)
+    val bmiText = wearable.bmi?.let { String.format(Locale.CHINA, "%.1f", it) } ?: "—"
     val bmiState = when {
+        wearable.bmi == null -> "暂无测量"
         wearable.bmi < 18.5f -> "偏瘦"
         wearable.bmi <= 23.9f -> "体态匀称"
         else -> "偏重"
@@ -2355,17 +2357,17 @@ private fun BodyMetricsDetailPage(
             ) {
                 CleanBodyMetricTile(
                     title = "睡眠时长",
-                    primaryNumber = "${wearable.sleepHours}",
+                    primaryNumber = "${wearable.sleepHours ?: "—"}",
                     unitLabel = "小时",
-                    subValue = if (privacy.allowWearableSleep) "深睡 ${wearable.deepSleepHours} 小时" else "可在设置中开启",
+                    subValue = if (privacy.allowWearableSleep) "深睡 ${wearable.deepSleepHours ?: "—"} 小时" else "可在设置中开启",
                     enabled = privacy.allowWearableSleep,
                     modifier = Modifier.weight(1f)
                 )
                 CleanBodyMetricTile(
                     title = "静息心率",
-                    primaryNumber = "${wearable.restingHr}",
+                    primaryNumber = "${wearable.restingHr ?: "—"}",
                     unitLabel = "次/分",
-                    subValue = if (privacy.allowWearableHeartStress) "日常心率 ${wearable.currentHr} 次/分" else "可在设置中开启",
+                    subValue = if (privacy.allowWearableHeartStress) "日常心率 ${wearable.currentHr ?: "—"} 次/分" else "可在设置中开启",
                     enabled = privacy.allowWearableHeartStress,
                     modifier = Modifier.weight(1f)
                 )
@@ -2377,9 +2379,9 @@ private fun BodyMetricsDetailPage(
             ) {
                 CleanBodyMetricTile(
                     title = "压力指数",
-                    primaryNumber = "${wearable.stressIndex}",
+                    primaryNumber = "${wearable.stressIndex ?: "—"}",
                     unitLabel = stressState,
-                    subValue = if (privacy.allowWearableHeartStress) "睡眠评分 ${wearable.sleepQualityScore} 分" else "可在设置中开启",
+                    subValue = if (privacy.allowWearableHeartStress) "睡眠评分 ${wearable.sleepQualityScore ?: "—"} 分" else "可在设置中开启",
                     enabled = privacy.allowWearableHeartStress,
                     modifier = Modifier.weight(1f)
                 )
@@ -2387,7 +2389,7 @@ private fun BodyMetricsDetailPage(
                     title = "今日步数",
                     primaryNumber = stepsFormatted,
                     unitLabel = "步",
-                    subValue = if (privacy.allowWearableStepsBody) "活跃 ${wearable.activeMinutes} 分钟" else "可在设置中开启",
+                    subValue = if (privacy.allowWearableStepsBody) "活跃 ${wearable.activeMinutes ?: "—"} 分钟" else "可在设置中开启",
                     enabled = privacy.allowWearableStepsBody,
                     modifier = Modifier.weight(1f)
                 )
@@ -2413,7 +2415,7 @@ private fun BodyMetricsDetailPage(
                         )
                         Spacer(Modifier.height(5.dp))
                         Text(
-                            text = "体重 ${wearable.weightKg} kg · 体脂 ${wearable.bodyFatPct}% · 骨骼肌 ${wearable.musclePct}%",
+                            text = "体重 ${wearable.weightKg ?: "—"} kg · 体脂 ${wearable.bodyFatPct ?: "—"}% · 骨骼肌 ${wearable.musclePct ?: "—"}%",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Normal,
                             fontFamily = ModernBodyFont,
@@ -3670,6 +3672,22 @@ private fun HealthReportDetailPage(
         else -> "月报"
     }
 
+    if (!wearable.isDemo || wearable.sleepQualityScore == null || wearable.stressIndex == null ||
+        wearable.deepSleepHours == null || wearable.lightSleepHours == null || wearable.sleepHours == null || wearable.sleepHours <= 0f) {
+        Column(Modifier.fillMaxWidth().padding(20.dp)) {
+            Text("返回", Modifier.clickable(onClick = onBack).padding(8.dp))
+            Text(cloudReport?.markdownReport ?: "当前时段暂无有来源的综合评估。")
+            if (isOnlineAccount) Text("生成报告", Modifier.clickable(enabled = !generatingCloudReport) {
+                generatingCloudReport = true
+                scope.launch {
+                    repo.createBackendReport(style = cloudReportStyle, periodStart = periodStartStr, periodEnd = periodEndStr)
+                        .onSuccess { cloudReport = it }
+                    generatingCloudReport = false
+                }
+            }.padding(8.dp))
+        }
+        return
+    }
     val reportStars = remember(allStars, filterKey) { filterStarsByPeriod(allStars, filterKey) }
     val reportDiaries = remember(allDiaries, filterKey) { filterDiariesByPeriod(allDiaries, filterKey) }
     val reportStability = remember(reportStars, reportDiaries, wearable, filterKey) {
@@ -3681,6 +3699,7 @@ private fun HealthReportDetailPage(
     }
     val primaryTendency = orderedTendencies.getOrNull(0) ?: ("平和" to 72)
 
+    if (reportStability == null) return
     val vitalityIndex = remember(reportStability, wearable) {
         ((reportStability * 0.55f) + (wearable.sleepQualityScore * 0.30f) + ((100 - wearable.stressIndex) * 0.15f))
             .roundToInt()
@@ -3716,7 +3735,7 @@ private fun HealthReportDetailPage(
     val spectrumItems = remember(reportStars, reportDiaries, wearable, tendencies) {
         val introPct = (62 + reportDiaries.size * 3).coerceIn(52, 82)
         val actionPct = (66 + (100 - wearable.stressIndex) / 5).coerceIn(55, 86)
-        val nightPct = if (wearable.sleepHours < 7.1f) 68 else 46
+        val nightPct = if ((wearable.sleepHours?.let { it < 7.1f } == true)) 68 else 46
         val somaPct = if (tendencies.qiyu >= 55 || tendencies.qixu >= 55) 71 else 54
         listOf(
             DualPoleSpectrumSpec("情绪消化路径", "内省沉淀", "倾诉释放", introPct, SkyTint),
@@ -3729,7 +3748,7 @@ private fun HealthReportDetailPage(
     val avoidText = remember(config.ignoreFoods) {
         config.ignoreFoods.map(::sanitizeUiText).filter { it.isNotEmpty() }.joinToString("、").ifBlank { "暂无特殊忌口" }
     }
-    val bmiText = remember(wearable.bmi) { String.format(Locale.CHINA, "%.1f", wearable.bmi) }
+    val bmiText = remember(wearable.bmi) { wearable.bmi?.let { String.format(Locale.CHINA, "%.1f", it) } ?: "—" }
 
     fun makePayload(): ReportExportHelper.ReportExportPayload =
         ReportExportHelper.ReportExportPayload(
@@ -3976,7 +3995,7 @@ private fun HealthReportDetailPage(
                         maxLines = 1
                     )
                     Text(
-                        text = "睡眠质量 ${wearable.sleepQualityScore} 分",
+                        text = "睡眠质量 ${wearable.sleepQualityScore ?: "—"} 分",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = SkyTint.ink,
@@ -4009,8 +4028,8 @@ private fun HealthReportDetailPage(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    ChartLegendDot(color = LilacTint.chart, label = "深睡 ${wearable.deepSleepHours}h", labelColor = BaizeColors.InkMuted)
-                    ChartLegendDot(color = SkyTint.chart, label = "浅睡 ${wearable.lightSleepHours}h", labelColor = BaizeColors.InkMuted)
+                    ChartLegendDot(color = LilacTint.chart, label = "深睡 ${wearable.deepSleepHours ?: "—"}h", labelColor = BaizeColors.InkMuted)
+                    ChartLegendDot(color = SkyTint.chart, label = "浅睡 ${wearable.lightSleepHours ?: "—"}h", labelColor = BaizeColors.InkMuted)
                 }
 
                 Spacer(Modifier.height(12.dp))
@@ -4021,22 +4040,22 @@ private fun HealthReportDetailPage(
                 ) {
                     ReportMetric(
                         label = "静息心率",
-                        value = "${wearable.restingHr} 次/分",
+                        value = "${wearable.restingHr ?: "—"} 次/分",
                         hint = if (wearable.dataSource == "sandbox_demo") "示例数据" else "静息记录",
                         tint = LilacTint,
                         modifier = Modifier.weight(1f)
                     )
                     ReportMetric(
                         label = "日常步数",
-                        value = "${wearable.steps} 步",
-                        hint = "活跃 ${wearable.activeMinutes} 分钟",
+                        value = "${wearable.steps ?: "—"} 步",
+                        hint = "活跃 ${wearable.activeMinutes ?: "—"} 分钟",
                         tint = SkyTint,
                         modifier = Modifier.weight(1f)
                     )
                     ReportMetric(
                         label = "身体成分",
-                        value = "${wearable.weightKg} kg",
-                        hint = "BMI $bmiText · 脂${wearable.bodyFatPct}%",
+                        value = "${wearable.weightKg ?: "—"} kg",
+                        hint = "BMI $bmiText · 脂${wearable.bodyFatPct ?: "—"}%",
                         tint = LilacTint,
                         modifier = Modifier.weight(1f)
                     )
@@ -5160,7 +5179,8 @@ private fun computeEmotionStabilityScore(
     diaries: List<DiaryEntryDto>,
     wearable: WearableHealthSnapshotDto,
     periodKey: String
-): Int {
+): Int? {
+    if (!wearable.isDemo || wearable.stressIndex == null) return null
     val total = (stars.size + diaries.size).coerceAtLeast(1)
     val calmJoy = stars.count { it.color in listOf("wenyu", "danzhu") } +
         diaries.count { it.color in listOf("wenyu", "danzhu") }
@@ -5182,9 +5202,10 @@ private fun buildNineStateBars(
     config: UserConfigDto,
     periodKey: String
 ): List<PsychDimensionBarItem> {
+    if (!wearable.isDemo || wearable.sleepQualityScore == null || wearable.stressIndex == null || wearable.steps == null) return emptyList()
     val joyCount = stars.count { it.emotionType == "xi" } + diaries.count { it.emotionType == "xi" }
     val checklistDone = diaries.flatMap { it.checklist }.count { it.done }
-    val sleepOk = wearable.sleepHours >= 6.5f
+    val sleepOk = (wearable.sleepHours?.let { it >= 6.5f } == true)
     val shift = if (periodKey == "30d") 2 else 0
 
     fun statusWord(score: Int): String = when {
@@ -5205,7 +5226,7 @@ private fun buildNineStateBars(
 
     return listOf(
         PsychDimensionBarItem("focus", "专注", "专注投入", focusScore, statusWord(focusScore), "阶段任务推进有条理，目标拆解清晰高效。"),
-        PsychDimensionBarItem("sleep", "睡眠", "睡眠节律", sleepScore, statusWord(sleepScore), "近期日均睡眠 ${wearable.sleepHours} 小时，十一点前休息更易深睡。"),
+        PsychDimensionBarItem("sleep", "睡眠", "睡眠节律", sleepScore, statusWord(sleepScore), "近期日均睡眠 ${wearable.sleepHours ?: "—"} 小时，十一点前休息更易深睡。"),
         PsychDimensionBarItem("vitality", "精力", "日常活力", vitalityScore, statusWord(vitalityScore), "白昼精力整体充沛，午后起身活动可减少困倦。"),
         PsychDimensionBarItem("calm", "心绪", "心绪平稳", calmScore, statusWord(calmScore), "面对突发事务恢复较快，情绪波动处于舒适区间。"),
         PsychDimensionBarItem("social", "社交", "人际连接", socialScore, statusWord(socialScore), "与身边伙伴沟通顺畅，日常交流带来温暖支持。"),
@@ -5447,16 +5468,16 @@ private fun rankWellnessArticles(
 
     return pool.sortedByDescending { art ->
         var score = 10
-        if (wearable.sleepHours < 7.0f) {
+        if ((wearable.sleepHours?.let { it < 7.0f } == true)) {
             if (art.id == "art-sleep-acupoint") score += 38
             if (art.id == "art-breathing-sleep") score += 26
         }
-        if (wearable.stressIndex > 50) {
+        if ((wearable.stressIndex?.let { it > 50 } == true)) {
             if (art.id == "art-soothe-mood") score += 34
             if (art.id == "art-chenpi-tea") score += 30
             if (art.id == "art-neck-acupoint") score += 24
         }
-        if (wearable.steps < 7500 && art.id == "art-neck-acupoint") {
+        if ((wearable.steps?.let { it < 7500 } == true) && art.id == "art-neck-acupoint") {
             score += 22
         }
         if (tendencies.qiyu >= 60 && (art.id == "art-chenpi-tea" || art.id == "art-soothe-mood")) {

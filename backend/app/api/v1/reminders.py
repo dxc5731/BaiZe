@@ -146,6 +146,7 @@ async def _care_recent_stars(db: AsyncSession, user_id: str, now: datetime) -> l
             select(Star)
             .where(
                 Star.user_id == user_id,
+                Star.is_demo.is_(False),
                 Star.deleted_at.is_(None),
                 Star.created_at >= now - timedelta(hours=48),
             )

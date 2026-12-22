@@ -21,9 +21,11 @@ from app.api.v1 import (
     stars,
     uploads,
     users,
+    wearables,
 )
 
 router = APIRouter()
+router.include_router(wearables.router, tags=["wearables"])
 
 router.include_router(auth.router, prefix="/auth", tags=["auth"])
 router.include_router(sessions.router, prefix="/sessions", tags=["sessions"])

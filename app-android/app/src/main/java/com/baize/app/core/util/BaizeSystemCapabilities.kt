@@ -815,10 +815,10 @@ object ReportExportHelper {
             "二、身体指标 · 示例数据"
         } else "二、睡眠·心率·活动核心体征"
         canvas.drawText(metricsTitle, 88f, y + 54f, accentPaint)
-        canvas.drawText("• 夜间睡眠结构：总睡眠 ${payload.wearable.sleepHours}h  |  深睡 ${payload.wearable.deepSleepHours}h  |  质量评分 ${payload.wearable.sleepQualityScore} 分", 88f, y + 114f, bodyPaint)
-        canvas.drawText("• 自主神经节律：静息心率 ${payload.wearable.restingHr} 次/分  |  压力指数 ${payload.wearable.stressIndex}", 88f, y + 168f, bodyPaint)
-        canvas.drawText("• 身体活力指标：日均 ${payload.wearable.steps} 步  |  活跃 ${payload.wearable.activeMinutes} 分钟", 88f, y + 222f, bodyPaint)
-        canvas.drawText("• 体态成分互通：体重 ${payload.wearable.weightKg} kg  |  BMI ${payload.wearable.bmi}  |  体脂率 ${payload.wearable.bodyFatPct}%", 88f, y + 276f, bodyPaint)
+        canvas.drawText("• 夜间睡眠结构：总睡眠 ${payload.wearable.sleepHours ?: "—"}h  |  深睡 ${payload.wearable.deepSleepHours ?: "—"}h  |  质量评分 ${payload.wearable.sleepQualityScore ?: "—"} 分", 88f, y + 114f, bodyPaint)
+        canvas.drawText("• 自主神经节律：静息心率 ${payload.wearable.restingHr ?: "—"} 次/分  |  压力指数 ${payload.wearable.stressIndex ?: "—"}", 88f, y + 168f, bodyPaint)
+        canvas.drawText("• 身体活力指标：日均 ${payload.wearable.steps ?: "—"} 步  |  活跃 ${payload.wearable.activeMinutes ?: "—"} 分钟", 88f, y + 222f, bodyPaint)
+        canvas.drawText("• 体态成分互通：体重 ${payload.wearable.weightKg ?: "—"} kg  |  BMI ${payload.wearable.bmi ?: "—"}  |  体脂率 ${payload.wearable.bodyFatPct ?: "—"}%", 88f, y + 276f, bodyPaint)
         y += 356f
 
         // 4. 九种体质倾向条形分布

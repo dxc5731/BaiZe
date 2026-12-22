@@ -16,7 +16,7 @@ if TYPE_CHECKING:  # 仅类型标注，运行时不引入 FastAPI 依赖
 logger = logging.getLogger(__name__)
 
 COMMAND_TYPES = frozenset(
-    {"command.display", "command.voice", "command.light", "command.config_sync"}
+    {"command.display", "command.voice", "command.light", "command.config_sync", "command.watch_popup"}
 )
 DEFAULT_TTL_SECONDS = 30
 
@@ -41,6 +41,10 @@ class DeviceGatewayService:
 
     def is_online(self, device_id: str) -> bool:
         return device_id in self._connections
+
+    def health_domain(self, device_id: str) -> bool:
+        ws = self._connections.get(device_id)
+        return bool(ws and (ws.query_params.get("is_demo") == "true" or device_id.startswith("baize-demo-esp32-")))
 
     # ---- 下行发送 -------------------------------------------------
 

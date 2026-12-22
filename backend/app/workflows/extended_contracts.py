@@ -113,6 +113,12 @@ class WF6StarRecord(ContractBase):
 
 
 class WF6BiometricSummary(ContractBase):
+    observed_sleep_days: int = 0
+    requested_days: int = 0
+    is_demo: bool = False
+    avg_sleep_min: float | None = None
+    rolling_debt_min: float | None = None
+    delta_14d_kg: float | None = None
     resting_hr_min_bpm: int | None = None
     resting_hr_max_bpm: int | None = None
     avg_spo2_pct: float | None = None
@@ -123,6 +129,7 @@ class WF6BiometricSummary(ContractBase):
 
 
 class WF6Input(ContractBase):
+    local_only: bool = False
     request_id: str
     user_id: str
     style: ReportStyleType = "medical_reference"

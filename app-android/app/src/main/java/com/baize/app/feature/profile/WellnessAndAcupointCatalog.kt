@@ -731,20 +731,20 @@ object WellnessAndAcupointCatalog {
 
         val sorted = pool.sortedByDescending { art ->
             var score = 20
-            if (wearable.sleepHours < 7.0f) {
+            if ((wearable.sleepHours?.let { it < 7.0f } == true)) {
                 if (art.id == "art-sleep-acupoint") score += 36
                 if (art.id == "art-meditation-breath") score += 26
                 if (art.id == "art-five-tone-sleep") score += 24
                 if (art.id == "art-foot-soak-moxa") score += 20
             }
-            if (wearable.stressIndex > 50) {
+            if ((wearable.stressIndex?.let { it > 50 } == true)) {
                 if (art.id == "art-chenpi-tea") score += 30
                 if (art.id == "art-meditation-breath") score += 28
                 if (art.id == "art-soothe-mood") score += 28
                 if (art.id == "art-neck-acupoint") score += 24
                 if (art.id == "art-calligraphy-walk") score += 18
             }
-            if (wearable.steps < 7500) {
+            if ((wearable.steps?.let { it < 7500 } == true)) {
                 if (art.id == "art-baduanjin-desk") score += 30
                 if (art.id == "art-neck-acupoint") score += 26
                 if (art.id == "art-liuzijue-daoyin") score += 18

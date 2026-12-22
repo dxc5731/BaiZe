@@ -29,6 +29,19 @@ import org.junit.Test
 class FullFeatureAndContractVerificationTest {
 
     @Test
+    fun healthCalibration_preservesNullConfidenceAndWilsonInterval() {
+        val gson = com.google.gson.Gson()
+        val type = com.baize.app.data.model.HealthResponseDto::class.java
+        val empty = gson.fromJson("""{"confidence_pct":null,"coverage_pct":40.0,"assessment":null}""", type)
+        assertNull(empty.confidencePct)
+        assertNull(empty.assessment)
+        assertEquals(40.0, empty.coveragePct!!, 0.001)
+        val measured = gson.fromJson("""{"confidence_pct":94,"confidence_interval_pct":[87.52,97.22],"delta_task":4,"confidence_status":"calibrated"}""", type)
+        assertEquals(listOf(87.52, 97.22), measured.confidenceIntervalPct)
+        assertEquals(94.0, measured.confidencePct!!, 0.001)
+    }
+
+    @Test
     fun zxingQrCode_encodesAndDecodesRealPersonalCardPayload() {
         val payload = "https://baize.health/card?uid=baize-user-01&nick=%E8%8B%A5%E7%AB%B9&v=1"
         val hints = mapOf(
@@ -216,13 +229,16 @@ class FullFeatureAndContractVerificationTest {
     }
 
     @Test
-    fun smartBodyFatScale_threeWayWeightAndBmiSync() {
+    fun profileWeight_doesNotCreateWearableMeasurements() {
         TokenManager.updateWeightFromScale(63.8f)
         assertEquals("63.8", TokenManager.weightKgFlow.value)
         val snap = LocalCacheStore.loadWearableSnapshot()
-        assertEquals(63.8f, snap.weightKg, 0.05f)
-        assertTrue(snap.bmi in 15.0f..35.0f)
-        assertTrue(snap.musclePct in 20.0f..60.0f)
+        assertNull(snap.weightKg)
+        assertNull(snap.bmi)
+        assertNull(snap.musclePct)
+        val demo = com.baize.app.data.model.DemoSnapshotFactory.createSandboxDemo()
+        assertTrue(demo.isDemo)
+        assertEquals(74, demo.currentHr)
     }
     @Test
     fun serverMetadata_recognizesFrozenSafetyFlagAndActionCode() {

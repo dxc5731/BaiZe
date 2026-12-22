@@ -147,14 +147,14 @@ async def close_session(
     message_rows = (
         await db.execute(
             select(Message)
-            .where(Message.session_id == session_id)
+            .where(Message.session_id == session_id, Message.is_demo.is_(False), Message.deleted_at.is_(None))
             .order_by(Message.created_at.asc())
         )
     ).scalars().all()
     recent_star_rows = (
         await db.execute(
             select(Star)
-            .where(Star.user_id == user.id, Star.deleted_at.is_(None))
+            .where(Star.user_id == user.id, Star.deleted_at.is_(None), Star.is_demo.is_(False))
             .order_by(Star.created_at.desc())
             .limit(5)
         )

@@ -69,6 +69,7 @@ class FusionReport:
     rejected_evidence_ids: List[str] = field(default_factory=list)
     safety_reasons: List[str] = field(default_factory=list)
     dimension_details: Dict[str, Dict] = field(default_factory=dict)
+    critical_evidence_ids: list[str] = field(default_factory=list)
 
 
 def _select_effective_schema_version(versions: List[str]) -> str:
@@ -430,6 +431,7 @@ def fuse_with_report(
     highest_risk = RiskLevel.normal
     safety_reasons: List[str] = []
     safety_evidence_ids: List[str] = []
+    critical_evidence_ids: list[str] = []
 
     for ev in in_window_evs:
         sig = extract_signal(ev, cfg)
@@ -464,6 +466,8 @@ def fuse_with_report(
             if sig.safety_reason:
                 safety_reasons.append(f"[{ev.evidence_id}] {sig.safety_reason}")
             safety_evidence_ids.append(ev.evidence_id)
+            if sig.safety_risk == RiskLevel.critical:
+                critical_evidence_ids.append(ev.evidence_id)
 
         if ev.dimension in by_dim:
             by_dim[ev.dimension].append((ev, sig, bd))
@@ -528,6 +532,7 @@ def fuse_with_report(
         schema_warnings=schema_warnings,
         rejected_evidence_ids=rejected_ids,
         safety_reasons=safety_reasons,
+        critical_evidence_ids=critical_evidence_ids,
         dimension_details=dim_details,
     )
 

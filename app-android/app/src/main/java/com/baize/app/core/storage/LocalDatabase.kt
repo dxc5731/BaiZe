@@ -54,6 +54,7 @@ object LocalCacheStore {
     @Volatile private var cachedTendencies: NineTendencyScoresDto = NineTendencyScoresDto()
     @Volatile private var cachedPrivacy: PrivacyConsentDto = PrivacyConsentDto()
     @Volatile private var cachedBreathingLogs: List<BreathingRecordDto>? = null
+    @Volatile private var wearableOwner = ""
     @Volatile private var cachedWearable: WearableHealthSnapshotDto = WearableHealthSnapshotDto()
     @Volatile private var cachedPendingFoods: List<String> = emptyList()
     @Volatile private var cachedRemoteProfile: RemoteProfileDto? = null
@@ -112,7 +113,7 @@ object LocalCacheStore {
             }
             prefs?.get(KEY_WEARABLE_SNAPSHOT)?.let { raw ->
                 runCatching { gson.fromJson(raw, WearableHealthSnapshotDto::class.java) }.getOrNull()?.let {
-                    cachedWearable = it
+                    cachedWearable = if (it.dataSource == "sandbox_demo") it.copy(isDemo = true) else WearableHealthSnapshotDto()
                 }
             }
             prefs?.get(KEY_PENDING_FOODS)?.let { raw ->
@@ -569,6 +570,7 @@ object LocalCacheStore {
     fun loadPrivacyConsent(): PrivacyConsentDto = cachedPrivacy
     fun savePrivacyConsent(consent: PrivacyConsentDto) {
         cachedPrivacy = consent
+        saveWearableSnapshot(applyWearableConsent(cachedWearable))
         ioScope.launch { dataStore?.edit { it[KEY_PRIVACY] = gson.toJson(consent) } }
     }
 
@@ -582,16 +584,24 @@ object LocalCacheStore {
         ioScope.launch { dataStore?.edit { it[KEY_BREATHING_LOGS] = gson.toJson(updated) } }
     }
 
-    fun loadWearableSnapshot(): WearableHealthSnapshotDto {
-        val customBmi = TokenManager.computedBmi()
-        val customWeight = TokenManager.weightKg().toFloatOrNull()
-        return cachedWearable.copy(
-            weightKg = customWeight ?: cachedWearable.weightKg,
-            bmi = customBmi ?: cachedWearable.bmi
-        )
+    private fun applyWearableConsent(snapshot: WearableHealthSnapshotDto): WearableHealthSnapshotDto {
+        var result = snapshot
+        if (!cachedPrivacy.allowWearableSleep) result = result.copy(sleepHours=null, deepSleepHours=null, lightSleepHours=null, awakeCount=null, sleepQualityScore=null)
+        if (!cachedPrivacy.allowWearableHeartStress) result = result.copy(currentHr=null, restingHr=null, stressIndex=null, stressTrend="", rmssd=null, spo2=null)
+        if (!cachedPrivacy.allowWearableStepsBody) result = result.copy(steps=null, activeMinutes=null, weightKg=null, bodyFatPct=null, musclePct=null, bmi=null)
+        return result
     }
 
-    fun saveWearableSnapshot(snapshot: WearableHealthSnapshotDto) {
+    fun loadWearableSnapshot(): WearableHealthSnapshotDto {
+        val snapshot = if (TokenManager.isDemoMode()) {
+            if (cachedWearable.isDemo) cachedWearable else com.baize.app.data.model.DemoSnapshotFactory.createSandboxDemo()
+        } else if (wearableOwner == TokenManager.userId() && !cachedWearable.isDemo) cachedWearable else WearableHealthSnapshotDto()
+        return applyWearableConsent(snapshot)
+    }
+
+    fun saveWearableSnapshot(input: WearableHealthSnapshotDto) {
+        val snapshot = applyWearableConsent(input)
+        wearableOwner = TokenManager.userId()
         cachedWearable = snapshot
         ioScope.launch { dataStore?.edit { it[KEY_WEARABLE_SNAPSHOT] = gson.toJson(snapshot) } }
     }

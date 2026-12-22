@@ -13,7 +13,9 @@ import logging
 import os
 from typing import Any
 
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from anyio import CancelScope
+from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
+from pydantic import ValidationError
 from sqlalchemy import select
 
 from app.infrastructure.database import AsyncSessionLocal
@@ -110,9 +112,43 @@ async def _handle_sensor(device_id: str, payload: dict[str, Any]) -> None:
         await app_gateway.send_to_user(user_id, "poke", {"device_id": device_id})
 
 
-async def _dispatch(device_id: str, message: dict[str, Any]) -> None:
+async def _watch_message(device_id: str, message_type: str, payload: dict):
+    from fastapi.encoders import jsonable_encoder
+
+    from app.api.v1.wearables import submit
+    from app.services.health.contract_v2 import HealthEnvelope
+    from app.services.health.events import bound_owner, handle_action
+    from app.services.health.schemas import WatchAction
+
+    async with AsyncSessionLocal() as db:
+        device = await db.scalar(select(Device).filter_by(device_id=device_id, deleted_at=None))
+        if not device:
+            raise HTTPException(403, "设备不存在")
+        owner = await bound_owner(db, device)
+        if message_type == "sensor.vitals_window":
+            data = HealthEnvelope.model_validate({**payload, "device_id": device_id})
+            result = await submit(db, owner, data)
+            return jsonable_encoder(result.data)
+        return await handle_action(
+            db, owner, payload.get("event_id"), WatchAction.model_validate(payload)
+        )
+
+
+async def _dispatch(device_id: str, message: dict[str, Any]) -> dict | None:
     message_type = message.get("type")
     payload = message.get("payload") or {}
+    if not isinstance(payload, dict):
+        return {"type": "watch.error", "code": 422}
+    if message_type in ("sensor.vitals_window", "watch.popup_action"):
+        try:
+            result = await _watch_message(device_id, message_type, payload)
+            return {"type": "watch.ack", "message_id": message.get("message_id"), "payload": result}
+        except (HTTPException, ValidationError, ValueError) as exc:
+            return {
+                "type": "watch.error",
+                "code": getattr(exc, "status_code", 422),
+                "message_id": message.get("message_id"),
+            }
     command_id = message.get("command_id") or payload.get("command_id")
 
     if message_type == "device.hello":
@@ -164,12 +200,15 @@ async def desk_device_ws(websocket: WebSocket):
                 continue
             if not isinstance(message, dict):
                 continue
-            await _dispatch(device_id, message)
+            response = await _dispatch(device_id, message)
+            if response:
+                await websocket.send_json(response)
     except WebSocketDisconnect:
         logger.info("设备主动断开：device_id=%s", device_id)
     except Exception:
         logger.exception("设备连接异常：device_id=%s", device_id)
     finally:
         device_gateway.unregister(device_id, websocket)
-        await _mark_offline(device_id)
+        with CancelScope(shield=True):
+            await _mark_offline(device_id)
         logger.info("设备连接已清理：device_id=%s", device_id)

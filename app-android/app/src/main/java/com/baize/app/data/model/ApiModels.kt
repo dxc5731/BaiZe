@@ -580,26 +580,87 @@ data class PsychDimensionClueDto(
  * 睡眠 / 心率 / 压力 / 身体(体重体脂BMI) / 运动(步数活动时长) / 每日心情
  */
 data class WearableHealthSnapshotDto(
-    @SerializedName("sleep_hours") val sleepHours: Float = 6.9f,
-    @SerializedName("deep_sleep_hours") val deepSleepHours: Float = 1.8f,
-    @SerializedName("light_sleep_hours") val lightSleepHours: Float = 4.2f,
-    @SerializedName("awake_count") val awakeCount: Int = 1,
-    @SerializedName("sleep_quality_score") val sleepQualityScore: Int = 82,
-    @SerializedName("resting_hr") val restingHr: Int = 66,
-    @SerializedName("current_hr") val currentHr: Int = 74,
-    @SerializedName("stress_index") val stressIndex: Int = 46, // 0~100
-    @SerializedName("stress_trend") val stressTrend: String = "较个人基线回落 8%",
-    @SerializedName("weight_kg") val weightKg: Float = 56.5f,
-    @SerializedName("body_fat_pct") val bodyFatPct: Float = 19.4f,
-    @SerializedName("muscle_pct") val musclePct: Float = 38.6f,
-    @SerializedName("bmi") val bmi: Float = 20.0f,
-    @SerializedName("steps") val steps: Int = 6840,
-    @SerializedName("active_minutes") val activeMinutes: Int = 42,
-    @SerializedName("daily_mood") val dailyMood: String = "平和",
+    @SerializedName("rmssd") val rmssd: Float? = null,
+    @SerializedName("spo2") val spo2: Float? = null,
+    @SerializedName("sleep_hours") val sleepHours: Float? = null,
+    @SerializedName("deep_sleep_hours") val deepSleepHours: Float? = null,
+    @SerializedName("light_sleep_hours") val lightSleepHours: Float? = null,
+    @SerializedName("awake_count") val awakeCount: Int? = null,
+    @SerializedName("sleep_quality_score") val sleepQualityScore: Int? = null,
+    @SerializedName("resting_hr") val restingHr: Int? = null,
+    @SerializedName("current_hr") val currentHr: Int? = null,
+    @SerializedName("stress_index") val stressIndex: Int? = null, // 0~100
+    @SerializedName("stress_trend") val stressTrend: String = "",
+    @SerializedName("weight_kg") val weightKg: Float? = null,
+    @SerializedName("body_fat_pct") val bodyFatPct: Float? = null,
+    @SerializedName("muscle_pct") val musclePct: Float? = null,
+    @SerializedName("bmi") val bmi: Float? = null,
+    @SerializedName("steps") val steps: Int? = null,
+    @SerializedName("active_minutes") val activeMinutes: Int? = null,
+    @SerializedName("daily_mood") val dailyMood: String = "",
     @SerializedName("desk_camera_frame_url") val deskCameraFrameUrl: String? = null,
-    @SerializedName("data_source") val dataSource: String = "sandbox_demo", // oppo_health | desk_sensor | body_scale | sandbox_demo
-    @SerializedName("updated_at") val updatedAt: String = "今日 08:30"
+    @SerializedName("data_source") val dataSource: String = "", // oppo_health | desk_sensor | body_scale | sandbox_demo
+    @SerializedName("updated_at") val updatedAt: String = "",
+    @SerializedName("is_demo") val isDemo: Boolean = false,
+    @SerializedName("measured_at") val measuredAt: String? = null,
+    @SerializedName("quality_by_metric") val qualityByMetric: Map<String, Float> = emptyMap(),
+    @SerializedName("activity_state") val activityState: String = "unknown"
 )
+
+data class HealthFactDto(
+    val id: String, val metric: String, val value: Double, val unit: String, val origin: String,
+    @SerializedName("source_event_id") val sourceEventId: String,
+    @SerializedName("device_id") val deviceId: String,
+    @SerializedName("measured_at") val measuredAt: String
+)
+
+data class HealthResponseDto(
+    @SerializedName("schema_version") val schemaVersion: Int,
+    val target: String, val facts: List<HealthFactDto>, val assessment: Map<String, Any>?,
+    @SerializedName("safety_action") val safetyAction: Map<String, String>?,
+    @SerializedName("degradation_level") val degradationLevel: Int,
+    @SerializedName("confidence_pct") val confidencePct: Double?,
+    @SerializedName("confidence_interval_pct") val confidenceIntervalPct: List<Double>?,
+    @SerializedName("coverage_pct") val coveragePct: Double?,
+    @SerializedName("delta_task") val deltaTask: Double?,
+    @SerializedName("calibration_id") val calibrationId: String?,
+    @SerializedName("descriptive_summary") val descriptiveSummary: Map<String,Any>?,
+    @SerializedName("confidence_status") val confidenceStatus: String,
+    @SerializedName("quality_flags") val qualityFlags: List<Map<String,String?>>,
+    @SerializedName("imputed_flags") val imputedFlags: List<Map<String,String?>>,
+    @SerializedName("missing_reasons") val missingReasons: Map<String,String>,
+    @SerializedName("conflict_status") val conflictStatus: String,
+    @SerializedName("reason_codes") val reasonCodes: List<String>,
+    @SerializedName("evidence_ids") val evidenceIds: List<String>,
+    @SerializedName("measured_at") val measuredAt: String?,
+    @SerializedName("received_at") val receivedAt: String, @SerializedName("as_of") val asOf: String,
+    @SerializedName("valid_until") val validUntil: String?, @SerializedName("policy_version") val policyVersion: String,
+    @SerializedName("is_demo") val isDemo: Boolean
+)
+
+object DemoSnapshotFactory {
+    fun createSandboxDemo() = WearableHealthSnapshotDto(
+        sleepHours = 6.9f,
+        deepSleepHours = 1.8f,
+        lightSleepHours = 4.2f,
+        awakeCount = 1,
+        sleepQualityScore = 82,
+        restingHr = 66,
+        currentHr = 74,
+        stressIndex = 46,
+        stressTrend = "较个人基线回落 8%",
+        weightKg = 56.5f,
+        bodyFatPct = 19.4f,
+        musclePct = 38.6f,
+        bmi = 20.0f,
+        steps = 6840,
+        activeMinutes = 42,
+        dailyMood = "平和",
+        dataSource = "sandbox_demo",
+        updatedAt = "今日 08:30",
+        isDemo = true
+    )
+}
 
 data class BreathingRecordDto(
     val id: String,

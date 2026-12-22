@@ -42,6 +42,8 @@ class AppGatewayService:
         delivered = 0
         failed: list["WebSocket"] = []
         for websocket in connections:
+            if event == "watch.popup" and (websocket.query_params.get("is_demo") == "true") != bool(payload.get("is_demo")):
+                continue
             try:
                 await websocket.send_json(message)
                 delivered += 1

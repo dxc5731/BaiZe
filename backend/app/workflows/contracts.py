@@ -31,7 +31,7 @@ WF3_TIMEOUT_SECONDS = 30
 # ============================================================================
 
 ChannelType = Literal["app", "device"]
-TriggerSource = Literal["chat", "voice_companion", "silent_comfort", "reminder_reply", "hd_capture_followup"]
+TriggerSource = Literal["chat", "voice_companion", "home_voice", "silent_comfort", "reminder_reply", "hd_capture_followup"]
 
 FourSymbol = Literal["qinglong", "zhuque", "baihu", "xuanwu"]
 StarHost = Literal[
@@ -169,6 +169,12 @@ class MultimodalInput(ContractBase):
 # ============================================================================
 
 
+class EventSceneContext(ContractBase):
+    scene: Literal["high_sugar_diet", "late_night_gaming", "academic_checkin", "exercise_checkin", "general_chat"]
+    visual_fact: str = Field(default="", max_length=160)
+    source: Literal["vision", "sample", "metadata", "text", "time"] = "text"
+
+
 class WF1Input(ContractBase):
     """WF1 入参。
 
@@ -195,6 +201,9 @@ class WF1Input(ContractBase):
     device_context: DeviceContext | None = None
     star_context: StarContext | None = None
     portrait_summary: dict[str, Any] | None = None
+    health_context: dict[str, Any] = Field(default_factory=dict)
+    event_scene: EventSceneContext | None = None
+    feedback_history: list[dict[str, Any]] = Field(default_factory=list)
     multimodal: MultimodalInput | None = None
     client_time: datetime | None = None
 

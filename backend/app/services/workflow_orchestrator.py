@@ -83,6 +83,9 @@ class WorkflowOrchestrator:
             return None
         return {"image_urls": image_urls, "is_hd_capture": is_hd_capture}
 
+    async def classify_scene(self, text, images, hints, sample):
+        return await self._workflow.classify_scene(text, images, hints, sample)
+
     async def stream_reply(
         self,
         session: ConversationSession,
@@ -102,6 +105,9 @@ class WorkflowOrchestrator:
         multimodal: dict[str, Any] | None = None,
         attachments: list[dict[str, Any]] | None = None,
         client_time: datetime | None = None,
+        event_scene=None,
+        health_context: dict[str, Any] | None = None,
+        feedback_history: list[dict[str, Any]] | None = None,
     ) -> AsyncIterator[dict[str, Any]]:
         """产出 ``{"event": ..., "data": ...}``，事件名与 B 契约保持一致。"""
         resolved_channel = channel or getattr(session, "source", "app")
@@ -127,6 +133,9 @@ class WorkflowOrchestrator:
                 multimodal=multimodal
                 or self._multimodal_from_attachments(attachments),
                 client_time=client_time or datetime.now(timezone.utc),
+                event_scene=event_scene,
+                health_context=health_context or {},
+                feedback_history=feedback_history or [],
             )
 
             async for event in self._workflow.stream(req):

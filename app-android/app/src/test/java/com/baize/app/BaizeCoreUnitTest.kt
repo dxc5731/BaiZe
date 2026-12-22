@@ -109,7 +109,7 @@ class BaizeCoreUnitTest {
         assertEquals("http://192.168.1.20:8000/api/v1/", TokenManager.normalizeBaseUrl("192.168.1.20:8000"))
         assertEquals("https://baize.example.com/api/v1/", TokenManager.normalizeBaseUrl("https://baize.example.com"))
         assertEquals("https://baize.example.com/api/v1/", TokenManager.normalizeBaseUrl("https://baize.example.com/api/v1/"))
-        assertNotNull(TokenManager.computedBmi())
+        org.junit.Assert.assertNull(TokenManager.computedBmi())
         assertEquals("loli", TokenManager.normalizeVoiceId("warm_jade"))
         assertEquals("shota", TokenManager.normalizeVoiceId("shota"))
         assertEquals("soft_loli", TokenManager.normalizeVoiceId("soft_loli"))

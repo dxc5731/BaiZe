@@ -1665,11 +1665,10 @@ class ConversationRepository(
             .takeIf { !it.isNaN() }
             ?.toFloat()
         val wearable = LocalCacheStore.loadWearableSnapshot()
-        val avgHr = if (wearable.dataSource != "sandbox_demo" && wearable.restingHr > 0) {
-            wearable.restingHr.toFloat()
-        } else {
-            BaizeRealtimeClient.deviceTelemetry.value.heartRateBpm?.takeIf { it > 0 }?.toFloat()
-        }
+        val avgHr = wearable.restingHr?.takeIf {
+            !wearable.isDemo && wearable.dataSource.isNotBlank() && wearable.measuredAt != null &&
+                (wearable.qualityByMetric["resting_hr"] ?: return@takeIf false) >= 0.5f && it > 0
+        }?.toFloat()
         if (lateNightCount == 0 && avgDrop == null && avgHr == null) return null
         return RhythmStatsInputDto(
             lateNightSessions7d = lateNightCount,

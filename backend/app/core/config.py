@@ -12,6 +12,7 @@ class Settings(BaseSettings):
 
     database_url: str = "sqlite+aiosqlite:///./baize.db"
     auto_create_tables: bool = False
+    health_calibration_path: str | None = None
 
     # 生产可用 SECRET_KEY，兼容历史 JWT_SECRET；两者都未配置时回落开发默认值
     jwt_secret: str = Field(

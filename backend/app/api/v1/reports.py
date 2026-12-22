@@ -7,10 +7,13 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import TypeAdapter, ValidationError
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_db
+from app.models import BodyMeasurement, InterventionEvent, PhysioDailySummary, PhysioSegment
+from app.services.health.store import HealthStore, demo_mode
+from app.workflows.extended_contracts import WF6BiometricSummary
 from app.models.base import ConversationSession, Report, Star, User, UserConfig, UserProfile
 from app.schemas.common import ApiResponse
 from app.schemas.report import ReportCreateRequest, ReportListItem, ReportOut
@@ -105,6 +108,48 @@ def _to_list_item(row: Report) -> ReportListItem:
     return item
 
 
+async def _biometrics(db, uid, demo, start, end):
+    store = HealthStore(db, uid, demo)
+    low, high = (
+        await db.execute(
+            select(func.min(PhysioSegment.hr_median), func.max(PhysioSegment.hr_median))
+            .filter_by(**store.scope, deleted_at=None, activity_state="rest")
+            .where(PhysioSegment.start_ts.between(start, end), PhysioSegment.signal_quality_avg >= 0.5)
+        )
+    ).one()
+    count, drop = (
+        await db.execute(
+            select(func.count(InterventionEvent.decision_id), func.avg(InterventionEvent.hr_delta_bpm))
+            .filter_by(
+                **store.scope, deleted_at=None, status="completed", action_card_code="AC-BREATHE-60S"
+            )
+            .where(InterventionEvent.evaluated_at.between(start, end))
+        )
+    ).one()
+    days = list(
+        await db.scalars(
+            store.query(PhysioDailySummary)
+            .where(PhysioDailySummary.wake_at.between(start, end))
+            .order_by(PhysioDailySummary.wake_at)
+        )
+    )
+    trend, _ = await store.body(end)
+    if low is None and not count and not days and not trend:
+        return None
+    return WF6BiometricSummary(
+        is_demo=demo,
+        resting_hr_min_bpm=round(low) if low else None,
+        resting_hr_max_bpm=round(high) if high else None,
+        breathing_sessions_count=count,
+        avg_hr_drop_after_breathing_bpm=drop,
+        observed_sleep_days=len(days),
+        requested_days=(end.astimezone(CN_TZ).date()-start.astimezone(CN_TZ).date()).days+1,
+        avg_sleep_min=sum(d.sleep_min for d in days)/len(days) if len(days)==(end.astimezone(CN_TZ).date()-start.astimezone(CN_TZ).date()).days+1 else None,
+        rolling_debt_min=days[-1].rolling_debt_min if days else None,
+        delta_14d_kg=trend.delta_14d_kg if trend else None,
+    )
+
+
 async def _build_wf6_input(
     db: AsyncSession,
     *,
@@ -112,8 +157,10 @@ async def _build_wf6_input(
     style: str,
     period_start: date,
     period_end: date,
+    is_demo: bool | None = None,
 ) -> WF6Input:
     start_utc, end_utc = _period_bounds(period_start, period_end)
+    demo = await demo_mode(db, user_id, is_demo)
 
     star_cond = or_(
         and_(
@@ -128,33 +175,52 @@ async def _build_wf6_input(
         ),
     )
     star_rows = (
-        await db.execute(
-            select(Star)
-            .where(Star.user_id == user_id, Star.deleted_at.is_(None), star_cond)
-            .order_by(Star.created_at.asc())
+        (
+            await db.execute(
+                select(Star)
+                .where(Star.user_id == user_id, Star.deleted_at.is_(None), Star.is_demo == demo, star_cond)
+                .order_by(Star.created_at.asc())
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     stars = [record for star in star_rows if (record := _star_record(star)) is not None]
 
     session_times = (
-        await db.execute(
-            select(ConversationSession.created_at).where(
-                ConversationSession.user_id == user_id,
-                ConversationSession.deleted_at.is_(None),
-                ConversationSession.created_at >= start_utc,
-                ConversationSession.created_at <= end_utc,
+        (
+            await db.execute(
+                select(ConversationSession.created_at).where(
+                    ConversationSession.user_id == user_id,
+                    ConversationSession.deleted_at.is_(None),
+                    ConversationSession.created_at >= start_utc,
+                    ConversationSession.created_at <= end_utc,
+                )
             )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     late_night_sessions = 0
     for value in session_times:
         local_hour = _as_aware_utc(value).astimezone(CN_TZ).hour
         if local_hour >= 23 or local_hour < 6:
             late_night_sessions += 1
 
-    profile = await db.get(UserProfile, user_id)
+    profile = None if demo else await db.get(UserProfile, user_id)
     config = await db.get(UserConfig, user_id)
 
+    biometrics = await _biometrics(db, user_id, demo, start_utc, end_utc)
+    local_only = False
+    if biometrics and not demo:
+        for table in (PhysioSegment, PhysioDailySummary, BodyMeasurement, InterventionEvent):
+            if await db.scalar(
+                select(table.user_id)
+                .filter_by(user_id=user_id, is_demo=False, consent_scope="local_only", deleted_at=None)
+                .limit(1)
+            ):
+                local_only = True
+                break
     return WF6Input(
         request_id=str(uuid.uuid4()),
         user_id=user_id,
@@ -166,7 +232,8 @@ async def _build_wf6_input(
         nine_dimensions_summary=None,
         late_night_sessions=late_night_sessions,
         total_sessions=len(session_times),
-        biometrics=None,
+        biometrics=biometrics,
+        local_only=local_only,
         config=_config_snapshot(config),  # type: ignore[arg-type]
         client_time=datetime.now(timezone.utc),
     )
@@ -178,12 +245,14 @@ async def create_report(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    demo = await demo_mode(db, current_user.id, payload.is_demo)
     wf_input = await _build_wf6_input(
         db,
         user_id=current_user.id,
         style=payload.style,
         period_start=payload.period_start,
         period_end=payload.period_end,
+        is_demo=demo,
     )
 
     try:
@@ -217,6 +286,14 @@ async def create_report(
             generated_at=datetime.now(timezone.utc),
         )
 
+    row.is_demo = demo
+    if wf_input.biometrics:
+        target = "medical_data" if payload.style == "medical_reference" else "guofeng_data"
+        setattr(
+            row,
+            target,
+            {**(getattr(row, target) or {}), "biometrics": wf_input.biometrics.model_dump(mode="json")},
+        )
     db.add(row)
     await db.commit()
     await db.refresh(row)
@@ -225,6 +302,7 @@ async def create_report(
 
 @router.get("", response_model=ApiResponse[list[ReportListItem]])
 async def list_reports(
+    is_demo: bool=False,
     period_start: date | None = Query(default=None),
     period_end: date | None = Query(default=None),
     style: str | None = Query(default=None),
@@ -234,6 +312,7 @@ async def list_reports(
 ):
     stmt = select(Report).where(
         Report.user_id == current_user.id,
+        Report.is_demo == is_demo,
         Report.deleted_at.is_(None),
     )
     # 周期过滤采用“与查询区间有交集”，便于拿到跨边界报告
@@ -252,10 +331,11 @@ async def list_reports(
 @router.get("/{report_id}", response_model=ApiResponse[ReportOut])
 async def get_report(
     report_id: str,
+    is_demo: bool=False,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     row = await db.get(Report, report_id)
-    if row is None or row.user_id != current_user.id or row.deleted_at is not None:
+    if row is None or row.user_id != current_user.id or row.deleted_at is not None or row.is_demo != is_demo:
         raise HTTPException(status_code=404, detail="报告不存在")
     return ApiResponse(data=_to_out(row))

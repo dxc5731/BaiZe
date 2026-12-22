@@ -261,7 +261,11 @@ def _extract_d2(ev: Evidence, cfg: FusionConfig) -> ExtractedSignal:
     # 1. 心率负荷（兼容 hr / heart_rate）
     hr = _as_float(val.get("hr") if "hr" in val else val.get("heart_rate"))
     if hr is not None:
-        s_hr = clip((hr - p.hr_rest) / max(1.0, p.hr_high - p.hr_rest), 0.0, 1.0)
+        rest = _as_float(val.get("personal_hr_rest")) or p.hr_rest
+        high = _as_float(val.get("personal_hr_high")) or p.hr_high
+        if not (0 < rest < high and math.isfinite(high)):
+            rest, high = p.hr_rest, p.hr_high
+        s_hr = clip((hr - rest) / max(1.0, high - rest), 0.0, 1.0)
         sig.components["hr_load"] = s_hr
         weighted_sum += p.w_hr * s_hr
         weight_total += p.w_hr

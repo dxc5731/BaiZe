@@ -271,15 +271,17 @@ class AsyncLLMClient:
         temperature: float | None = 0.2,
         max_tokens: int = 1500,
         timeout_seconds: float = 25.0,
+        require_vision: bool = False,
     ) -> tuple[dict[str, Any], str]:
         """调用主备模型返回严格 JSON 对象，返回 ``(parsed_dict, model_used)``。"""
-        if not self._providers:
+        providers = self._vision_providers if require_vision else self._providers
+        if not providers:
             raise LLMError("llm_failed", "未配置任何大模型 API Key", retryable=False)
 
         last_err: LLMError | None = None
-        secrets = tuple(p.api_key for p in self._providers)
+        secrets = tuple(p.api_key for p in providers)
 
-        for endpoint in self._providers:
+        for endpoint in providers:
             url = endpoint.base_url.rstrip("/") + "/chat/completions"
             body = self._build_body(
                 endpoint,

@@ -553,14 +553,14 @@ fun LingjingDeviceHubScreen(
             ) {
                 WatchMetricTile(
                     label = "睡眠时长",
-                    primaryValue = "${wearable.sleepHours} 小时",
-                    secondaryValue = "深睡 ${wearable.deepSleepHours} 小时",
+                    primaryValue = "${wearable.sleepHours ?: "—"} 小时",
+                    secondaryValue = "深睡 ${wearable.deepSleepHours ?: "—"} 小时",
                     modifier = Modifier.weight(1f)
                 )
                 WatchMetricTile(
                     label = "静息心率",
-                    primaryValue = "${wearable.restingHr} 次/分",
-                    secondaryValue = "当前 ${wearable.currentHr} 次/分",
+                    primaryValue = "${wearable.restingHr ?: "—"} 次/分",
+                    secondaryValue = "当前 ${wearable.currentHr ?: "—"} 次/分",
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -573,14 +573,14 @@ fun LingjingDeviceHubScreen(
             ) {
                 WatchMetricTile(
                     label = "压力指数",
-                    primaryValue = "${wearable.stressIndex}",
-                    secondaryValue = "状态平稳",
+                    primaryValue = "${wearable.stressIndex ?: "—"}",
+                    secondaryValue = if (wearable.stressIndex == null) "暂无测量" else "设备记录",
                     modifier = Modifier.weight(1f)
                 )
                 WatchMetricTile(
                     label = "今日步数",
-                    primaryValue = "${wearable.steps} 步",
-                    secondaryValue = "活动 ${wearable.activeMinutes} 分钟",
+                    primaryValue = "${wearable.steps ?: "—"} 步",
+                    secondaryValue = "活动 ${wearable.activeMinutes ?: "—"} 分钟",
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -671,7 +671,7 @@ fun LingjingDeviceHubScreen(
             ) {
                 WatchMetricTile(
                     label = "体重",
-                    primaryValue = "${String.format(Locale.CHINA, "%.1f", liveWeightFloat)} kg",
+                    primaryValue = "${liveWeightFloat?.let { String.format(Locale.CHINA, "%.1f", it) } ?: "—"} kg",
                     secondaryValue = when {
                         liveWeightStr.toFloatOrNull() != null -> "手动填写"
                         wearable.dataSource == "sandbox_demo" -> "示例数据"
@@ -681,8 +681,8 @@ fun LingjingDeviceHubScreen(
                 )
                 WatchMetricTile(
                     label = "BMI",
-                    primaryValue = String.format(Locale.CHINA, "%.1f", liveBmiFloat),
-                    secondaryValue = bmiShortStatusLabel(liveBmiFloat),
+                    primaryValue = liveBmiFloat?.let { String.format(Locale.CHINA, "%.1f", it) } ?: "—",
+                    secondaryValue = liveBmiFloat?.let(::bmiShortStatusLabel) ?: "暂无测量",
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -695,14 +695,14 @@ fun LingjingDeviceHubScreen(
             ) {
                 WatchMetricTile(
                     label = "体脂率",
-                    primaryValue = "${String.format(Locale.CHINA, "%.1f", wearable.bodyFatPct)} %",
-                    secondaryValue = "体脂均衡",
+                    primaryValue = "${wearable.bodyFatPct?.let { String.format(Locale.CHINA, "%.1f", it) } ?: "—"} %",
+                    secondaryValue = if (wearable.bodyFatPct == null) "暂无测量" else "设备记录",
                     modifier = Modifier.weight(1f)
                 )
                 WatchMetricTile(
                     label = "骨骼肌率",
-                    primaryValue = "${String.format(Locale.CHINA, "%.1f", wearable.musclePct)} %",
-                    secondaryValue = "肌力稳健",
+                    primaryValue = "${wearable.musclePct?.let { String.format(Locale.CHINA, "%.1f", it) } ?: "—"} %",
+                    secondaryValue = if (wearable.musclePct == null) "暂无测量" else "设备记录",
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -1154,23 +1154,24 @@ private fun CameraStatusMicroTag(
 
 @Composable
 private fun WeightCalibrateDialog(
-    currentWeightKg: Float,
+    currentWeightKg: Float?,
     onConfirmWeight: (Float) -> Unit,
     onDismiss: () -> Unit
 ) {
     var weightInput by remember(currentWeightKg) {
-        mutableStateOf(String.format(Locale.CHINA, "%.1f", currentWeightKg))
+        mutableStateOf(currentWeightKg?.let { String.format(Locale.CHINA, "%.1f", it) }.orEmpty())
     }
 
     fun stepWeight(delta: Float) {
-        val base = weightInput.toFloatOrNull() ?: currentWeightKg
+        val base = weightInput.toFloatOrNull() ?: return
         val next = ((base + delta) * 10f).roundToInt() / 10f
         weightInput = String.format(Locale.CHINA, "%.1f", next.coerceIn(25f, 220f))
     }
 
-    val previewWeight = weightInput.toFloatOrNull()?.coerceIn(25f, 220f) ?: currentWeightKg
-    val heightCmFloat = remember { TokenManager.heightCm().toFloatOrNull()?.takeIf { it in 60f..250f } ?: 168f }
+    val previewWeight = weightInput.toFloatOrNull()?.takeIf { it in 25f..220f }
+    val heightCmFloat = remember { TokenManager.heightCm().toFloatOrNull()?.takeIf { it in 60f..250f } }
     val previewBmi = remember(previewWeight, heightCmFloat) {
+        if (heightCmFloat == null || previewWeight == null) return@remember null
         val hm = heightCmFloat / 100f
         ((previewWeight / (hm * hm)) * 10f).roundToInt() / 10f
     }
@@ -1266,7 +1267,7 @@ private fun WeightCalibrateDialog(
             Spacer(Modifier.height(10.dp))
 
             Text(
-                text = "当前 BMI $previewBmi · ${bmiShortStatusLabel(previewBmi)}",
+                text = previewBmi?.let { "当前 BMI $it · ${bmiShortStatusLabel(it)}" } ?: "暂无 BMI",
                 fontSize = 12.sp,
                 color = BaizeColors.InkMuted,
                 fontFamily = FontFamily.SansSerif
@@ -1283,7 +1284,7 @@ private fun WeightCalibrateDialog(
                         .height(34.dp)
                         .clip(RoundedCornerShape(999.dp))
                         .background(SoftSlateAccent)
-                        .clickable { onConfirmWeight(previewWeight) }
+                        .clickable(enabled = previewWeight != null) { previewWeight?.let(onConfirmWeight) }
                         .padding(horizontal = 18.dp),
                     contentAlignment = Alignment.Center
                 ) {

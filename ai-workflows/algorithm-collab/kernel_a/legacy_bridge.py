@@ -139,6 +139,7 @@ def nine_dim_to_evidences(
     - depressed_mood        → d1（情绪感受）
     - anhedonia             → d6（兴趣与投入，快感缺失反向）
     - sleep_disorder        → d3（睡眠与节律）
+    - appetite_change       → d5（饮食情境）
     - fatigue / psychomotor → d4（精力与疲劳）
     - concentration_problem → d4（脑疲劳/精力辅助）
     - guilt_worthlessness   → d1（情绪负向辅助）
@@ -151,6 +152,7 @@ def nine_dim_to_evidences(
         "depressed_mood": (Dim.d1, "nine_dim_mood", 0.72),
         "guilt_worthlessness": (Dim.d1, "nine_dim_mood", 0.60),
         "sleep_disorder": (Dim.d3, "nine_dim_sleep", 0.70),
+        "appetite_change": (Dim.d5, "nine_dim_appetite", 0.65),
         "fatigue": (Dim.d4, "nine_dim_fatigue", 0.72),
         "psychomotor_change": (Dim.d4, "nine_dim_fatigue", 0.58),
         "concentration_problem": (Dim.d4, "nine_dim_fatigue", 0.55),
@@ -213,7 +215,8 @@ def nine_dim_to_evidences(
                 type=ev_type,
                 dimension=target_dim,
                 claim=claim or f"九维证据化检出 {dim_key}（severity={sev:.2f}）",
-                value={"severity": round(sev, 3), "legacy_dim": dim_key, "support_role": role},
+                value={"severity": round(sev, 3), "legacy_dim": dim_key, "support_role": role,
+                       **({"intent": "diet_context"} if dim_key == "appetite_change" else {})},
                 confidence=conf if conf is not None else default_conf,
                 ref=ref,
                 consent_scope=ConsentScope.full,

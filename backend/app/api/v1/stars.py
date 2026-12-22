@@ -47,7 +47,7 @@ async def list_stars(
     user=Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    stmt = select(Star).where(Star.user_id == user.id, Star.deleted_at.is_(None))
+    stmt = select(Star).where(Star.user_id == user.id, Star.deleted_at.is_(None), Star.is_demo.is_(False))
     if four_symbol:
         stmt = stmt.where(Star.four_symbol == four_symbol)
     if color:

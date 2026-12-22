@@ -7,6 +7,7 @@ ReportStyle = Literal["medical_reference", "guofeng_scroll"]
 
 
 class ReportCreateRequest(BaseModel):
+    is_demo: bool | None = None
     style: ReportStyle = "medical_reference"
     period_start: date
     period_end: date
@@ -19,6 +20,7 @@ class ReportCreateRequest(BaseModel):
 
 
 class ReportOut(BaseModel):
+    is_demo: bool = False
     model_config = ConfigDict(from_attributes=True)
 
     id: str
@@ -38,6 +40,7 @@ class ReportOut(BaseModel):
 
 
 class ReportListItem(BaseModel):
+    is_demo: bool = False
     model_config = ConfigDict(from_attributes=True)
 
     id: str

@@ -1,0 +1,34 @@
+{
+  "code": 0,
+  "data": {
+    "event_id": "819d706d-8b58-5f68-8204-3089a9d94c10",
+    "popup_payload": {
+      "popup_id": "819d706d-8b58-5f68-8204-3089a9d94c10",
+      "fullscreen": true,
+      "priority": "normal",
+      "vibrate_mode": "gentle_double",
+      "star_color_hex": "#D9822B",
+      "top_status_line": "14d +1.8kg | 控糖期",
+      "title": "甜食浅尝提醒",
+      "primary_text": "刚看你晒了奶茶蛋糕，近两周体重涨了1.8kg，控糖期浅尝几口解馋就好。",
+      "scroll_detail_text": "[演示数据]识别高糖饮食图文，关联14天体重+1.8kg与体检控糖记忆。",
+      "buttons": [
+        {
+          "button_id": "acknowledge",
+          "label": "记下了",
+          "role": "primary",
+          "action": "acknowledge"
+        },
+        {
+          "button_id": "snooze",
+          "label": "稍后",
+          "role": "secondary",
+          "action": "snooze"
+        }
+      ],
+      "breathing_guide": null
+    },
+    "is_demo": true
+  },
+  "msg": ""
+}

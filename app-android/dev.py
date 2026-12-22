@@ -29,6 +29,7 @@ LOCAL_NETWORKS = tuple(ipaddress.IPv4Network(block) for block in (
 
 
 def hotspot_ip(value):
+    candidates = []
     if value == "auto" and os.name == "nt":
         query = (
             "Get-NetIPConfiguration | Where-Object { $_.NetAdapter.HardwareInterface "
@@ -44,14 +45,19 @@ def hotspot_ip(value):
             candidates = result.stdout.split()
         except (OSError, subprocess.SubprocessError):
             candidates = []
-    elif value == "auto":
+    if value == "auto" and not candidates:
         try:
             with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as route:
                 route.connect(("192.0.2.1", 80))
                 candidates = [route.getsockname()[0]]
         except OSError:
             candidates = []
-    else:
+        try:
+            addresses = socket.gethostbyname_ex(socket.gethostname())[2]
+            candidates.extend(sorted(addresses, key=lambda ip: ip.endswith(".1")))
+        except OSError:
+            pass
+    elif value != "auto":
         candidates = [value]
 
     for candidate in candidates:
@@ -130,6 +136,8 @@ def serve(host, port, phone_ip):
             raise RuntimeError(f"Port {port} is occupied. Stop the other server or pass --port <number>.") from error
 
     python, env = prepare_backend()
+    if phone_ip:
+        env["BAIZE_LAN_IP"] = phone_ip
     process = subprocess.Popen(
         [str(python), "-m", "uvicorn", "app.main:app", "--host", host, "--port", str(port)],
         cwd=BACKEND, env=env,
@@ -145,10 +153,11 @@ def serve(host, port, phone_ip):
         else:
             raise RuntimeError("The backend did not start. Check the log above.")
 
-        print(f"\nAndroid emulator: http://10.0.2.2:{port}", flush=True)
+        print(f"\nLocal browser: http://127.0.0.1:{port}/demo/watch-stage", flush=True)
+        print(f"Android emulator: http://10.0.2.2:{port}", flush=True)
         if phone_ip:
             check_backend(f"http://{phone_ip}:{port}")
-            print(f"Phone on the same hotspot: http://{phone_ip}:{port}", flush=True)
+            print(f"LAN device: http://{phone_ip}:{port}/demo/watch-stage", flush=True)
         print("Open BaiZe > Backend address. Keep this terminal open. Ctrl+C stops the backend.", flush=True)
         return process.wait()
     finally:
@@ -162,6 +171,7 @@ def main():
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--hotspot", metavar="IP", nargs="?", const="auto", help="also serve phones on the same hotspot")
     modes.add_argument("--check", metavar="URL", help="check an existing backend without starting a server")
+    modes.add_argument("--host", choices=["127.0.0.1", "0.0.0.0"], help="use 0.0.0.0 for LAN hardware")
     parser.add_argument("--port", type=int, default=8000, help="local backend port (default: 8000)")
     args = parser.parse_args()
     if not 1 <= args.port <= 65535:
@@ -172,7 +182,10 @@ def main():
             print(f"BaiZe connection OK: {base}/api/v1/")
             return 0
         phone_ip = hotspot_ip(args.hotspot) if args.hotspot else None
-        return serve("0.0.0.0" if phone_ip else "127.0.0.1", args.port, phone_ip)
+        host = args.host or ("0.0.0.0" if phone_ip else "127.0.0.1")
+        if host == "0.0.0.0" and not phone_ip:
+            phone_ip = hotspot_ip("auto")
+        return serve(host, args.port, phone_ip)
     except KeyboardInterrupt:
         return 0
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:

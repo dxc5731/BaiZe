@@ -26,6 +26,9 @@ from app.models.base import (
 from app.schemas.common import ApiResponse
 from app.schemas.message import MessageOut, SendMessageRequest
 from app.services.device_gateway import device_gateway
+from app.services.health.context import HealthContextAssembler, prepare_images
+from app.services.health.store import demo_mode
+from app.workflows.safety import assess_safety
 from app.services.workflow_orchestrator import orchestrator
 from app.workflows import MemoryItem, WF1SideEffect
 
@@ -178,6 +181,7 @@ async def _persist_memory_updates(
         exists = await db.scalar(
             select(Memory.id).where(
                 Memory.user_id == user_id,
+                Memory.is_demo.is_(False),
                 Memory.type == item.type,
                 Memory.content == item.content,
                 Memory.deleted_at.is_(None),
@@ -250,9 +254,11 @@ async def send_message(
         raise HTTPException(status_code=400, detail="会话已结束，请新建会话")
 
     # 取历史消息（不含本次输入），交给编排层作为上下文
+    guest = payload.is_guest or session.source == "guest"
+    demo = False if guest else await demo_mode(db, current_user.id, payload.is_demo)
     history_rows = await db.execute(
         select(Message)
-        .where(Message.session_id == session_id)
+        .where(Message.session_id == session_id, Message.is_demo == demo, Message.deleted_at.is_(None))
         .order_by(Message.created_at.desc())
         .limit(20)
     )
@@ -269,21 +275,49 @@ async def send_message(
     # WF1 上下文：配置 / 长期记忆 / 引星 / 画像 / 设备（全部只读组装，B 侧无状态）
     config_row = await db.get(UserConfig, current_user.id)
     memory_rows = (
-        await db.execute(
-            select(Memory)
-            .where(Memory.user_id == current_user.id, Memory.status == "active")
-            .order_by(Memory.importance.desc())
-            .limit(20)
+        (
+            await db.execute(
+                select(Memory)
+                .where(
+                    Memory.user_id == current_user.id,
+                    Memory.status == "active",
+                    Memory.is_demo == demo,
+                    Memory.deleted_at.is_(None),
+                )
+                .order_by(Memory.importance.desc())
+                .limit(20)
+            )
         )
-    ).scalars().all()
-    star_row = (
-        await db.get(Star, session.source_star_id) if session.source_star_id else None
+        .scalars()
+        .all()
     )
-    profile_row = await db.get(UserProfile, current_user.id)
-    device_hw_id, device_context = await _resolve_device_context(
-        db, session, payload.device_context
-    )
+    star_row = await db.get(Star, session.source_star_id) if session.source_star_id else None
+    if star_row and (
+        star_row.is_demo != demo or star_row.user_id != current_user.id or star_row.deleted_at
+    ):
+        star_row = None
+    profile_row = None if demo else await db.get(UserProfile, current_user.id)
+    device_hw_id, device_context = await _resolve_device_context(db, session, payload.device_context)
 
+    multimodal, hints, sample = await prepare_images(
+        db, current_user.id, payload.attachments, payload.multimodal
+    )
+    scene, context, feedback = None, {}, []
+    client_time = payload.client_time
+    if guest:
+        device_context = None
+        history = []
+        memory_rows = []
+        star_row = profile_row = config_row = None
+    elif payload.trigger_source in (None, "chat", "voice_companion", "home_voice") and not assess_safety(payload.content).intercepted:
+        scene = await orchestrator.classify_scene(payload.content, multimodal["image_urls"], hints, sample)
+        assembler = HealthContextAssembler(db, current_user.id, demo)
+        if payload.device_context:
+            device_context = {"device_id": "watch", **(device_context or {}), **payload.device_context}
+        scene, context, device_context, client_time = await assembler.assemble(
+            scene, client_time, device_context, question=payload.content
+        )
+        feedback = await assembler.feedback()
     channel = payload.channel
     if channel is None:
         if device_context and device_context.get("online"):
@@ -293,6 +327,7 @@ async def send_message(
 
     # 保存用户消息
     user_message = Message(
+        is_demo=demo,
         session_id=session_id,
         user_id=current_user.id,
         role="user",
@@ -320,16 +355,19 @@ async def send_message(
             history,
             user_id=current_user.id,
             channel=channel,
-            is_guest=payload.is_guest,
+            is_guest=guest,
             trigger_source=payload.trigger_source,
             memories=_memory_snapshots(list(memory_rows)),
             config=_config_snapshot(config_row),
             device_context=device_context,
             star_context=_star_snapshot(star_row),
             portrait_summary=_portrait_snapshot(profile_row),
-            multimodal=payload.multimodal,
+            multimodal=multimodal,
             attachments=payload.attachments,
-            client_time=payload.client_time,
+            client_time=client_time,
+            event_scene=scene,
+            health_context=context,
+            feedback_history=feedback,
         ):
             event = item.get("event")
             data = item.get("data") or {}
@@ -362,11 +400,30 @@ async def send_message(
                 yield sse_event(str(event), data)
 
         final_text = "".join(full_chunks)
+        if scene and (scene.scene != "general_chat" or context.get("overview") or payload.trigger_source == "home_voice"):
+            response_meta["event_scene"] = scene.model_dump()
+            response_meta["health_basis"] = {
+                "is_demo": demo,
+                "breathing": context.get("breathing"),
+                "efforts": context.get("efforts", []),
+                "current": context.get("live"),
+                "sleep": context.get("sleep"),
+                "body_trend": context.get("body_trend"),
+                "facts": context["facts"],
+                "observed_facts":context.get("observed_facts",[]),
+                "memory_ids": context["memory_ids"],
+                "segment_id": context.get("segment_id"),
+                "baseline_id": context.get("baseline_id"),
+                "evidence_ids": [
+                    ev["evidence_id"] for ev in context["evidences"] + context.get("weekly", [])
+                ],
+            }
 
         # 全部内容推送完毕后再落库；error 为不可恢复中断，不落半截助手消息
         if not had_error:
             async with AsyncSessionLocal() as session_db:
                 assistant_message = Message(
+                    is_demo=demo,
                     id=assistant_id,
                     session_id=session_id,
                     user_id=current_user.id,
@@ -379,11 +436,11 @@ async def send_message(
                     session_db,
                     current_user.id,
                     response_meta.get("memory_updates") or [],
-                    is_guest=payload.is_guest,
+                    is_guest=guest or demo,
                 )
                 await _apply_side_effects(
                     session_db,
-                    response_meta.get("side_effects") or [],
+                    [] if demo or guest else response_meta.get("side_effects") or [],
                     user_id=current_user.id,
                     device_db_id=session.device_id,
                     session_id=session_id,
@@ -411,7 +468,7 @@ async def get_messages(
     if session is None or session.user_id != current_user.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="会话不存在")
     result = await db.execute(
-        select(Message).where(Message.session_id == session_id).order_by(Message.created_at.asc())
+        select(Message).where(Message.session_id == session_id, Message.deleted_at.is_(None)).order_by(Message.created_at.asc())
     )
     messages = result.scalars().all()
     return ApiResponse(data=[MessageOut.model_validate(m) for m in messages])

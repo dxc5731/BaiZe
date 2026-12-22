@@ -224,7 +224,7 @@ async def trigger_profile(
     memory_rows = (
         await db.execute(
             select(Memory)
-            .where(Memory.user_id == user.id, Memory.status == "active")
+            .where(Memory.user_id == user.id, Memory.status == "active", Memory.is_demo.is_(False))
             .order_by(Memory.importance.desc())
             .limit(_MAX_MEMORIES)
         )
@@ -232,7 +232,7 @@ async def trigger_profile(
     star_rows = (
         await db.execute(
             select(Star)
-            .where(Star.user_id == user.id, Star.deleted_at.is_(None))
+            .where(Star.user_id == user.id, Star.deleted_at.is_(None), Star.is_demo.is_(False))
             .order_by(Star.created_at.desc())
             .limit(_MAX_RECENT_STARS)
         )

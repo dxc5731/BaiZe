@@ -5,13 +5,12 @@ from __future__ import annotations
 import json
 from datetime import datetime, timezone
 from functools import lru_cache
-from pathlib import Path
 from typing import Any
 
+from app.workflows.algorithm_path import workflows_root
 from app.workflows.contracts import ConstitutionKey, FourSymbol, StarColor, StarHost
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
-AI_WORKFLOWS_DIR = REPO_ROOT / "ai-workflows"
+AI_WORKFLOWS_DIR = workflows_root(__file__)
 PROMPTS_DIR = AI_WORKFLOWS_DIR / "prompts"
 KNOWLEDGE_DIR = AI_WORKFLOWS_DIR / "seeds" / "knowledge"
 ACTIONS_DIR = AI_WORKFLOWS_DIR / "seeds" / "actions"
@@ -84,8 +83,8 @@ def load_knowledge_json(filename: str) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-@lru_cache(maxsize=1)
-def load_action_cards() -> list[dict[str, Any]]:
+@lru_cache(maxsize=2)
+def load_action_cards(*, include_watch: bool = False) -> list[dict[str, Any]]:
     if not ACTIONS_DIR.is_dir():
         return []
     cards: list[dict[str, Any]] = []
@@ -95,7 +94,10 @@ def load_action_cards() -> list[dict[str, Any]]:
             cards.extend(c for c in data if isinstance(c, dict))
         elif isinstance(data, dict):
             cards.append(data)
-    return cards
+    # WF1 普通对话不推荐仅供手表本地渲染的微动作。
+    if include_watch:
+        return cards
+    return [card for card in cards if card.get("code") != "AC-BREATHE-60S"]
 
 
 def get_valid_action_codes() -> set[str]:
@@ -150,11 +152,11 @@ def match_action_card(
         res = fb.get("result")
         if not code:
             continue
-        if res == "better":
+        if res in {"better", "helpful"}:
             feedback_weights[code] = feedback_weights.get(code, 0.0) + 0.6
         elif res == "done":
             feedback_weights[code] = feedback_weights.get(code, 0.0) + 0.2
-        elif res == "skipped":
+        elif res in {"skipped", "unwell", "no_effect"}:
             feedback_weights[code] = feedback_weights.get(code, 0.0) - 0.5
 
     best_card: dict[str, Any] | None = None

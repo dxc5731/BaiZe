@@ -5,6 +5,8 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from app.api.watch_stage import router as stage_router, ASSETS
 
 from app.api.v1.router import router as api_router
 from app.api.v1.uploads import static_router
@@ -79,3 +81,5 @@ async def health():
 
 
 app.include_router(api_router, prefix=settings.api_prefix)
+app.include_router(stage_router)
+app.mount("/demo/watch-assets", StaticFiles(directory=ASSETS.parents[1]), name="watch-assets")

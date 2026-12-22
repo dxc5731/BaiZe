@@ -11,6 +11,17 @@
     "risk_level": "low"
   },
   {
+    "code": "AC-BREATHE-60S",
+    "state_label": "静息紧绷",
+    "timing": "此刻 · 手表专用",
+    "duration": "60 秒",
+    "method": "坐稳放松，吸气4秒，屏息2秒，慢呼4秒。按舒适节奏重复6次。",
+    "contraindication": "感到头晕、胸闷或呼吸不适时立即停止，恢复自然呼吸。",
+    "source_ref": "白泽手表一分钟节律呼吸指引",
+    "category": "exercise",
+    "risk_level": "low"
+  },
+  {
     "code": "AC-ACU-NEIGUAN",
     "state_label": "心烦紧张 / 胸口发闷",
     "timing": "此刻 · 情绪发紧或开会答辩前",

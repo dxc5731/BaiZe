@@ -119,6 +119,16 @@ class ReportWorkflow:
         if bio is None:
             return f"硬件生理实测与呼吸干预记录：{_INSUFFICIENT_TEXT}"
         parts: list[str] = []
+        if bio.is_demo:
+            parts.append("[演示数据]")
+        if bio.requested_days and bio.observed_sleep_days < bio.requested_days:
+            parts.append(f"睡眠记录覆盖 {bio.observed_sleep_days}/{bio.requested_days} 天，区间平均值暂缺")
+        if bio.avg_sleep_min is not None:
+            parts.append(f"有记录日期的平均睡眠 {bio.avg_sleep_min/60:.1f} 小时")
+            if bio.rolling_debt_min is not None:
+                parts.append(f"最近滚动睡眠债 {bio.rolling_debt_min:.0f} 分钟")
+        if bio.delta_14d_kg is not None:
+            parts.append(f"近14天体重变化 {bio.delta_14d_kg:+.1f} kg")
         if bio.resting_hr_min_bpm is not None and bio.resting_hr_max_bpm is not None:
             parts.append(f"周期内实测静息心率区间为 {bio.resting_hr_min_bpm}~{bio.resting_hr_max_bpm} BPM")
         if bio.avg_spo2_pct is not None:
@@ -126,7 +136,8 @@ class ReportWorkflow:
         if bio.breathing_sessions_count > 0:
             if bio.avg_hr_drop_after_breathing_bpm is not None:
                 parts.append(
-                    f"共完成 {bio.breathing_sessions_count} 次正念呼吸训练，训练后心率平均下降约 {bio.avg_hr_drop_after_breathing_bpm:.1f} BPM"
+                    f"共完成 {bio.breathing_sessions_count} 次正念呼吸训练，训练后心率平均"
+                    f"{'下降' if bio.avg_hr_drop_after_breathing_bpm >= 0 else '上升'}约 {abs(bio.avg_hr_drop_after_breathing_bpm):.1f} BPM"
                 )
             else:
                 parts.append(f"共完成 {bio.breathing_sessions_count} 次正念呼吸训练")
@@ -378,7 +389,7 @@ class ReportWorkflow:
         error_code: WorkflowErrorCode | None = None
         data: WF6MedicalReportData
 
-        if self._llm.is_configured:
+        if self._llm.is_configured and not req.local_only:
             try:
                 prompt = load_prompt("wf6_medical_report_zh_v1.txt")
                 payload = json.dumps(
@@ -456,7 +467,7 @@ class ReportWorkflow:
         solar_term = get_solar_term(req.client_time or dt)
         chart_data = self._build_guofeng_chart_data(req, stats)
 
-        if self._llm.is_configured:
+        if self._llm.is_configured and not req.local_only:
             try:
                 prompt = load_prompt("wf6_guofeng_report_zh_v1.txt")
                 payload = json.dumps(

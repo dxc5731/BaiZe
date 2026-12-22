@@ -25,6 +25,10 @@ router = APIRouter()
 
 
 def _extract_token(websocket: WebSocket) -> str | None:
+    # Browser WebSocket has no Authorization option. Keep the JWT out of access logs.
+    protocols = websocket.scope.get("subprotocols", [])
+    if len(protocols) == 2 and protocols[0] == "baize.app.v1":
+        return protocols[1]
     token = websocket.query_params.get("token")
     if token:
         return token.strip()
@@ -95,7 +99,8 @@ async def app_ws(websocket: WebSocket):
         await websocket.close(code=4401, reason="invalid token")
         return
 
-    await websocket.accept()
+    browser = "baize.app.v1" in websocket.scope.get("subprotocols", [])
+    await websocket.accept(subprotocol="baize.app.v1" if browser else None)
     app_gateway.connect(user_id, websocket)
     logger.info("App 连接建立：user_id=%s", user_id)
 

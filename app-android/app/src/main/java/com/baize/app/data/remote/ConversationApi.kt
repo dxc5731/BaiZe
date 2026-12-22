@@ -252,7 +252,7 @@ interface ConversationApi {
     suspend fun syncMultimodalDiary(@Body body: DiarySyncRequest): ApiResponse<StarDto>
 
     @POST("wearables/snapshot")
-    suspend fun syncWearableSnapshot(@Body body: WearableHealthSnapshotDto): ApiResponse<Map<String, Any>>
+    suspend fun syncWearableSnapshot(@Body body: WearableHealthSnapshotDto): ApiResponse<HealthResponseDto>
 
     @GET("users/me/profile")
     suspend fun fetchPortraitProfile(): ApiResponse<RemoteProfileDto>

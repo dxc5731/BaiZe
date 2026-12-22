@@ -67,8 +67,8 @@ object TokenManager {
     @Volatile private var memorySignature: String = "草木有本心，岁岁常安宁"
     @Volatile private var memoryGender: String = "未填写"
     @Volatile private var memoryBirthday: String = "2004-09-16"
-    @Volatile private var memoryHeightCm: String = "168"
-    @Volatile private var memoryWeightKg: String = "56.5"
+    @Volatile private var memoryHeightCm: String = ""
+    @Volatile private var memoryWeightKg: String = ""
 
     private val _unauthorizedEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val unauthorizedEvents: SharedFlow<Unit> = _unauthorizedEvents
@@ -85,7 +85,7 @@ object TokenManager {
     private val _nicknameFlow = MutableStateFlow("若竹")
     val nicknameFlow: StateFlow<String> = _nicknameFlow
 
-    private val _weightKgFlow = MutableStateFlow("56.5")
+    private val _weightKgFlow = MutableStateFlow("")
     val weightKgFlow: StateFlow<String> = _weightKgFlow
 
     fun normalizeVoiceId(raw: String?): String {
@@ -125,8 +125,8 @@ object TokenManager {
             memorySignature = prefs[KEY_SIGNATURE] ?: "草木有本心，岁岁常安宁"
             memoryGender = prefs[KEY_GENDER] ?: "未填写"
             memoryBirthday = prefs[KEY_BIRTHDAY] ?: "2004-09-16"
-            memoryHeightCm = prefs[KEY_HEIGHT_CM] ?: "168"
-            memoryWeightKg = prefs[KEY_WEIGHT_KG] ?: "56.5"
+            memoryHeightCm = prefs[KEY_HEIGHT_CM] ?: ""
+            memoryWeightKg = prefs[KEY_WEIGHT_KG] ?: ""
             _weightKgFlow.value = memoryWeightKg
         }
     }
@@ -341,8 +341,8 @@ object TokenManager {
     }
 
     fun computedBmi(): Float? {
-        val h = memoryHeightCm.toFloatOrNull()?.takeIf { it > 50f } ?: return null
-        val w = memoryWeightKg.toFloatOrNull()?.takeIf { it > 15f } ?: return null
+        val h = memoryHeightCm.toFloatOrNull()?.takeIf { it in 50f..300f } ?: return null
+        val w = memoryWeightKg.toFloatOrNull()?.takeIf { it.isFinite() && it > 15f } ?: return null
         val hm = h / 100f
         return (w / (hm * hm) * 10f).toInt() / 10f
     }

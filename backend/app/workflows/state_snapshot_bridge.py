@@ -16,9 +16,9 @@ import re
 import sys
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from typing import Any
 
+from app.workflows.algorithm_path import algorithm_root
 from app.workflows.contracts import RiskLevel as LegacyRiskLevel
 from app.workflows.contracts import WF1Input
 from app.workflows.empathy_kernel import EmpathyContextAnalysis
@@ -28,8 +28,7 @@ logger = logging.getLogger(__name__)
 _CN_TZ = timezone(timedelta(hours=8))
 
 # 动态定位 ai-workflows/algorithm-collab（保持与主仓松耦合）
-_REPO_ROOT = Path(__file__).resolve().parents[3]
-_COLLAB_ROOT = _REPO_ROOT / "ai-workflows" / "algorithm-collab"
+_COLLAB_ROOT = algorithm_root(__file__)
 if _COLLAB_ROOT.is_dir() and str(_COLLAB_ROOT) not in sys.path:
     sys.path.insert(0, str(_COLLAB_ROOT))
 
@@ -47,7 +46,6 @@ try:
         EvidenceStatus,
         Modality,
         Producer,
-        RiskLevel as ContractRiskLevel,
         Source,
     )
 
@@ -186,6 +184,23 @@ def _convert_empathy_nine_dims(analysis: EmpathyContextAnalysis) -> tuple[dict[s
     return normalized, catalog_map
 
 
+def is_physio_critical_event(report: Any, evidences: list[Any]) -> bool:
+    if report.snapshot.risk_level != "critical":
+        return False
+    ids = set(getattr(report, "critical_evidence_ids", ()))
+    if ids:
+        return any(
+            ev.evidence_id in ids and (ev.modality == "physio" or "physio_d2" in ev.evidence_id)
+            for ev in evidences
+        )
+    # Older reports only supplied formatted reasons.
+    return any(
+        ev.modality == "physio" and ev.dimension == "safety"
+        and (ev.value or {}).get("risk_level") == "critical"
+        for ev in evidences
+    ) or any("physio_d2" in reason for reason in report.safety_reasons)
+
+
 def build_turn_state_snapshot(
     req: WF1Input,
     analysis: EmpathyContextAnalysis | None,
@@ -232,7 +247,7 @@ def build_turn_state_snapshot(
                 break
 
     # 3. 桌搭/手表生理体征（heart_rate_bpm / spo2_pct → d2 + 安全阀守门）
-    if req.device_context is not None:
+    if req.device_context is not None and not req.health_context.get("historical_vitals_only"):
         hr = req.device_context.heart_rate_bpm
         spo2 = req.device_context.spo2_pct
         if hr is not None or spo2 is not None:
@@ -240,6 +255,9 @@ def build_turn_state_snapshot(
             parts = []
             if hr is not None:
                 physio_val["hr"] = float(hr)
+                rest = req.health_context.get("personal_hr_rest")
+                if rest and not req.is_guest:
+                    physio_val.update(personal_hr_rest=rest, personal_hr_high=rest+55)
                 parts.append(f"心率 {hr} bpm")
             if spo2 is not None:
                 physio_val["spo2"] = float(spo2)
@@ -309,6 +327,13 @@ def build_turn_state_snapshot(
             )
         )
 
+    context = {} if req.is_guest else req.health_context
+    extra = [Evidence.model_validate(data) for data in context.get("evidences", [])]
+    demo = bool(context.get("is_demo"))
+    for ev in evs:
+        ev.is_demo = demo
+    extra = [ev for ev in extra if ev.user_id == req.user_id and ev.is_demo == demo]
+    evs.extend(ev for ev in extra if ev.type != "heart_rate" or not req.device_context)
     report = fuse_with_report(
         user_id=req.user_id,
         ev_list=evs,
@@ -318,15 +343,16 @@ def build_turn_state_snapshot(
     snap = report.snapshot
     legacy_risk: LegacyRiskLevel = map_contract_risk_to_legacy(snap.risk_level)  # type: ignore[assignment]
     is_physio_critical = bool(
-        snap.risk_level == ContractRiskLevel.critical
-        and not (safety and safety.intercepted)
-        and any("physio_d2" in r for r in report.safety_reasons)
+        not (safety and safety.intercepted)
+        and is_physio_critical_event(report, evs)
     )
 
     # 构造注入 LLM System Prompt 的简明六维状态提示
     ready_parts = []
     for dim_name in ("d1", "d2", "d3", "d4", "d5", "d6"):
         dim_obj = getattr(snap, dim_name)
+        if dim_name == "d2" and context.get("personal_hr_rest") and not context.get("facts"):
+            continue
         if snap.readiness and snap.readiness.get(dim_name) and dim_obj is not None:
             val_str = f"({dim_obj.value:.2f})" if dim_obj.value is not None else ""
             ready_parts.append(f"{dim_name}={dim_obj.label}{val_str}")
@@ -341,8 +367,14 @@ def build_turn_state_snapshot(
             f"严禁武断下结论，请用温和提问向用户核实（参考：{q_hint}）。"
         )
 
+    snapshot_dict = snap.model_dump(mode="json")
+    if extra:
+        history = [Evidence.model_validate(data) for data in context.get("weekly", [])]
+        weekly_evs = evs + [ev for ev in history if ev.user_id == req.user_id and ev.is_demo == demo and ev.type == "sleep"]
+        weekly = fuse_with_report(user_id=req.user_id, ev_list=weekly_evs, window="7d", now_ts=ts_iso)
+        snapshot_dict["window_7d"] = weekly.snapshot.model_dump(mode="json")
     return TurnSnapshotBundle(
-        snapshot_dict=snap.model_dump(mode="json"),
+        snapshot_dict=snapshot_dict,
         risk_level_legacy=legacy_risk,
         conflict_status=str(report.conflict_report.get("status", "missing")),
         conflict_policy=str(report.conflict_report.get("policy", "normal")),

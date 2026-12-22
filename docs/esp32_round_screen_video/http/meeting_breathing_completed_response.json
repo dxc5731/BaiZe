@@ -1,0 +1,13 @@
+{
+  "code": 0,
+  "data": {
+    "event_id": "b8c833fd-678b-5656-955f-0b96712ccfdf",
+    "status": "completed",
+    "hr_delta_bpm": 32.0,
+    "weight_delta": 0.15,
+    "duration_sec": 60,
+    "feedback_result": "helpful",
+    "completion_text": "心率从114缓到82啦，身体稳住了。还紧张的话来首页跟我语音聊聊。"
+  },
+  "msg": ""
+}

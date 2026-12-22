@@ -5,6 +5,7 @@ from pydantic import BaseModel, ConfigDict, field_validator
 
 
 class MessageOut(BaseModel):
+    is_demo: bool = False
     model_config = ConfigDict(from_attributes=True)
 
     id: str
@@ -31,8 +32,9 @@ class SendMessageRequest(BaseModel):
     attachments: list[dict[str, Any]] | None = None
     channel: Literal["app", "device"] | None = None
     is_guest: bool = False
+    is_demo: bool | None = None
     trigger_source: Literal[
-        "chat", "voice_companion", "silent_comfort", "reminder_reply", "hd_capture_followup"
+        "chat", "voice_companion", "home_voice", "silent_comfort", "reminder_reply", "hd_capture_followup"
     ] | None = None
     device_context: dict[str, Any] | None = None
     multimodal: dict[str, Any] | None = None

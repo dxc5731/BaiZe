@@ -59,6 +59,8 @@ from app.workflows.llm_client import AsyncLLMClient, LLMError
 from app.workflows.protocol_parser import ThreePartStreamParser
 from app.workflows.safety import MEDICAL_INTERCEPT_TEXT, SUICIDE_INTERCEPT_TEXT, assess_safety
 from app.workflows.state_snapshot_bridge import TurnSnapshotBundle, build_turn_state_snapshot
+from app.workflows.visual_context_workflow import extract_scene, health_prompt
+from app.workflows.health_voice import VOICE_RULES, speakable, spoken_health_reply
 
 FALLBACK_REPLY_TEXT = "我这会儿有点卡住，先陪你慢慢缓一缓，等一下再接着聊好吗？"
 _CN_TZ = timezone(timedelta(hours=8))
@@ -229,6 +231,9 @@ class ConversationWorkflow:
 
         return effects
 
+    async def classify_scene(self, text, images, hints, sample):
+        return await extract_scene(self._llm, text, images, hints, sample)
+
     def _build_mock_chunks(self, req: WF1Input) -> tuple[list[str], str, str, str | None]:
         """离线模式回复生成（覆盖 5 大情境并结合 12 张中医动作卡匹配）。"""
         text = (req.message or "").strip()
@@ -239,6 +244,9 @@ class ConversationWorkflow:
                 "calm",
                 None,
             )
+        health_reply = spoken_health_reply(req)
+        if health_reply:
+            return re.split(r"(?<=[。！？])", health_reply), "empathetic", "calm", None
         if req.trigger_source == "silent_comfort" and not text:
             return (
                 ["我在呢，不用急着开口。", "先慢慢呼一口气，我安静陪着你。"],
@@ -257,7 +265,7 @@ class ConversationWorkflow:
                 None,
             )
         ignore_foods = req.config.ignore_foods if req.config else []
-        matched = match_action_card(text, ignore_foods=ignore_foods)
+        matched = match_action_card(text, ignore_foods=ignore_foods, feedback_history=req.feedback_history)
         if any(k in text for k in ("获奖", "拿奖", "得奖", "一等奖", "二等奖", "三等奖", "金奖", "奖学金", "夺冠", "第一名")):
             return (
                 [
@@ -338,7 +346,9 @@ class ConversationWorkflow:
         context_lines = [
             f"【当前通道与情境】channel={req.channel}, is_guest={req.is_guest}, trigger_source={req.trigger_source}, 节气={solar_term}",
         ]
-        if req.trigger_source == "voice_companion":
+        if req.trigger_source == "home_voice" or req.health_context.get("facts"):
+            context_lines.append(VOICE_RULES)
+        elif req.trigger_source == "voice_companion":
             context_lines.append(
                 "【语音伴聊模式】用户正通过实时语音与白泽面对面聊天：回复严格控制在 25~65 字（1~3 句自然口语），"
                 "直觉共情、像贴身小灵兽说话，并在首行 [META] 精准匹配 expression（获奖/取得好成绩值得称赞或需要打气鼓励用 encourage、普通开心用 happy、难过用 sad、共情安慰用 empathetic）。"
@@ -360,13 +370,16 @@ class ConversationWorkflow:
                 context_lines.append(
                     f"【引星续谈上下文】标题={req.star_context.title}，摘要={req.star_context.summary}"
                 )
+            scene_prompt = health_prompt(req.event_scene, req.health_context)
+            if scene_prompt:
+                context_lines.append(scene_prompt)
             if req.device_context:
                 env_parts = []
                 if req.device_context.temperature_c is not None:
                     env_parts.append(f"温度={req.device_context.temperature_c}℃")
                 if req.device_context.humidity_pct is not None:
                     env_parts.append(f"湿度={req.device_context.humidity_pct}%")
-                if req.device_context.heart_rate_bpm is not None:
+                if req.device_context.heart_rate_bpm is not None and not req.health_context.get("personal_hr_rest"):
                     env_parts.append(f"心率={req.device_context.heart_rate_bpm}BPM")
                 if env_parts:
                     context_lines.append("【桌面微环境与生理快照】" + "，".join(env_parts))
@@ -486,6 +499,7 @@ class ConversationWorkflow:
     async def stream(self, req: WF1Input) -> AsyncIterator[WF1Event]:
         """正式流式入口（严格遵守 ``contract-v1`` 与 ``sse-events.md`` 互斥约束）。"""
         emitted_text = False
+        snapshot_bundle = None
         yield WF1MetaEvent(
             request_id=req.request_id,
             session_id=req.session_id,
@@ -516,6 +530,12 @@ class ConversationWorkflow:
                 )
                 return
 
+            health_query = req.health_context.get("overview") or any(word in clean_text for word in ("我的心率", "我的血氧", "我的体重", "我的睡眠", "我的体征", "最近身体"))
+            if health_query and (req.is_guest or not req.health_context.get("facts")):
+                yield WF1TextDeltaEvent(request_id=req.request_id, text="当前没有可引用的授权测量记录，暂时无法评估。可在佩戴稳定后重新采集。")
+                yield WF1ResponseMetaEvent(request_id=req.request_id,session_id=req.session_id,expression="calm",emotion_tag="calm",risk_level="low",side_effects=[])
+                return
+
             # 2. 组装本轮完整消息列表（访客态强制隔离主人历史记忆与画像）
             full_messages = list(req.history)
             if clean_text:
@@ -528,7 +548,7 @@ class ConversationWorkflow:
                     full_messages,
                     clean_text,
                     req.memories,
-                    llm_client=self._llm if self._enable_llm_analysis else None,
+                    llm_client=self._llm if self._enable_llm_analysis and not req.health_context.get("local_only") else None,
                     timeout_seconds=8.0,
                 )
                 # 第二道保险：若开启内联九维分析且校验出明确正向自杀意念，同样硬拦截熔断
@@ -578,9 +598,14 @@ class ConversationWorkflow:
                 effective_risk = snapshot_bundle.risk_level_legacy
 
             # 3A. 真实大模型流式分支（带多模态视觉路由 + 三段式协议实时拆包）
-            if self._llm.is_configured:
+            active_chat = req.trigger_source in {"home_voice", "voice_companion", "chat"}
+            if self._llm.is_configured and not req.health_context.get("local_only"):
+                validate_speech = req.trigger_source == "home_voice" or (active_chat and bool(req.health_context.get("facts")))
+                pending_speech = []
                 ignore_foods = [] if req.is_guest or not req.config else req.config.ignore_foods
-                candidate_card = None if req.is_guest else match_action_card(clean_text, ignore_foods=ignore_foods)
+                candidate_card = None if req.is_guest else match_action_card(
+                    clean_text, ignore_foods=ignore_foods, feedback_history=req.feedback_history
+                )
                 llm_messages, has_images = self._compose_llm_messages(
                     req, analysis, candidate_card, snapshot_bundle=snapshot_bundle
                 )
@@ -620,6 +645,9 @@ class ConversationWorkflow:
                             emotion_tag=eff_emo,
                         )
                     for spoken in spoken_list:
+                        if validate_speech:
+                            pending_speech.append(spoken)
+                            continue
                         emitted_text = True
                         yield WF1TextDeltaEvent(request_id=req.request_id, text=spoken)
 
@@ -634,8 +662,20 @@ class ConversationWorkflow:
                             expression=eff_expr,  # type: ignore[arg-type]
                             emotion_tag=eff_emo,
                         )
+                    if validate_speech:
+                        pending_speech.append(tail)
+                        continue
                     emitted_text = True
                     yield WF1TextDeltaEvent(request_id=req.request_id, text=tail)
+
+                # Check the complete utterance before any split technical token reaches TTS.
+                if validate_speech:
+                    speech = "".join(pending_speech).strip()
+                    if not speakable(speech):
+                        raise LLMError("invalid_output", "语音正文未通过口语校验", retryable=False)
+                    async for chunk in self._iter_text_chunks(re.split(r"(?<=[。！？])", speech)):
+                        emitted_text = True
+                        yield WF1TextDeltaEvent(request_id=req.request_id, text=chunk)
 
                 if not emitted_text:
                     raise LLMError("invalid_output", "流式回复解析后正文为空", retryable=True)
@@ -700,7 +740,7 @@ class ConversationWorkflow:
                     ttl_seconds=30,
                 )
 
-            if req.trigger_source == "voice_companion":
+            if req.trigger_source in {"voice_companion", "home_voice"}:
                 yield WF1ExpressionHintEvent(
                     request_id=req.request_id,
                     expression=expression,  # type: ignore[arg-type]
@@ -733,7 +773,11 @@ class ConversationWorkflow:
                 else "llm_failed"
             )
             if not emitted_text:
-                yield WF1TextDeltaEvent(request_id=req.request_id, text=FALLBACK_REPLY_TEXT)
+                reply = spoken_health_reply(req) or FALLBACK_REPLY_TEXT
+                if snapshot_bundle and snapshot_bundle.conflict_policy == "ask_only_no_verdict" and snapshot_bundle.suggested_questions:
+                    reply = snapshot_bundle.suggested_questions[0]
+                for sentence in re.findall(r"[^。！？]+[。！？]?",reply):
+                    yield WF1TextDeltaEvent(request_id=req.request_id, text=sentence)
                 yield WF1ResponseMetaEvent(
                     request_id=req.request_id,
                     session_id=req.session_id,
@@ -744,6 +788,8 @@ class ConversationWorkflow:
                     risk_level="low",
                     degraded=True,
                     error_code=err_code,
+                    state_snapshot=snapshot_bundle.snapshot_dict if snapshot_bundle else None,
+                    conflict_policy=snapshot_bundle.conflict_policy if snapshot_bundle else None,
                     side_effects=[],
                 )
             else:

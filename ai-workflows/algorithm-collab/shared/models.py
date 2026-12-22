@@ -12,7 +12,7 @@ from enum import Enum
 from typing import Dict, List, Optional
 from pydantic import BaseModel, Field
 
-SCHEMA_VERSION = "1.0"
+SCHEMA_VERSION = "1.1"
 
 
 class Dim(str, Enum):
@@ -86,6 +86,10 @@ class Evidence(BaseModel):
     producer: Producer = Producer.legacy
     schema_version: str = SCHEMA_VERSION
     created_at: Optional[str] = None
+    is_demo: bool = False
+    signal_quality: float | None = Field(default=None, ge=0, le=1)
+    window_sec: int | None = Field(default=None, gt=0)
+    parent_evidence_ids: list[str] = Field(default_factory=list)
 
 
 class DimState(BaseModel):

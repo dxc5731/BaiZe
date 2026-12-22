@@ -1,0 +1,12 @@
+{
+  "code": 0,
+  "data": {
+    "event_id": "5138b956-6ed3-5503-bddc-4297e1f2f803",
+    "status": "dismissed",
+    "hr_delta_bpm": null,
+    "weight_delta": null,
+    "duration_sec": null,
+    "feedback_result": null
+  },
+  "msg": ""
+}

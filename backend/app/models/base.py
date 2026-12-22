@@ -13,6 +13,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    false,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -102,6 +103,7 @@ class ConversationSession(Base, TimestampMixin):
 
 class Message(Base, TimestampMixin):
     __tablename__ = "messages"
+    is_demo: Mapped[bool] = mapped_column(default=False, server_default=false())
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     session_id: Mapped[str] = mapped_column(String(36), ForeignKey("sessions.id"), nullable=False, index=True)
@@ -117,6 +119,7 @@ class Message(Base, TimestampMixin):
 
 class Star(Base, TimestampMixin):
     __tablename__ = "stars"
+    is_demo: Mapped[bool] = mapped_column(default=False, server_default=false())
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False, index=True)
@@ -160,6 +163,7 @@ class StarReview(Base):
 
 class Memory(Base, TimestampMixin):
     __tablename__ = "memories"
+    is_demo: Mapped[bool] = mapped_column(default=False, server_default=false())
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False, index=True)
@@ -191,6 +195,7 @@ class ActionCard(Base, TimestampMixin):
 
 class ActionFeedback(Base, TimestampMixin):
     __tablename__ = "action_feedbacks"
+    is_demo: Mapped[bool] = mapped_column(default=False, server_default=false())
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False, index=True)
@@ -246,6 +251,7 @@ class Report(Base, TimestampMixin):
     """WF6 双风格身心健康报告（A 侧持久化 B 的无状态产出）。"""
 
     __tablename__ = "reports"
+    is_demo: Mapped[bool] = mapped_column(default=False, server_default=false())
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False, index=True)
