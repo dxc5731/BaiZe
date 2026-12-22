@@ -1,0 +1,71 @@
+{
+  "version": "baize-five-tone-tracks-v1",
+  "source_ref": "《黄帝内经·素问》五音情志调养文化参考（非医疗声疗处方）",
+  "tracks": [
+    {
+      "id": "wu-gong",
+      "short_code": "gong",
+      "name": "宫调·静夜",
+      "element": "宫",
+      "five_element": "土",
+      "emotion_fit": "思虑偏多、心神浮躁、饭后滞闷",
+      "description": "土音厚重宽广，沉稳安神，助思绪缓慢落定。",
+      "duration_seconds": 300,
+      "fade_options_minutes": [15, 30, 60],
+      "baize_intro": "这一段宫调浑厚平稳，闭上眼听着节拍慢慢吐气，把脑子里打转的念头先放一放吧。",
+      "audio_url": null
+    },
+    {
+      "id": "wu-shang",
+      "short_code": "shang",
+      "name": "商调·秋霜",
+      "element": "商",
+      "five_element": "金",
+      "emotion_fit": "低落感伤、胸口发闷、秋燥心烦",
+      "description": "金音清亮澄澈，肃而不杀，伴随深长呼气舒展胸怀。",
+      "duration_seconds": 300,
+      "fade_options_minutes": [15, 30, 60],
+      "baize_intro": "清冽的商调像秋夜掠过窗棂的微风，听着它慢慢呼气，心口会一点点松快下来。",
+      "audio_url": null
+    },
+    {
+      "id": "wu-jiao",
+      "short_code": "jue",
+      "name": "角调·春山",
+      "element": "角",
+      "five_element": "木",
+      "emotion_fit": "郁闷烦躁、委屈憋屈、压力紧绷",
+      "description": "木音清越生发，如春风过山林，助舒展郁结心气。",
+      "duration_seconds": 300,
+      "fade_options_minutes": [15, 30, 60],
+      "baize_intro": "春山角调轻快舒展，就像推开窗看见新柳，把心里那点委屈和紧绷交给风带走吧。",
+      "audio_url": null
+    },
+    {
+      "id": "wu-zhi",
+      "short_code": "zhi",
+      "name": "徵调·夏日",
+      "element": "徵",
+      "five_element": "火",
+      "emotion_fit": "午后倦怠、提不起劲、情绪偏沉",
+      "description": "火音明快温煦，节奏轻扬，带来温和的振奋与暖意。",
+      "duration_seconds": 300,
+      "fade_options_minutes": [15, 30, 60],
+      "baize_intro": "来一段明朗的徵调暖暖心气，不用逼自己立刻满分，先跟着轻快琴声缓缓醒醒神。",
+      "audio_url": null
+    },
+    {
+      "id": "wu-yu",
+      "short_code": "yu",
+      "name": "羽调·冬水",
+      "element": "羽",
+      "five_element": "水",
+      "emotion_fit": "睡前清醒、焦虑紧张、熬夜后安神助眠",
+      "description": "水音柔润澄澈，如溪水夜流，最宜睡前渐弱伴眠。",
+      "duration_seconds": 300,
+      "fade_options_minutes": [15, 30, 60],
+      "baize_intro": "夜深了，放一曲柔润的羽调伴你入寐，把音量调轻一点，今晚安心交给枕头。",
+      "audio_url": null
+    }
+  ]
+}

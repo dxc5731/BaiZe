@@ -12,6 +12,7 @@ class StarOut(BaseModel):
     id: str
     user_id: str
     session_id: str | None = None
+    source: str | None = None
     title: str
     summary: str
     four_symbol: str | None = None
@@ -23,6 +24,10 @@ class StarOut(BaseModel):
     star_time: datetime | None = None
     is_favorite: bool
     is_archived_to_sea: bool
+    classic_note: str | None = None
+    care_note: str | None = None
+    scene_images: list[str] | None = None
+    device_id: str | None = None
     created_at: datetime
 
 

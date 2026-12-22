@@ -11,6 +11,11 @@ class ReminderCreate(BaseModel):
     related_session_id: str | None = None
 
 
+class ReminderUpdate(BaseModel):
+    trigger_time: datetime | None = None
+    text: str | None = Field(default=None, min_length=1)
+
+
 class ReminderStatusUpdate(BaseModel):
     status: str
 
@@ -27,3 +32,19 @@ class ReminderOut(BaseModel):
     status: str
     related_session_id: str | None = None
     created_at: datetime
+
+
+class CarePlanRequest(BaseModel):
+    care_level: str | None = None
+
+
+class CarePlanOut(BaseModel):
+    care_plan_id: str | None
+    should_schedule: bool
+    scheduled_at: datetime | None
+    message: str | None
+    reason: str
+
+
+class ReminderAck(BaseModel):
+    status: str = "acknowledged"

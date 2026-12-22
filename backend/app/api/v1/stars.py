@@ -1,11 +1,14 @@
 from datetime import datetime, timezone
+from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_db
-from app.models.base import ConversationSession, Star, StarReview, UserConfig
+from app.api.v1.album import collect_clean_star_scene_images
+from app.core.time_utils import to_db_datetime
+from app.models.base import ConversationSession, Device, Star, StarReview, UserConfig
 from app.schemas.common import ApiResponse
 from app.schemas.session import SessionOut
 from app.schemas.star import (
@@ -28,10 +31,48 @@ async def _get_owned_star(star_id: str, user_id: str, db: AsyncSession) -> Star:
     return star
 
 
+async def hydrate_star_out_list(db: AsyncSession, stars: list[Star]) -> list[StarOut]:
+    if not stars:
+        return []
+    scene_map = await collect_clean_star_scene_images(db, stars)
+    sids = [s.session_id for s in stars if s.session_id]
+    dev_hw_by_sid: dict[str, str] = {}
+    if sids:
+        rows = (
+            await db.execute(
+                select(ConversationSession.id, Device.device_id)
+                .join(Device, Device.id == ConversationSession.device_id)
+                .where(ConversationSession.id.in_(sids))
+            )
+        ).all()
+        dev_hw_by_sid = {sid: hw_id for sid, hw_id in rows if hw_id}
+
+    out: list[StarOut] = []
+    for s in stars:
+        dto = StarOut.model_validate(s)
+        imgs = scene_map.get(s.id)
+        if imgs:
+            dto.scene_images = imgs
+        if s.session_id and s.session_id in dev_hw_by_sid:
+            dto.device_id = dev_hw_by_sid[s.session_id]
+        out.append(dto)
+    return out
+
+
 @router.get("", response_model=ApiResponse[list[StarOut]])
 async def list_stars(
     four_symbol: str | None = None,
     color: str | None = None,
+    emotion_type: str | None = None,
+    scene_tag: str | None = None,
+    is_favorite: bool | None = None,
+    is_archived_to_sea: bool | None = None,
+    keyword: str | None = None,
+    start_time: datetime | None = None,
+    end_time: datetime | None = None,
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    order: Literal["asc", "desc"] = "desc",
     user=Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -40,15 +81,60 @@ async def list_stars(
         stmt = stmt.where(Star.four_symbol == four_symbol)
     if color:
         stmt = stmt.where(Star.color == color)
-    stmt = stmt.order_by(Star.created_at.desc())
+    if emotion_type:
+        stmt = stmt.where(Star.emotion_type == emotion_type)
+    if scene_tag:
+        stmt = stmt.where(Star.scene_tag == scene_tag)
+    if is_favorite is not None:
+        stmt = stmt.where(Star.is_favorite.is_(is_favorite))
+
+    normalized_keyword = keyword.strip() if keyword and keyword.strip() else None
+    if normalized_keyword:
+        pattern = f"%{normalized_keyword}%"
+        stmt = stmt.where(or_(Star.title.ilike(pattern), Star.summary.ilike(pattern)))
+
+    # 搜索时默认包含星海归档星；普通列表默认只看星海之外
+    if is_archived_to_sea is not None:
+        stmt = stmt.where(Star.is_archived_to_sea.is_(is_archived_to_sea))
+    elif normalized_keyword is None:
+        stmt = stmt.where(Star.is_archived_to_sea.is_(False))
+
+    if start_time is not None:
+        dialect_name = db.bind.dialect.name if db.bind is not None else "sqlite"
+        stmt = stmt.where(Star.created_at >= to_db_datetime(start_time, dialect_name))
+    if end_time is not None:
+        dialect_name = db.bind.dialect.name if db.bind is not None else "sqlite"
+        stmt = stmt.where(Star.created_at <= to_db_datetime(end_time, dialect_name))
+
+    if order == "asc":
+        stmt = stmt.order_by(Star.created_at.asc(), Star.id.asc())
+    else:
+        stmt = stmt.order_by(Star.created_at.desc(), Star.id.desc())
+    stmt = stmt.limit(limit).offset(offset)
+
     result = await db.execute(stmt)
-    return ApiResponse(data=[StarOut.model_validate(s) for s in result.scalars().all()])
+    return ApiResponse(data=await hydrate_star_out_list(db, list(result.scalars().all())))
 
 
 @router.get("/{star_id}", response_model=ApiResponse[StarOut])
 async def get_star(star_id: str, user=Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     star = await _get_owned_star(star_id, user.id, db)
-    return ApiResponse(data=StarOut.model_validate(star))
+    return ApiResponse(data=(await hydrate_star_out_list(db, [star]))[0])
+
+
+@router.get("/{star_id}/reviews", response_model=ApiResponse[list[StarReviewOut]])
+async def list_star_reviews(
+    star_id: str,
+    user=Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    star = await _get_owned_star(star_id, user.id, db)
+    result = await db.execute(
+        select(StarReview)
+        .where(StarReview.star_id == star.id)
+        .order_by(StarReview.reviewed_at.asc())
+    )
+    return ApiResponse(data=[StarReviewOut.model_validate(r) for r in result.scalars().all()])
 
 
 @router.patch("/{star_id}", response_model=ApiResponse[StarOut])
@@ -67,7 +153,7 @@ async def patch_star(
         star.archived_at = datetime.now(timezone.utc) if star.is_archived_to_sea else None
     await db.commit()
     await db.refresh(star)
-    return ApiResponse(data=StarOut.model_validate(star))
+    return ApiResponse(data=(await hydrate_star_out_list(db, [star]))[0])
 
 
 @router.delete("/{star_id}", response_model=ApiResponse[dict])

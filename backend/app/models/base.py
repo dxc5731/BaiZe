@@ -1,8 +1,20 @@
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    Date,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -32,6 +44,9 @@ class User(Base, TimestampMixin):
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     nickname: Mapped[str | None] = mapped_column(String(64), nullable=True)
     avatar_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # 认主底库样本（仅存 URL，文件本体走 uploads 静态托管）
+    face_image_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    voiceprint_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     sessions: Mapped[list["ConversationSession"]] = relationship(back_populates="user")
     messages: Mapped[list["Message"]] = relationship(back_populates="user")
@@ -51,6 +66,9 @@ class Device(Base, TimestampMixin):
     online_status: Mapped[str] = mapped_column(String(16), default="offline", nullable=False)
     default_user_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("users.id"), nullable=True)
     firmware_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    pair_code_hash: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    pair_code_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    device_key_hash: Mapped[str | None] = mapped_column(String(128), nullable=True)
 
     user_devices: Mapped[list["UserDevice"]] = relationship(back_populates="device")
 
@@ -118,6 +136,9 @@ class Star(Base, TimestampMixin):
     is_archived_to_sea: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     original_locked: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # 凝星结果的可选补充文本（由 WF2 产出，A 侧仅存储与展示，当前 Mock 为空）
+    classic_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    care_note: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     user: Mapped[User] = relationship(back_populates="stars")
     session: Mapped[ConversationSession | None] = relationship()
@@ -202,6 +223,46 @@ class UserConfig(Base, TimestampMixin):
     user: Mapped[User] = relationship(back_populates="config")
 
 
+JSON_VARIANT = JSON().with_variant(JSONB, "postgresql")
+
+
+class UserProfile(Base):
+    """用户画像结果（WF3 产出，A 侧只读展示，不自动写 user_configs）。"""
+
+    __tablename__ = "user_profiles"
+
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id"), primary_key=True
+    )
+    portrait: Mapped[dict[str, Any] | None] = mapped_column(JSON_VARIANT, nullable=True)
+    config_suggestions: Mapped[list[Any] | None] = mapped_column(JSON_VARIANT, nullable=True)
+    evidence: Mapped[list[Any] | None] = mapped_column(JSON_VARIANT, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class Report(Base, TimestampMixin):
+    """WF6 双风格身心健康报告（A 侧持久化 B 的无状态产出）。"""
+
+    __tablename__ = "reports"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False, index=True)
+    style: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    period_start: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    period_end: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    status: Mapped[str] = mapped_column(String(16), default="ok", nullable=False)
+    markdown_report: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    medical_data: Mapped[dict[str, Any] | None] = mapped_column(JSON_VARIANT, nullable=True)
+    guofeng_data: Mapped[dict[str, Any] | None] = mapped_column(JSON_VARIANT, nullable=True)
+    validation: Mapped[dict[str, Any] | None] = mapped_column(JSON_VARIANT, nullable=True)
+    error_code: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    generated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    user: Mapped[User] = relationship()
+
+
 class Reminder(Base, TimestampMixin):
     __tablename__ = "reminders"
 
@@ -215,3 +276,63 @@ class Reminder(Base, TimestampMixin):
     related_session_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
 
     user: Mapped[User] = relationship(back_populates="reminders")
+
+
+class UploadedFile(Base, TimestampMixin):
+    """上传附件归属记录：用于按 user_id 隔离附件访问。"""
+
+    __tablename__ = "uploaded_files"
+    __table_args__ = (
+        UniqueConstraint("kind", "filename", name="uq_uploaded_file_kind_name"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False, index=True)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    filename: Mapped[str] = mapped_column(String(128), nullable=False)
+    original_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    size: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    content_type: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    url: Mapped[str] = mapped_column(String(255), nullable=False)
+
+
+class DailyFortune(Base, TimestampMixin):
+    """每日白泽灵签缓存：每用户每天仅一支签。"""
+
+    __tablename__ = "daily_fortunes"
+    __table_args__ = (UniqueConstraint("user_id", "fortune_date", name="uq_daily_fortune_user_date"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False, index=True)
+    fortune_date: Mapped[date] = mapped_column(Date, nullable=False)
+    sign_no: Mapped[str] = mapped_column(String(16), nullable=False)
+    sign_title: Mapped[str] = mapped_column(String(64), nullable=False)
+    sign_poem: Mapped[str] = mapped_column(Text, nullable=False)
+    yi: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    ji: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    detail: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source: Mapped[str] = mapped_column(String(16), default="fallback", nullable=False)
+
+
+class DeviceTelemetry(Base, TimestampMixin):
+    """硬件探脉（MAX30102）、桌面微环境（AHT30/LTR578）与 4-7-8 同频呼吸遥测记录（供 WF3/WF6 汇总）。"""
+
+    __tablename__ = "device_telemetries"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False, index=True)
+    device_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("devices.id"), nullable=True, index=True)
+    record_type: Mapped[str] = mapped_column(String(32), default="telemetry", nullable=False, index=True)
+    heart_rate_bpm: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    spo2_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
+    temperature_c: Mapped[float | None] = mapped_column(Float, nullable=True)
+    humidity_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
+    ambient_lux: Mapped[float | None] = mapped_column(Float, nullable=True)
+    is_dark_env: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    breath_before_bpm: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    breath_after_bpm: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    duration_sec: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    extra: Mapped[dict[str, Any] | None] = mapped_column(JSON_VARIANT, nullable=True)
+    recorded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False, index=True
+    )

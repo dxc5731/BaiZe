@@ -13,9 +13,13 @@ class UserConfigUpdate(BaseModel):
     dnd_end: str | None = None
     care_level: str | None = None
     dark_avoid: bool | None = None
+    dark_dnd: bool | None = None
     vision_privacy: bool | None = None
     skin_id: str | None = None
     voice_id: str | None = None
+    volume: int | None = Field(default=None, ge=0, le=100)
+    solar_term_auto: bool | None = None
+    solar_term: str | None = None
 
 
 class UserConfigOut(BaseModel):
@@ -35,5 +39,8 @@ class UserConfigOut(BaseModel):
     skin_id: str | None = None
     voice_id: str | None = None
     pending_star_id: str | None = None
+    volume: int | None = None
+    solar_term_auto: bool = True
+    solar_term: str | None = None
     created_at: datetime
     updated_at: datetime

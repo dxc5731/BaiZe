@@ -5,19 +5,22 @@ import com.google.gson.annotations.SerializedName
 data class MessageUi(
     @SerializedName("id") val id: String,
     @SerializedName("session_id") val sessionId: String,
-    @SerializedName("role") val role: String,
+    @SerializedName("role") val role: String, // user | assistant | safety
     @SerializedName("content") val content: String,
-    @SerializedName("created_at") val createdAt: String
+    @SerializedName("created_at") val createdAt: String,
+    val expression: String = "calm", // calm | happy | empathetic | proud | thinking | sleepy
+    val actionCard: ActionCardDto? = null,
+    val feedbackState: String? = null, // done | skipped | better
+    val imageUris: List<String> = emptyList(),
+    val isSafetyAlert: Boolean = false,
+    val sendStatus: String = "sent" // sending | sent | failed_offline
 )
 
 data class SendMessageRequest(
-    @SerializedName("content") val content: String
+    @SerializedName("content") val content: String,
+    @SerializedName("attachments") val attachments: List<String>? = null,
+    @SerializedName("trigger_source") val triggerSource: String? = null
 )
 
-data class StarUi(
-    @SerializedName("id") val id: String,
-    @SerializedName("title") val title: String,
-    @SerializedName("summary") val summary: String,
-    @SerializedName("color") val color: String?,
-    @SerializedName("created_at") val createdAt: String
-)
+// 兼容旧引用别名
+typealias StarUi = StarDto

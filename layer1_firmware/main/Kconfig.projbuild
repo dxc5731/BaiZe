@@ -1,0 +1,108 @@
+menu "BaiZe Assistant (L1 Firmware)"
+
+config OTA_URL
+    string "Default OTA URL (Unused in BaiZe Direct WS Mode)"
+    default "http://192.168.137.1:8765/ota/"
+
+config BAIZE_WIFI_SSID
+    string "Default 2.4GHz Wi-Fi / Hotspot SSID"
+    default ""
+
+config BAIZE_WIFI_PASSWORD
+    string "Default Wi-Fi Password"
+    default ""
+
+config BAIZE_WS_URL
+    string "Default Layer 2 Gateway WebSocket URL"
+    default "ws://192.168.137.1:8765/ws/baize"
+
+config BAIZE_WS_TOKEN
+    string "Default Layer 2 Gateway Bearer Token"
+    default ""
+
+choice
+    prompt "Default Language"
+    default LANGUAGE_ZH_CN
+
+    config LANGUAGE_ZH_CN
+        bool "Chinese"
+    config LANGUAGE_EN_US
+        bool "English"
+endchoice
+
+choice BOARD_TYPE
+    prompt "Board Type"
+    default BOARD_TYPE_HiwonderExploit_S3
+
+    config BOARD_TYPE_HiwonderExploit_S3
+        bool "Hiwonder ESP32-S3 V1.1 (BaiZe)"
+        depends on IDF_TARGET_ESP32S3
+endchoice
+
+config USE_WECHAT_MESSAGE_STYLE
+    bool "Enable WeChat Message Style"
+    default n
+
+config USE_ESP_WAKE_WORD
+    bool "Enable Wake Word Detection (without AFE)"
+    default n
+
+config USE_AFE_WAKE_WORD
+    bool "Enable Fixed WakeNet Wake Word Detection (AFE)"
+    default n
+    depends on IDF_TARGET_ESP32S3 && SPIRAM
+
+config USE_CUSTOM_WAKE_WORD
+    bool "Enable Custom Pinyin Wake Word Detection (AFE AEC + MultiNet)"
+    default y
+    depends on IDF_TARGET_ESP32S3 && SPIRAM && (!USE_AFE_WAKE_WORD)
+
+config CUSTOM_WAKE_WORD
+    string "Default Custom Wake Word (Toneless Pinyin)"
+    default "bai ze bai ze"
+    depends on USE_CUSTOM_WAKE_WORD
+
+config CUSTOM_WAKE_WORD_DISPLAY
+    string "Default Custom Wake Word Display (Chinese)"
+    default "白泽白泽"
+    depends on USE_CUSTOM_WAKE_WORD
+
+config CUSTOM_WAKE_WORD_THRESHOLD
+    int "Custom Wake Word Threshold (%)"
+    default 13
+    range 1 99
+    depends on USE_CUSTOM_WAKE_WORD
+
+config USE_AUDIO_PROCESSOR
+    bool "Enable Audio Processor (ESP-SR AFE)"
+    default y
+    depends on IDF_TARGET_ESP32S3 && SPIRAM
+
+config USE_DEVICE_AEC
+    bool "Enable Device-Side Hardware-Referenced AEC"
+    default y
+    depends on USE_AUDIO_PROCESSOR
+
+config USE_SERVER_AEC
+    bool "Enable Server-Side AEC"
+    default n
+    depends on USE_AUDIO_PROCESSOR && (!USE_DEVICE_AEC)
+
+config USE_AUDIO_DEBUGGER
+    bool "Enable Audio Debugger"
+    default n
+
+config AUDIO_DEBUG_UDP_SERVER
+    string "Audio Debug UDP Server Address"
+    default "192.168.137.1:8000"
+    depends on USE_AUDIO_DEBUGGER
+
+config USE_ACOUSTIC_WIFI_PROVISIONING
+    bool "Enable Acoustic WiFi Provisioning"
+    default n
+
+config RECEIVE_CUSTOM_MESSAGE
+    bool "Enable Custom Message Reception"
+    default y
+
+endmenu
