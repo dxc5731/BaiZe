@@ -55,3 +55,19 @@ class DeviceDetailOut(BaseModel):
     # 只增不改：C 端洞天可直接读取主理人，无需再翻 device.default_user_id
     default_user_id: str | None = None
     is_primary: bool = False
+
+
+class DeviceSnapshotIn(BaseModel):
+    """桌搭实景镜头上报（可选）：设备/服务端可推最新一帧地址。"""
+
+    snapshot_url: str | None = Field(default=None, max_length=255)
+    frame_base64: str | None = None
+    captured_at: datetime | None = None
+
+
+class DeviceSnapshotOut(BaseModel):
+    snapshot_url: str | None = None
+    frame_base64: str | None = None
+    stream_url: str | None = None
+    captured_at: datetime | None = None
+    online_status: str | None = None

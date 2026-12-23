@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_db
 from app.core.config import settings
-from app.models.base import Device, User, UserDevice
+from app.models.base import Device, DeviceSnapshot, User, UserDevice
 from app.schemas.common import ApiResponse
 from app.schemas.device import (
     DeviceBindRequest,
@@ -22,6 +22,8 @@ from app.schemas.device import (
     DevicePrimaryUserUpdate,
     DeviceProvisionRequest,
     DeviceProvisionResult,
+    DeviceSnapshotIn,
+    DeviceSnapshotOut,
 )
 from app.schemas.user import RecognitionBaseEntry
 from app.services.app_gateway import app_gateway
@@ -319,3 +321,53 @@ async def unbind_device(
         device.default_user_id = None
     await db.commit()
     return ApiResponse(data={"device_id": device.device_id, "status": "unbound"})
+
+
+async def _get_snapshot(db: AsyncSession, device: Device) -> DeviceSnapshot | None:
+    return await db.scalar(
+        select(DeviceSnapshot).where(DeviceSnapshot.device_id == device.id)
+    )
+
+
+def _snapshot_out(device: Device, snap: DeviceSnapshot | None) -> DeviceSnapshotOut:
+    return DeviceSnapshotOut(
+        snapshot_url=snap.snapshot_url if snap else None,
+        captured_at=snap.captured_at if snap else None,
+        online_status="online" if device_gateway.is_online(device.device_id) else "offline",
+    )
+
+
+@router.post("/{device_id}/snapshot", response_model=ApiResponse[DeviceSnapshotOut])
+async def request_device_snapshot(
+    device_id: str,
+    payload: DeviceSnapshotIn | None = None,
+    user=Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """请求桌搭实景镜头：附带帧地址则更新最新一帧，否则返回已存的最新一帧。
+
+    App 的 ``requestDeskCameraSnapshot`` 先 POST（无体，作为"请求抓拍"）再 GET；
+    设备端/服务端推送新帧时可带 ``snapshot_url`` 上报。取不到帧时返回空字段，前端自行降级。
+    """
+    device = await _require_bound_device(db, device_id, user.id)
+    snap = await _get_snapshot(db, device)
+    if payload is not None and payload.snapshot_url:
+        if snap is None:
+            snap = DeviceSnapshot(device_id=device.id)
+            db.add(snap)
+        snap.snapshot_url = payload.snapshot_url[:255]
+        snap.captured_at = payload.captured_at or _utcnow()
+        await db.commit()
+        await db.refresh(snap)
+    return ApiResponse(data=_snapshot_out(device, snap))
+
+
+@router.get("/{device_id}/snapshot", response_model=ApiResponse[DeviceSnapshotOut])
+async def get_device_snapshot(
+    device_id: str,
+    user=Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    device = await _require_bound_device(db, device_id, user.id)
+    snap = await _get_snapshot(db, device)
+    return ApiResponse(data=_snapshot_out(device, snap))

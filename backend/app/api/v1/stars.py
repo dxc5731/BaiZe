@@ -36,6 +36,7 @@ async def list_stars(
     color: str | None = None,
     emotion_type: str | None = None,
     scene_tag: str | None = None,
+    source: str | None = None,
     is_favorite: bool | None = None,
     is_archived_to_sea: bool | None = None,
     keyword: str | None = None,
@@ -56,6 +57,8 @@ async def list_stars(
         stmt = stmt.where(Star.emotion_type == emotion_type)
     if scene_tag:
         stmt = stmt.where(Star.scene_tag == scene_tag)
+    if source:
+        stmt = stmt.where(Star.source == source)
     if is_favorite is not None:
         stmt = stmt.where(Star.is_favorite.is_(is_favorite))
 

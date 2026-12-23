@@ -20,6 +20,9 @@ class StarOut(BaseModel):
     emotion_type: str | None = None
     scene_tag: str | None = None
     tags: list[str] | None = None
+    source: str | None = None
+    device_id: str | None = None
+    scene_images: list[str] | None = None
     star_time: datetime | None = None
     is_favorite: bool
     is_archived_to_sea: bool

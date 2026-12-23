@@ -131,6 +131,9 @@ class Star(Base, TimestampMixin):
     scene_tag: Mapped[str | None] = mapped_column(String(32), nullable=True)
     tags: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
     source: Mapped[str] = mapped_column(String(16), default="user", nullable=False)
+    # 来源设备与场景图（桌搭/手帐相册使用），按需填充
+    device_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    scene_images: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
     star_time: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     is_favorite: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     is_archived_to_sea: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
@@ -312,3 +315,26 @@ class DailyFortune(Base, TimestampMixin):
     ji: Mapped[str | None] = mapped_column(String(255), nullable=True)
     detail: Mapped[str | None] = mapped_column(Text, nullable=True)
     source: Mapped[str] = mapped_column(String(16), default="fallback", nullable=False)
+
+
+class DeviceSnapshot(Base, TimestampMixin):
+    """桌搭实景镜头最近一帧：每台设备仅保留最新一张，供 App 请求/读取。"""
+
+    __tablename__ = "device_snapshots"
+    __table_args__ = (UniqueConstraint("device_id", name="uq_device_snapshot_device"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    device_id: Mapped[str] = mapped_column(String(36), ForeignKey("devices.id"), nullable=False, index=True)
+    snapshot_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    captured_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class WearableSnapshot(Base, TimestampMixin):
+    """用户最近一次穿戴/健康快照：每用户仅保留最新一份，JSON 原样存。"""
+
+    __tablename__ = "wearable_snapshots"
+    __table_args__ = (UniqueConstraint("user_id", name="uq_wearable_snapshot_user"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False, index=True)
+    payload: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
