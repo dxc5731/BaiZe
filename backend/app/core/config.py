@@ -27,6 +27,7 @@ class Settings(BaseSettings):
     # 提醒调度器
     reminder_scheduler_enabled: bool = True
     reminder_scan_interval_seconds: int = 30
+    care_plan_scheduler_enabled: bool = True
 
     # 设备配对：设备侧调用 /devices/provision 时通过 X-Provision-Key 校验
     device_provision_key: str = "dev-provision-key-change-me"

@@ -31,7 +31,7 @@ async def get_current_user(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="无效凭证")
 
     user = await db.get(User, user_id)
-    if user is None:
+    if user is None or user.deleted_at is not None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="用户不存在")
     return user
 
@@ -50,4 +50,7 @@ async def get_optional_current_user(
         return None
     if not user_id:
         return None
-    return await db.get(User, user_id)
+    user = await db.get(User, user_id)
+    if user is None or user.deleted_at is not None:
+        return None
+    return user

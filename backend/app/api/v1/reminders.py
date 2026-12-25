@@ -2,6 +2,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -18,13 +19,14 @@ from app.schemas.reminder import (
     ReminderUpdate,
 )
 from app.services.device_gateway import device_gateway
-from app.workflows.care_plan_workflow import care_plan_workflow
-from app.workflows.contracts import DeviceContext, RecentStarSummary, UserConfigSnapshot
+from app.workflows.care_plan_workflow import care_plan_workflow, normalize_care_level
+from app.workflows.contracts import DeviceContext, RecentStarSummary, UserConfigSnapshot, WF3Portrait
 from app.workflows.extended_contracts import WF4Input
 
 router = APIRouter()
 
-_VALID_CARE_LEVELS = {"quiet", "medium", "warm"}
+_VALID_CARE_LEVELS = {"off", "quiet", "medium", "moderate", "warm"}
+_PORTRAIT_ADAPTER = TypeAdapter(WF3Portrait)
 
 
 # 统一按 UTC 存储；无时区的入参视为 UTC，便于调度器比较
@@ -140,7 +142,7 @@ async def _care_config_snapshot(config: UserConfig | None) -> UserConfigSnapshot
     )
 
 
-async def _care_recent_stars(db: AsyncSession, user_id: str, now: datetime) -> list[RecentStarSummary]:
+async def _care_recent_stars(db: AsyncSession, user_id: str, now: datetime) -> tuple[list[RecentStarSummary], list[str]]:
     rows = (
         await db.execute(
             select(Star)
@@ -154,7 +156,7 @@ async def _care_recent_stars(db: AsyncSession, user_id: str, now: datetime) -> l
             .limit(5)
         )
     ).scalars().all()
-    return [
+    items = [
         RecentStarSummary(
             star_id=item.id,
             title=item.title,
@@ -166,24 +168,46 @@ async def _care_recent_stars(db: AsyncSession, user_id: str, now: datetime) -> l
         )
         for item in rows
     ]
+    summaries = [item.summary.strip() for item in rows if item.summary and item.summary.strip()]
+    return items, summaries
 
 
-async def _care_device_context(db: AsyncSession, user_id: str) -> DeviceContext | None:
-    row = (
+async def _care_portrait(db: AsyncSession, user_id: str) -> WF3Portrait | None:
+    profile = await db.get(UserProfile, user_id)
+    if profile is None or not isinstance(profile.portrait, dict):
+        return None
+    try:
+        return _PORTRAIT_ADAPTER.validate_python(profile.portrait)
+    except ValidationError:
+        return None
+
+
+async def _care_device_with_context(db: AsyncSession, user_id: str) -> tuple[Device | None, DeviceContext | None]:
+    devices = (
         await db.execute(
             select(Device)
             .join(UserDevice, UserDevice.device_id == Device.id)
-            .where(UserDevice.user_id == user_id)
-            .limit(1)
+            .where(UserDevice.user_id == user_id, Device.deleted_at.is_(None))
+            .order_by(UserDevice.bound_at.desc())
         )
-    ).scalars().first()
-    if row is None:
-        return None
-    return DeviceContext(
-        device_id=row.device_id,
-        online=device_gateway.is_online(row.device_id),
-        firmware_version=row.firmware_version,
+    ).scalars().all()
+    if not devices:
+        return None, None
+    # 优先选择在线设备，其次默认主理人设备，否则最近绑定设备
+    chosen = (
+        next((d for d in devices if device_gateway.is_online(d.device_id)), None)
+        or next((d for d in devices if d.default_user_id == user_id), None)
+        or devices[0]
     )
+    snap = device_gateway.get_sensor_snapshot(chosen.device_id)
+    ctx = DeviceContext(
+        device_id=chosen.device_id,
+        online=device_gateway.is_online(chosen.device_id),
+        firmware_version=chosen.firmware_version,
+        temperature_c=snap.get("temperature_c"),
+        humidity_pct=snap.get("humidity_pct"),
+    )
+    return chosen, ctx
 
 
 async def _care_recent_care_count_72h(db: AsyncSession, user_id: str, now: datetime) -> int:
@@ -200,44 +224,54 @@ async def _care_recent_care_count_72h(db: AsyncSession, user_id: str, now: datet
     )
 
 
-@router.post("/care-plan", response_model=ApiResponse[CarePlanOut])
-async def create_care_plan(
-    payload: CarePlanRequest,
-    user=Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    now = datetime.now(timezone.utc)
-    config = await db.get(UserConfig, user.id)
-    care_level = (
-        payload.care_level
-        if payload.care_level in _VALID_CARE_LEVELS
-        else (config.care_level if config and config.care_level in _VALID_CARE_LEVELS else "medium")
-    )
+async def build_and_schedule_care_plan(
+    db: AsyncSession,
+    user_id: str,
+    *,
+    requested_care_level: str | None = None,
+    now: datetime | None = None,
+) -> CarePlanOut:
+    """组装上下文并调用 WF4 惊喜关怀规划；若命中契机则落库 Reminder（自动关联绑定设备）。"""
+    current_time = now or datetime.now(timezone.utc)
+    config = await db.get(UserConfig, user_id)
+    if requested_care_level and requested_care_level.strip().lower() in _VALID_CARE_LEVELS:
+        care_level = normalize_care_level(requested_care_level, default="medium")
+    elif config and config.care_level and config.care_level.strip().lower() in _VALID_CARE_LEVELS:
+        care_level = normalize_care_level(config.care_level, default="medium")
+    else:
+        care_level = "medium"
+
+    recent_stars, recent_summaries = await _care_recent_stars(db, user_id, current_time)
+    portrait = await _care_portrait(db, user_id)
+    device, device_ctx = await _care_device_with_context(db, user_id)
+    config_snapshot = await _care_config_snapshot(config)
+    if config_snapshot is not None:
+        config_snapshot = config_snapshot.model_copy(update={"care_level": care_level})
+
     req = WF4Input(
         request_id=str(uuid.uuid4()),
-        user_id=user.id,
-        care_level=care_level,
-        recent_stars_48h=await _care_recent_stars(db, user.id, now),
-        recent_star_summaries=[],
-        portrait=None,
-        config=await _care_config_snapshot(config),
-        device_context=await _care_device_context(db, user.id),
-        recent_care_count_72h=await _care_recent_care_count_72h(db, user.id, now),
-        client_time=now,
+        user_id=user_id,
+        care_level=care_level,  # type: ignore[arg-type]
+        recent_stars_48h=recent_stars,
+        recent_star_summaries=recent_summaries,
+        portrait=portrait,
+        config=config_snapshot,
+        device_context=device_ctx,
+        recent_care_count_72h=await _care_recent_care_count_72h(db, user_id, current_time),
+        client_time=current_time,
     )
     result = await care_plan_workflow.run(req)
     if not result.should_schedule or result.scheduled_at is None:
-        return ApiResponse(
-            data=CarePlanOut(
-                care_plan_id=None,
-                should_schedule=False,
-                scheduled_at=None,
-                message=None,
-                reason=result.reason,
-            )
+        return CarePlanOut(
+            care_plan_id=None,
+            should_schedule=False,
+            scheduled_at=None,
+            message=None,
+            reason=result.reason,
         )
     reminder = Reminder(
-        user_id=user.id,
+        user_id=user_id,
+        device_id=device.id if device is not None else None,
         type="surprise",
         trigger_time=_to_utc(result.scheduled_at),
         text=result.message or "",
@@ -246,15 +280,27 @@ async def create_care_plan(
     db.add(reminder)
     await db.commit()
     await db.refresh(reminder)
-    return ApiResponse(
-        data=CarePlanOut(
-            care_plan_id=reminder.id,
-            should_schedule=True,
-            scheduled_at=result.scheduled_at,
-            message=result.message,
-            reason=result.reason,
-        )
+    return CarePlanOut(
+        care_plan_id=reminder.id,
+        should_schedule=True,
+        scheduled_at=result.scheduled_at,
+        message=result.message,
+        reason=result.reason,
     )
+
+
+@router.post("/care-plan", response_model=ApiResponse[CarePlanOut])
+async def create_care_plan(
+    payload: CarePlanRequest,
+    user=Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    out = await build_and_schedule_care_plan(
+        db,
+        user.id,
+        requested_care_level=payload.care_level,
+    )
+    return ApiResponse(data=out)
 
 
 @router.post("/{reminder_id}/ack", response_model=ApiResponse[ReminderOut])

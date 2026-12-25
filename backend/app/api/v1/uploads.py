@@ -83,7 +83,10 @@ async def _user_from_request(request: Request, db: AsyncSession) -> User | None:
     user_id = payload.get("sub")
     if not user_id:
         return None
-    return await db.get(User, str(user_id))
+    user = await db.get(User, str(user_id))
+    if user is None or user.deleted_at is not None:
+        return None
+    return user
 
 
 def _device_credentials(request: Request) -> tuple[str | None, str | None]:

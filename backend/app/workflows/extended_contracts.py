@@ -33,7 +33,7 @@ WF4_TIMEOUT_SECONDS = 20
 WF5_TIMEOUT_SECONDS = 15
 WF6_TIMEOUT_SECONDS = 35
 
-CareLevelType = Literal["quiet", "medium", "warm"]
+CareLevelType = Literal["off", "quiet", "medium", "warm"]
 ReportStyleType = Literal["medical_reference", "guofeng_scroll"]
 
 

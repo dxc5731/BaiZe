@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
@@ -20,6 +21,8 @@ from app.services.seed_loader import load_action_seeds
 from app.services.session_guard import start_session_guard, stop_session_guard
 from app.services.voiceprint_service import voiceprint_service
 from app.workflows.memory_embedding import embedding_service
+
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
@@ -50,14 +53,11 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(asyncio.to_thread(voiceprint_service.ensure_loaded))
     if embedding_service.is_onnx_present():
         asyncio.create_task(asyncio.to_thread(embedding_service._ensure_onnx_loaded))
+    # 动作卡种子导入：异常不得导致应用启动失败
     try:
-        # 动作卡种子导入：异常不得导致应用启动失败
-        try:
-            await load_action_seeds()
-        except Exception:
-            app.logger.exception("动作卡种子导入失败，跳过")
+        await load_action_seeds()
     except Exception:
-        pass
+        logger.exception("动作卡种子导入失败，跳过")
     try:
         yield
     finally:

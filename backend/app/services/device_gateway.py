@@ -26,6 +26,8 @@ class DeviceGatewayService:
         self._connections: dict[str, "WebSocket"] = {}
         # device_id -> {command_id: expires_at}
         self._pending: dict[str, dict[str, datetime]] = {}
+        # device_id -> 最新微环境传感快照（temperature_c / humidity_pct / light_lux / updated_at）
+        self._sensor_snapshots: dict[str, dict[str, Any]] = {}
 
     # ---- 连接管理 -------------------------------------------------
 
@@ -45,6 +47,62 @@ class DeviceGatewayService:
     def health_domain(self, device_id: str) -> bool:
         ws = self._connections.get(device_id)
         return bool(ws and (ws.query_params.get("is_demo") == "true" or device_id.startswith("baize-demo-esp32-")))
+
+    # ---- 传感快照缓存（供 WF4 / 灵境等读取最新微环境） -------------
+
+    def record_sensor_event(self, device_id: str, payload: dict[str, Any]) -> None:
+        """从桌搭 sensor.event 提取并缓存最新微环境读数（仅保留有效数值）。"""
+        if not device_id or not isinstance(payload, dict):
+            return
+        if payload.get("valid") is False:
+            return
+        snap = self._sensor_snapshots.setdefault(device_id, {})
+        updated = False
+
+        def _as_float(val: Any) -> float | None:
+            try:
+                f = float(val)
+                return f if f == f else None
+            except (TypeError, ValueError):
+                return None
+
+        sensor = str(payload.get("sensor") or "").strip().lower()
+        value = _as_float(payload.get("value"))
+        if sensor in {"temperature", "temp", "temperature_c"} and value is not None:
+            snap["temperature_c"] = value
+            updated = True
+        elif sensor in {"humidity", "humidity_pct", "rh"} and value is not None:
+            snap["humidity_pct"] = value
+            updated = True
+        elif sensor in {"light", "lux", "light_lux"} and value is not None:
+            snap["light_lux"] = value
+            updated = True
+
+        for key, target in (
+            ("temperature_c", "temperature_c"),
+            ("temperature", "temperature_c"),
+            ("humidity_pct", "humidity_pct"),
+            ("humidity", "humidity_pct"),
+            ("light_lux", "light_lux"),
+        ):
+            if key in payload:
+                parsed = _as_float(payload.get(key))
+                if parsed is not None:
+                    snap[target] = parsed
+                    updated = True
+
+        if updated:
+            snap["updated_at"] = self._now()
+
+    def get_sensor_snapshot(self, device_id: str, *, max_age_seconds: int = 3600) -> dict[str, Any]:
+        """获取设备最近一次有效微环境读数；超时则返回空字典。"""
+        snap = self._sensor_snapshots.get(device_id)
+        if not snap:
+            return {}
+        updated_at = snap.get("updated_at")
+        if isinstance(updated_at, datetime) and (self._now() - updated_at).total_seconds() > max_age_seconds:
+            return {}
+        return {k: v for k, v in snap.items() if k in {"temperature_c", "humidity_pct", "light_lux"}}
 
     # ---- 下行发送 -------------------------------------------------
 

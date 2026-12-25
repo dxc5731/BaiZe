@@ -32,6 +32,7 @@ router = APIRouter()
 
 MAX_VOICEPRINT_BYTES = 8 * 1024 * 1024
 RECOMMENDED_SAMPLES = 3
+_LEGACY_PSEUDO_VOICEPRINT_URL = "/static/voiceprint/enrolled-vector"
 
 # 三档预设灵敏度（方便用户在手机端一键调节）
 SENSITIVITY_PRESETS: dict[str, tuple[float, float]] = {
@@ -185,8 +186,10 @@ async def enroll_voiceprint(
         record.model_name = extracted.model_name
         record.enabled = True
 
-    # 同步标记旧认主字段，确保洞天设置页与设备认主状态一致
-    current_user.voiceprint_url = "/static/voiceprint/enrolled-vector"
+    # 声纹特征以不可逆向量存于 user_voiceprints（通过 /voiceprint/status 查询）；
+    # 不向 users.voiceprint_url 写入不存在的伪静态路径，避免设备拉取 recognition-base 时 404 或覆盖真实样本 URL。
+    if current_user.voiceprint_url == _LEGACY_PSEUDO_VOICEPRINT_URL:
+        current_user.voiceprint_url = None
     await db.commit()
     await db.refresh(record)
 
@@ -291,6 +294,7 @@ async def delete_voiceprint(
     record = await db.get(UserVoiceprint, current_user.id)
     if record is not None:
         await db.delete(record)
-    current_user.voiceprint_url = None
+    if current_user.voiceprint_url == _LEGACY_PSEUDO_VOICEPRINT_URL:
+        current_user.voiceprint_url = None
     await db.commit()
     return ApiResponse(data=_build_status_out(None, current_user))

@@ -1,9 +1,8 @@
-"""每日白泽灵签（按日缓存，离线兜底签库）。
+"""每日白泽灵签（按日缓存，接入 WF5 与离线兜底签库）。
 
-- 按东八区本地日期取当日缓存；无缓存时用 sha256(user_id + date) 从离线签库
-  确定性选一支并落库（source="fallback"）。
+- 按东八区本地日期取当日缓存；无缓存时结合用户主导体质倾向、前日星辰情绪色与饮食忌口调用 WF5；
+- 真实模型生成记 ``source="baize-wf5"``，离线签库兜底诚实记 ``source="fallback"``；
 - 并发插入冲突时捕获 IntegrityError 后重查，保证同一用户当天同一支签。
-- 当前不接 B 的 WF5；后续把 ``pick_sign`` 换成生成函数即可。
 """
 
 import hashlib
@@ -16,7 +15,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_db
-from app.models.base import DailyFortune, UserConfig
+from app.models.base import DailyFortune, Star, UserConfig, UserProfile
 from app.schemas.common import ApiResponse
 from app.schemas.fortune import FortuneOut
 from app.workflows.extended_contracts import WF5Input
@@ -26,6 +25,11 @@ router = APIRouter()
 
 # 东八区
 CN_TZ = timezone(timedelta(hours=8))
+
+_VALID_TENDENCIES = {
+    "pinghe", "qixu", "yangxu", "yinxu", "tanshi", "shire", "xueyu", "qiyu", "tebing",
+}
+_VALID_COLORS = {"danzhu", "hupo", "shuangyue", "cangdai", "xuanming", "wenyu"}
 
 # 离线国风签库：内容为寓意短句，不含医疗诊断或剂量
 SIGN_LIBRARY: list[dict] = [
@@ -143,17 +147,48 @@ async def get_today_fortune(
 
     config = await db.get(UserConfig, user.id)
     ignore_foods = list(config.ignore_foods or []) if config is not None else []
+
+    profile = await db.get(UserProfile, user.id)
+    primary_tendency = None
+    if profile is not None and isinstance(profile.portrait, dict):
+        constitution = profile.portrait.get("constitution")
+        if isinstance(constitution, dict):
+            raw_tendency = str(constitution.get("primary_tendency") or "").strip()
+            if raw_tendency in _VALID_TENDENCIES:
+                primary_tendency = raw_tendency
+
+    yesterday = fortune_date - timedelta(days=1)
+    y_start_utc = datetime(yesterday.year, yesterday.month, yesterday.day, tzinfo=CN_TZ).astimezone(timezone.utc)
+    y_end_utc = y_start_utc + timedelta(days=1)
+    yesterday_color = None
+    recent_star = await db.scalar(
+        select(Star)
+        .where(
+            Star.user_id == user.id,
+            Star.is_demo.is_(False),
+            Star.deleted_at.is_(None),
+            Star.created_at >= y_start_utc,
+            Star.created_at < y_end_utc,
+        )
+        .order_by(Star.created_at.desc())
+        .limit(1)
+    )
+    if recent_star is not None and recent_star.color in _VALID_COLORS:
+        yesterday_color = recent_star.color
+
     wf5 = await fortune_workflow.run(
         WF5Input(
             request_id=str(uuid.uuid4()),
             user_id=user.id,
             fortune_date=fortune_date,
+            primary_tendency=primary_tendency,  # type: ignore[arg-type]
+            yesterday_color=yesterday_color,  # type: ignore[arg-type]
             ignore_foods=ignore_foods,
             client_time=datetime.now(timezone.utc),
         )
     )
     if wf5.status == "ok":
-        # 决策1：B 内核产出（含其离线内核 status=ok）统一标记来源为 baize-wf5
+        # 仅当真实由大模型生成（wf5.source == "wf5"）才标 baize-wf5；离线签库兜底诚实标 fallback
         row = DailyFortune(
             user_id=user.id,
             fortune_date=fortune_date,
@@ -163,7 +198,7 @@ async def get_today_fortune(
             yi=wf5.yi,
             ji=wf5.ji,
             detail=wf5.detail,
-            source="baize-wf5",
+            source="baize-wf5" if wf5.source == "wf5" else "fallback",
         )
     else:
         # B 降级/异常：回退 A 侧离线签库

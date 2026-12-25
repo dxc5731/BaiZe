@@ -34,6 +34,17 @@ router = APIRouter()
 logger = logging.getLogger(__name__)
 
 PAIR_CODE_TTL_MINUTES = 10
+_LEGACY_PSEUDO_VOICEPRINT_URL = "/static/voiceprint/enrolled-vector"
+
+
+def _mask_phone(phone: str | None) -> str:
+    """对同机其他绑定成员的手机号做脱敏，保留本人明文展示。"""
+    text = (phone or "").strip()
+    if len(text) >= 7:
+        return f"{text[:3]}****{text[-4:]}"
+    if len(text) >= 4:
+        return f"{text[:1]}***{text[-1:]}"
+    return "***" if text else ""
 
 
 def _hash_secret(value: str) -> str:
@@ -176,11 +187,12 @@ async def _device_detail(
     bound_users = [
         DeviceBoundUser(
             user_id=account.id,
-            phone=account.phone,
+            phone=account.phone if account.id == viewer_id else _mask_phone(account.phone),
             nickname=account.nickname,
             bound_at=binding.bound_at,
         )
         for binding, account in rows
+        if account.deleted_at is None
     ]
     return DeviceDetailOut(
         device=DeviceOut.model_validate(device),
@@ -278,19 +290,25 @@ async def get_recognition_base(
         await db.execute(
             select(UserDevice, User)
             .join(User, User.id == UserDevice.user_id)
-            .where(UserDevice.device_id == device.id)
+            .where(UserDevice.device_id == device.id, User.deleted_at.is_(None))
             .order_by(UserDevice.bound_at)
         )
     ).all()
-    entries = [
-        RecognitionBaseEntry(
-            user_id=account.id,
-            face_image_url=account.face_image_url,
-            voiceprint_url=account.voiceprint_url,
+    entries = []
+    for _, account in rows:
+        vp_url = (
+            None
+            if account.voiceprint_url == _LEGACY_PSEUDO_VOICEPRINT_URL
+            else account.voiceprint_url
         )
-        for _, account in rows
-        if account.face_image_url or account.voiceprint_url
-    ]
+        if account.face_image_url or vp_url:
+            entries.append(
+                RecognitionBaseEntry(
+                    user_id=account.id,
+                    face_image_url=account.face_image_url,
+                    voiceprint_url=vp_url,
+                )
+            )
     return ApiResponse(data=entries)
 
 
@@ -314,12 +332,33 @@ async def unbind_device(
         raise HTTPException(status_code=404, detail="未绑定该设备")
 
     await db.execute(delete(UserDevice).where(UserDevice.id == bound.id))
-    remaining = await db.scalar(
-        select(UserDevice).where(UserDevice.device_id == device.id).limit(1)
-    )
-    if remaining is None and device.default_user_id == user.id:
-        device.default_user_id = None
+    remaining_bindings = (
+        await db.execute(
+            select(UserDevice)
+            .where(UserDevice.device_id == device.id)
+            .order_by(UserDevice.bound_at.asc())
+        )
+    ).scalars().all()
+    primary_changed = False
+    previous_default_user_id = device.default_user_id
+    if device.default_user_id == user.id:
+        device.default_user_id = remaining_bindings[0].user_id if remaining_bindings else None
+        primary_changed = True
     await db.commit()
+
+    if primary_changed and remaining_bindings:
+        event_payload = {
+            "device_id": device.device_id,
+            "default_user_id": device.default_user_id,
+            "previous_default_user_id": previous_default_user_id,
+            "updated_by": user.id,
+        }
+        for member in remaining_bindings:
+            try:
+                await app_gateway.send_to_user(member.user_id, "device.primary_changed", event_payload)
+            except Exception:
+                logger.warning("解绑后主理人交接推送失败：device=%s user=%s", device.device_id, member.user_id)
+
     return ApiResponse(data={"device_id": device.device_id, "status": "unbound"})
 
 

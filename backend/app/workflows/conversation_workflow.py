@@ -432,6 +432,28 @@ class ConversationWorkflow:
                 context_lines.append(
                     f"【引星续谈上下文】标题={req.star_context.title}，摘要={req.star_context.summary}"
                 )
+            if req.portrait_summary and isinstance(req.portrait_summary, dict):
+                portrait_parts: list[str] = []
+                primary = str(req.portrait_summary.get("primary_tendency") or "").strip()
+                if primary:
+                    portrait_parts.append(f"倾向={primary}")
+                mood_note = str(req.portrait_summary.get("mood_summary") or "").strip()
+                if mood_note:
+                    portrait_parts.append(f"近期心境={mood_note[:40]}")
+                stressors = [
+                    str(s).strip()
+                    for s in (req.portrait_summary.get("stressors") or [])[:3]
+                    if str(s).strip()
+                ]
+                if stressors:
+                    portrait_parts.append(f"主要压力源={'、'.join(stressors)}")
+                rhythm_note = str(req.portrait_summary.get("rhythm_note") or "").strip()
+                if rhythm_note:
+                    portrait_parts.append(f"节律={rhythm_note[:24]}")
+                if portrait_parts:
+                    context_lines.append(
+                        "【用户身心画像参考（日常养生倾向，非临床诊断）】" + "；".join(portrait_parts)[:120]
+                    )
             scene_prompt = health_prompt(req.event_scene, req.health_context)
             if scene_prompt:
                 context_lines.append(scene_prompt)
@@ -664,31 +686,46 @@ class ConversationWorkflow:
                 effective_risk = snapshot_bundle.risk_level_legacy
 
             # 3A. 真实大模型流式分支（带多模态视觉路由 + 三段式协议实时拆包）
+            # 隐私红线：若当前轮依赖 local_only 未授权出端生理事实（健康问询/场景事实），保持本地离线推理绝不外发；
+            # 若仅是日常陪伴对话（不引用本地生理事实），剥离敏感生理字段后正常走云端 LLM 与 THEANINE 长期记忆。
             active_chat = req.trigger_source in {"home_voice", "voice_companion", "chat"}
-            if self._llm.is_configured and not req.health_context.get("local_only"):
-                validate_speech = req.trigger_source == "home_voice" or (active_chat and bool(req.health_context.get("facts")))
+            is_local_only = bool(req.health_context.get("local_only"))
+            requires_local_health_grounding = is_local_only and bool(
+                health_query
+                or req.health_context.get("facts")
+                or (req.event_scene is not None and req.event_scene.scene != "general_chat")
+            )
+            if self._llm.is_configured and not requires_local_health_grounding:
+                cloud_req = req
+                if is_local_only:
+                    sanitized_device = (
+                        req.device_context.model_copy(update={"heart_rate_bpm": None, "spo2_pct": None})
+                        if req.device_context is not None
+                        else None
+                    )
+                    cloud_req = req.model_copy(update={"health_context": {}, "device_context": sanitized_device})
+                validate_speech = cloud_req.trigger_source == "home_voice" or (active_chat and bool(cloud_req.health_context.get("facts")))
                 pending_speech = []
-                ignore_foods = [] if privacy_isolated or not req.config else req.config.ignore_foods
+                ignore_foods = [] if privacy_isolated or not cloud_req.config else cloud_req.config.ignore_foods
                 candidate_card = None if privacy_isolated else match_action_card(
-                    clean_text, ignore_foods=ignore_foods, feedback_history=req.feedback_history
+                    clean_text, ignore_foods=ignore_foods, feedback_history=cloud_req.feedback_history
                 )
                 # Phase II（THEANINE）：毫秒级向量门控召回 + BFS 连通分量展开 + 确定性 ≤4 节点剪枝（0 额外在线 LLM 延迟）
                 timeline_result: TimelineRetrievalResult | None = None
-                if not privacy_isolated and req.memories:
+                if not privacy_isolated and cloud_req.memories:
                     query_for_mem = clean_text
                     if len(query_for_mem) <= 8:
-                        prev_user = next((m.content for m in reversed(req.history) if m.role == "user" and m.content.strip()), "")
+                        prev_user = next((m.content for m in reversed(cloud_req.history) if m.role == "user" and m.content.strip()), "")
                         if prev_user:
                             query_for_mem = f"{prev_user} {query_for_mem}"
                     timeline_result = await asyncio.to_thread(
                         retrieve_memory_timelines, query_for_mem,
-                        req.memories,
-                        req.memory_edges,
+                        cloud_req.memories,
+                        cloud_req.memory_edges,
                     )
 
-
                 llm_messages, has_images = self._compose_llm_messages(
-                    req,
+                    cloud_req,
                     analysis,
                     candidate_card,
                     snapshot_bundle=snapshot_bundle,

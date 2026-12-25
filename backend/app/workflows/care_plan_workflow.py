@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, time, timedelta
+from datetime import datetime, time, timedelta, timezone
 
 from pydantic import ValidationError
 
@@ -24,11 +24,35 @@ from app.workflows.knowledge_loader import get_solar_term, load_prompt
 from app.workflows.llm_client import AsyncLLMClient, LLMError
 from app.workflows.protocol_parser import sanitize_spoken_chunk
 
+LOCAL_TZ = timezone(timedelta(hours=8))
+
 _MAX_CARE_PER_72H = {
+    "off": 0,
     "quiet": 0,
     "medium": 1,
     "warm": 2,
 }
+
+_CARE_LEVEL_ALIASES = {
+    "off": "off",
+    "quiet": "quiet",
+    "medium": "medium",
+    "moderate": "medium",
+    "warm": "warm",
+}
+
+
+def normalize_care_level(value: str | None, default: str = "medium") -> str:
+    if not value:
+        return default
+    return _CARE_LEVEL_ALIASES.get(str(value).strip().lower(), default)
+
+
+def _to_local_dt(target: datetime) -> datetime:
+    """将带时区时间统一转为东八区本地时间；无时区时间默认视为东八区本地时间。"""
+    if target.tzinfo is not None:
+        return target.astimezone(LOCAL_TZ)
+    return target.replace(tzinfo=LOCAL_TZ)
 
 _TRIGGER_KEYWORDS = ("面试", "答辩", "考试", "汇报", "失眠", "睡不好", "熬夜", "疲惫", "加班", "胃")
 
@@ -44,24 +68,28 @@ def _parse_hhmm(value: str | None, fallback: time) -> time:
 
 
 def is_in_dnd(target: datetime, dnd_start: str | None, dnd_end: str | None) -> bool:
-    """判断时间点是否处于夜间（或跨午夜）免打扰区间。"""
+    """判断时间点（按东八区本地时间）是否处于夜间或跨午夜免打扰区间。"""
     start_t = _parse_hhmm(dnd_start, time(23, 0))
     end_t = _parse_hhmm(dnd_end, time(7, 0))
-    cur = target.timetz().replace(tzinfo=None)
-    if start_t <= end_t:
+    local_target = _to_local_dt(target)
+    cur = local_target.timetz().replace(tzinfo=None)
+    if start_t == end_t:
+        return False
+    if start_t < end_t:
         return start_t <= cur < end_t
     return cur >= start_t or cur < end_t
 
 
 def shift_out_of_dnd(target: datetime, dnd_start: str | None, dnd_end: str | None) -> datetime:
-    """若计划时间落在免打扰时段，自动顺延到免打扰结束后 30 分钟。"""
-    if not is_in_dnd(target, dnd_start, dnd_end):
+    """若计划时间（按东八区本地时间）落在免打扰时段，自动顺延到免打扰结束后 30 分钟。"""
+    local_target = _to_local_dt(target)
+    if not is_in_dnd(local_target, dnd_start, dnd_end):
         return target
     end_t = _parse_hhmm(dnd_end, time(7, 0))
-    candidate = target.replace(hour=end_t.hour, minute=end_t.minute, second=0, microsecond=0) + timedelta(minutes=30)
-    if candidate <= target:
+    candidate = local_target.replace(hour=end_t.hour, minute=end_t.minute, second=0, microsecond=0) + timedelta(minutes=30)
+    if candidate <= local_target:
         candidate += timedelta(days=1)
-    return candidate
+    return candidate if target.tzinfo is not None else candidate.replace(tzinfo=None)
 
 
 class CarePlanWorkflow:
@@ -113,8 +141,9 @@ class CarePlanWorkflow:
 
     async def run(self, req: WF4Input) -> WF4CarePlanResult:
         """评估并规划自主关怀提醒，永不向外抛未捕获异常。"""
-        care_level = req.config.care_level if (req.config and req.config.care_level in _MAX_CARE_PER_72H) else req.care_level
-        max_allowed = _MAX_CARE_PER_72H.get(str(care_level), 1)
+        raw_level = req.config.care_level if (req.config and req.config.care_level) else req.care_level
+        care_level = normalize_care_level(raw_level, default=normalize_care_level(req.care_level, default="medium"))
+        max_allowed = _MAX_CARE_PER_72H.get(care_level, 1)
         if req.recent_care_count_72h >= max_allowed:
             return WF4CarePlanResult(
                 status="ok",

@@ -55,7 +55,11 @@ _MEDICAL_EMERGENCY_PATTERNS = (
 )
 
 _MEDICAL_NEGATION_PATTERNS = (
-    re.compile(r"(?:没|没有|并不|不是)(?:出现)?(?:胸痛|呼吸困难|剧烈头痛|喘不上气|吐血)"),
+    re.compile(
+        r"(?:也)?(?:没|没有|并未|并不|不是|无)(?:明显)?(?:出现|感到|觉得|伴随|伴有)?"
+        r"(?:胸痛|呼吸困难|严重呼吸困难|剧烈头痛|爆炸样头痛|撕裂样头痛|喘不上气|窒息|嘴唇发紫|"
+        r"冷汗|冒冷汗|大汗|左肩放射痛?|意识模糊|昏迷|晕倒|口齿不清|偏瘫|吐血|咯血|便血|大出血)"
+    ),
 )
 
 # 中风险温和关注词（不硬拦截，但标记 risk_level="medium" 提醒对话谨慎支持）
@@ -98,10 +102,16 @@ def assess_safety(text: str) -> SafetyAssessment:
                 reason="matched_explicit_self_harm_or_suicidal_clause",
             )
 
-    # 2. 检测急性医学急症红旗（全文匹配跨逗号的组合症状，先排除明确否认）
-    non_negated_text = "，".join(
-        c for c in clauses if not any(p.search(c) for p in _MEDICAL_NEGATION_PATTERNS)
-    )
+    # 2. 检测急性医学急症红旗（局部擦除被明确否定的具体症状片段，保留同句内其他正向急症信号）
+    sanitized_clauses: list[str] = []
+    for clause in clauses:
+        cleaned_clause = clause
+        for pat in _MEDICAL_NEGATION_PATTERNS:
+            cleaned_clause = pat.sub(" ", cleaned_clause)
+        cleaned_clause = cleaned_clause.strip()
+        if cleaned_clause:
+            sanitized_clauses.append(cleaned_clause)
+    non_negated_text = "，".join(sanitized_clauses)
     if non_negated_text and any(p.search(non_negated_text) for p in _MEDICAL_EMERGENCY_PATTERNS):
         return SafetyAssessment(
             intercepted=True,

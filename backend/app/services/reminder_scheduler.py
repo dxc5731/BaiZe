@@ -19,7 +19,7 @@ from sqlalchemy import select
 
 from app.core.config import settings
 from app.infrastructure.database import AsyncSessionLocal
-from app.models.base import Device, Reminder, UserConfig
+from app.models.base import Device, Reminder, Star, User, UserConfig, UserDevice
 from app.services.app_gateway import app_gateway
 from app.services.device_gateway import device_gateway
 
@@ -27,6 +27,7 @@ logger = logging.getLogger(__name__)
 
 LOCAL_TZ = timezone(timedelta(hours=8))
 JOB_ID = "reminder_scan"
+CARE_PLAN_JOB_ID = "wf4_care_plan_scan"
 _scheduler: AsyncIOScheduler | None = None
 
 
@@ -75,6 +76,44 @@ def next_dnd_end(local_now: datetime, dnd_end: str) -> datetime:
     return candidate
 
 
+async def _resolve_target_device(db, reminder: Reminder) -> Device | None:
+    """定位提醒关联的实体设备；若未指定 device_id，则自动查找用户在线或默认绑定设备。"""
+    if reminder.device_id:
+        device = await db.get(Device, reminder.device_id)
+        if device is not None and device.deleted_at is None:
+            return device
+        return None
+
+    devices = (
+        await db.execute(
+            select(Device)
+            .join(UserDevice, UserDevice.device_id == Device.id)
+            .where(UserDevice.user_id == reminder.user_id, Device.deleted_at.is_(None))
+            .order_by(UserDevice.bound_at.desc())
+        )
+    ).scalars().all()
+    if not devices:
+        return None
+    return (
+        next((d for d in devices if device_gateway.is_online(d.device_id)), None)
+        or next((d for d in devices if d.default_user_id == reminder.user_id), None)
+        or devices[0]
+    )
+
+
+async def _push_to_app_fallback(reminder: Reminder, *, event_type: str = "reminder.timeout") -> int:
+    return await app_gateway.send_to_user(
+        reminder.user_id,
+        event_type,
+        {
+            "reminder_id": reminder.id,
+            "type": reminder.type,
+            "text": reminder.text,
+            "trigger_time": _as_aware_utc(reminder.trigger_time).isoformat(),
+        },
+    )
+
+
 async def _dispatch_reminder(db, reminder: Reminder, now: datetime) -> None:
     if reminder.type == "surprise":
         config = await db.get(UserConfig, reminder.user_id)
@@ -90,39 +129,40 @@ async def _dispatch_reminder(db, reminder: Reminder, now: datetime) -> None:
                 )
                 return
 
-    if not reminder.device_id:
-        reminder.status = "failed"
-        logger.warning("提醒未配置设备：reminder_id=%s", reminder.id)
-        return
-
-    device = await db.get(Device, reminder.device_id)
-    if device is None or device.deleted_at is not None:
-        reminder.status = "failed"
-        logger.warning("提醒关联设备不存在：reminder_id=%s device_pk=%s", reminder.id, reminder.device_id)
-        return
-
-    sent = await device_gateway.send_command(
-        device.device_id,
-        "command.display",
-        {"state": "reminder", "text": reminder.text},
-    )
-    if sent:
-        reminder.status = "sent"
-        logger.info("提醒已下发：reminder_id=%s device=%s", reminder.id, device.device_id)
-        return
+    device = await _resolve_target_device(db, reminder)
+    if device is not None:
+        sent = await device_gateway.send_command(
+            device.device_id,
+            "command.display",
+            {
+                "state": "reminder",
+                "text": reminder.text,
+                "reminder_id": reminder.id,
+                "reminder_type": reminder.type,
+            },
+        )
+        if sent:
+            reminder.status = "sent"
+            logger.info("提醒已下发：reminder_id=%s device=%s", reminder.id, device.device_id)
+            return
 
     if reminder.type == "strong":
         reminder.status = "timeout_pushed_app"
-        await app_gateway.send_to_user(
-            reminder.user_id,
-            "reminder.timeout",
-            {
-                "reminder_id": reminder.id,
-                "text": reminder.text,
-                "trigger_time": _as_aware_utc(reminder.trigger_time).isoformat(),
-            },
+        await _push_to_app_fallback(reminder, event_type="reminder.timeout")
+        logger.warning(
+            "强提醒无在线设备，转 App 兜底：reminder_id=%s has_device=%s",
+            reminder.id,
+            device is not None,
         )
-        logger.warning("强提醒设备离线，转 App 兜底：reminder_id=%s", reminder.id)
+    elif device is None:
+        # 纯手机用户（未绑定桌搭）的惊喜关怀：若 App 在线则直接触达，离线则克制静默
+        delivered = await _push_to_app_fallback(reminder, event_type="reminder.care")
+        if delivered > 0:
+            reminder.status = "sent"
+            logger.info("惊喜关怀已直推在线 App：reminder_id=%s", reminder.id)
+        else:
+            reminder.status = "timeout"
+            logger.info("惊喜关怀无绑定设备且 App 离线，克制跳过：reminder_id=%s", reminder.id)
     else:
         reminder.status = "timeout"
         logger.info("惊喜关怀设备离线，丢弃：reminder_id=%s", reminder.id)
@@ -148,6 +188,52 @@ async def scan_reminders() -> None:
         await db.commit()
 
 
+async def scan_care_plans() -> int:
+    """后台低频扫描近 48h 活跃用户，按 WF4 克制原则自动规划惊喜式自主关怀。"""
+    from app.api.v1.reminders import build_and_schedule_care_plan
+    from app.workflows.care_plan_workflow import normalize_care_level
+
+    now = _now()
+    scheduled_count = 0
+    async with AsyncSessionLocal() as db:
+        star_user_ids = (
+            await db.execute(
+                select(Star.user_id)
+                .join(User, User.id == Star.user_id)
+                .where(
+                    Star.is_demo.is_(False),
+                    Star.deleted_at.is_(None),
+                    Star.created_at >= now - timedelta(hours=48),
+                    User.deleted_at.is_(None),
+                )
+                .distinct()
+            )
+        ).scalars().all()
+        device_user_ids = (
+            await db.execute(
+                select(UserDevice.user_id)
+                .join(User, User.id == UserDevice.user_id)
+                .where(User.deleted_at.is_(None))
+                .distinct()
+            )
+        ).scalars().all()
+        candidate_users = list(dict.fromkeys([*star_user_ids, *device_user_ids]))
+
+        for uid in candidate_users:
+            try:
+                config = await db.get(UserConfig, uid)
+                if config is not None and normalize_care_level(config.care_level, default="medium") in {"off", "quiet"}:
+                    continue
+                out = await build_and_schedule_care_plan(db, uid, now=now)
+                if out.should_schedule:
+                    scheduled_count += 1
+            except Exception:
+                logger.exception("WF4 后台关怀规划异常：user_id=%s", uid)
+    if scheduled_count:
+        logger.info("WF4 后台关怀巡检完成：新埋设 %d 条惊喜关怀", scheduled_count)
+    return scheduled_count
+
+
 def start_reminder_scheduler() -> AsyncIOScheduler | None:
     global _scheduler
     if not settings.reminder_scheduler_enabled:
@@ -167,9 +253,25 @@ def start_reminder_scheduler() -> AsyncIOScheduler | None:
         coalesce=True,
         replace_existing=True,
     )
+    if settings.care_plan_scheduler_enabled:
+        # 东八区每日固定低频窗口（12:30 / 18:30 / 21:30）= UTC 04:30 / 10:30 / 13:30
+        scheduler.add_job(
+            scan_care_plans,
+            "cron",
+            hour="4,10,13",
+            minute=30,
+            id=CARE_PLAN_JOB_ID,
+            max_instances=1,
+            coalesce=True,
+            replace_existing=True,
+        )
     scheduler.start()
     _scheduler = scheduler
-    logger.info("提醒调度器已启动：间隔 %s 秒", settings.reminder_scan_interval_seconds)
+    logger.info(
+        "提醒调度器已启动：间隔 %s 秒（WF4 定时巡检=%s）",
+        settings.reminder_scan_interval_seconds,
+        settings.care_plan_scheduler_enabled,
+    )
     return scheduler
 
 

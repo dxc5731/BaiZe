@@ -79,7 +79,14 @@ async def _mark_offline(device_id: str) -> None:
 
 
 async def _handle_hello(device_id: str, payload: dict[str, Any]) -> None:
-    logger.info("device.hello：device_id=%s firmware=%s", device_id, payload.get("firmware_version"))
+    fw = payload.get("firmware_version")
+    logger.info("device.hello：device_id=%s firmware=%s", device_id, fw)
+    if isinstance(fw, str) and fw.strip():
+        async with AsyncSessionLocal() as db:
+            device = await db.scalar(select(Device).where(Device.device_id == device_id))
+            if device is not None and device.firmware_version != fw.strip()[:32]:
+                device.firmware_version = fw.strip()[:32]
+                await db.commit()
     # 骨架阶段：握手成功后下发一条待机展示指令，供模拟器验证下行与 ACK 通道
     await device_gateway.send_command(device_id, "command.display", {"state": "idle", "text": "白泽已连线"})
 
@@ -97,6 +104,7 @@ async def _handle_transcription(device_id: str, payload: dict[str, Any]) -> None
 
 async def _handle_sensor(device_id: str, payload: dict[str, Any]) -> None:
     logger.info("sensor.event：device_id=%s payload=%s", device_id, payload)
+    device_gateway.record_sensor_event(device_id, payload)
     if payload.get("sensor") != "poke":
         return
 

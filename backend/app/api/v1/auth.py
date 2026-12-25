@@ -25,7 +25,7 @@ async def register(payload: RegisterRequest, db: AsyncSession = Depends(get_db))
 
 @router.post("/login", response_model=ApiResponse[TokenResponse])
 async def login(payload: LoginRequest, db: AsyncSession = Depends(get_db)):
-    user = await db.scalar(select(User).where(User.phone == payload.phone))
+    user = await db.scalar(select(User).where(User.phone == payload.phone, User.deleted_at.is_(None)))
     if user is None or not verify_password(payload.password, user.password_hash):
         raise HTTPException(status_code=401, detail="手机号或密码错误")
     return ApiResponse(data=TokenResponse(token=create_access_token(user.id), user=UserOut.model_validate(user)))

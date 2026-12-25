@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_current_user, get_db
 from app.infrastructure.database import AsyncSessionLocal
 from app.models.base import (
+    ActionCard,
     ConversationSession,
     Device,
     Memory,
@@ -22,6 +23,7 @@ from app.models.base import (
     Star,
     User,
     UserConfig,
+    UserProfile,
 )
 from app.schemas.common import ApiResponse
 from app.schemas.message import MessageOut, SendMessageRequest
@@ -108,6 +110,31 @@ def _star_snapshot(star: Star | None) -> dict[str, Any] | None:
         "star_time": star.star_time,
         "original_excerpt": getattr(star, "original_excerpt", None) or (star.original_locked[:200] if star.original_locked else None),
     }
+
+
+def _portrait_summary_snapshot(profile: UserProfile | None) -> dict[str, Any] | None:
+    if profile is None or not isinstance(profile.portrait, dict):
+        return None
+    portrait = profile.portrait
+    constitution = portrait.get("constitution") if isinstance(portrait.get("constitution"), dict) else {}
+    emotion_weather = portrait.get("emotion_weather") if isinstance(portrait.get("emotion_weather"), dict) else {}
+    rhythm = portrait.get("rhythm") if isinstance(portrait.get("rhythm"), dict) else {}
+    raw_stressors = portrait.get("stressors") if isinstance(portrait.get("stressors"), list) else []
+    stressors: list[str] = []
+    for item in raw_stressors[:3]:
+        if isinstance(item, dict) and item.get("keyword"):
+            stressors.append(str(item["keyword"]).strip())
+        elif isinstance(item, str) and item.strip():
+            stressors.append(item.strip())
+    summary = {
+        "primary_tendency": constitution.get("primary_tendency"),
+        "mood_summary": emotion_weather.get("summary") or emotion_weather.get("trend_label"),
+        "stressors": stressors,
+        "rhythm_note": rhythm.get("comment") or rhythm.get("level"),
+    }
+    if not any([summary["primary_tendency"], summary["mood_summary"], summary["stressors"], summary["rhythm_note"]]):
+        return None
+    return summary
 
 
 async def _resolve_device_context(
@@ -241,6 +268,7 @@ async def send_message(
     if is_unverified_speaker:
         history: list[dict[str, Any]] = []
         config_row = None
+        profile_row = None
         memory_rows: list[Memory] = []
         edge_rows: list[MemoryEdge] = []
         star_row = None
@@ -262,6 +290,7 @@ async def send_message(
             for message in reversed(history_rows.scalars().all())
         ]
         config_row = await db.get(UserConfig, current_user.id)
+        profile_row = await db.get(UserProfile, current_user.id)
         memory_rows, edge_rows = await load_user_memory_graph(db, current_user.id, is_demo=demo)
         star_row = (
             await db.get(Star, session.source_star_id) if session.source_star_id else None
@@ -337,6 +366,7 @@ async def send_message(
             config=_config_snapshot(config_row),
             device_context=device_context,
             star_context=_star_snapshot(star_row),
+            portrait_summary=_portrait_summary_snapshot(profile_row),
             speaker_context=speaker_ctx,
             multimodal=multimodal,
             attachments=None if is_unverified_speaker else payload.attachments,
@@ -397,6 +427,17 @@ async def send_message(
 
         # 全部内容推送完毕后再落库；访客/声纹待确认对话绝不污染主人历史、长期记忆或私人配置
         if not had_error:
+            action_code = response_meta.get("action_card_code")
+            if action_code and not response_meta.get("action_card_id"):
+                async with AsyncSessionLocal() as card_db:
+                    card_id = await card_db.scalar(
+                        select(ActionCard.id).where(
+                            ActionCard.code == str(action_code),
+                            ActionCard.deleted_at.is_(None),
+                        )
+                    )
+                    if card_id is not None:
+                        response_meta["action_card_id"] = card_id
             changed_config: dict[str, Any] | None = None
             if not is_unverified_speaker:
                 async with AsyncSessionLocal() as session_db:
@@ -479,6 +520,7 @@ async def send_message(
 @router.get("/{session_id}/messages", response_model=ApiResponse[list[MessageOut]])
 async def get_messages(
     session_id: str,
+    is_demo: bool = False,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -486,7 +528,13 @@ async def get_messages(
     if session is None or session.user_id != current_user.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="会话不存在")
     result = await db.execute(
-        select(Message).where(Message.session_id == session_id, Message.deleted_at.is_(None)).order_by(Message.created_at.asc())
+        select(Message)
+        .where(
+            Message.session_id == session_id,
+            Message.is_demo.is_(bool(is_demo)),
+            Message.deleted_at.is_(None),
+        )
+        .order_by(Message.created_at.asc())
     )
     messages = result.scalars().all()
     return ApiResponse(data=[MessageOut.model_validate(m) for m in messages])
