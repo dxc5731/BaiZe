@@ -907,6 +907,8 @@ private fun ImmersiveDiaryEditorView(
         mutableStateOf(if (raw == "warm" || raw == "cyan") raw else "white")
     }
     var saving by remember { mutableStateOf(false) }
+    var analyzingPhotos by remember(initialEntry) { mutableStateOf(false) }
+    var photoUnderstanding by remember(initialEntry) { mutableStateOf("") }
 
     val tags = remember(initialEntry) {
         mutableStateListOf<String>().apply { addAll(initialEntry?.tags.orEmpty()) }
@@ -1356,6 +1358,34 @@ private fun ImmersiveDiaryEditorView(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 8.dp)
         ) {
+            val archivedId = initialEntry?.starId
+            if (archivedId != null && initialEntry.mediaItems.any { it.kind == "image" }) {
+                TextButton(
+                    enabled = !analyzingPhotos,
+                    onClick = {
+                        analyzingPhotos = true
+                        scope.launch {
+                            val analysis = repo.analyzeDiaryPhotos(archivedId)
+                            val labels = analysis?.photos.orEmpty().flatMap { photo ->
+                                val scene = photo.fields.scene?.takeIf { it.isJsonObject }
+                                    ?.asJsonObject?.get("label")?.asString
+                                listOfNotNull(scene) + photo.fields.objects.orEmpty().map { it.label }
+                            }.distinct()
+                            photoUnderstanding = when {
+                                analysis == null -> "照片理解暂不可用"
+                                labels.isNotEmpty() -> labels.joinToString("、")
+                                analysis.photos.any { it.status == "model_unavailable" } -> "照片模型暂不可用"
+                                else -> "这次没有识别出清晰的内容"
+                            }
+                            analyzingPhotos = false
+                        }
+                    }
+                ) { Text(if (analyzingPhotos) "理解中" else "理解手札照片") }
+                if (photoUnderstanding.isNotBlank()) {
+                    Text(photoUnderstanding, color = palette.inkSecondary, fontSize = 13.sp)
+                }
+            }
+
             Row(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,

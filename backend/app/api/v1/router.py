@@ -15,17 +15,20 @@ from app.api.v1 import (
     fortunes,
     memories,
     messages,
+    photos,
     reminders,
     reports,
     sessions,
     stars,
     uploads,
     users,
+    voiceprint,
     wearables,
 )
 
 router = APIRouter()
 router.include_router(wearables.router, tags=["wearables"])
+router.include_router(photos.router, prefix="/photos", tags=["photos"])
 
 router.include_router(auth.router, prefix="/auth", tags=["auth"])
 router.include_router(sessions.router, prefix="/sessions", tags=["sessions"])
@@ -45,6 +48,7 @@ router.include_router(audio.router)
 router.include_router(actions.router, prefix="/actions", tags=["actions"])
 router.include_router(uploads.router, prefix="/uploads", tags=["uploads"])
 router.include_router(asr.router, prefix="/asr", tags=["asr"])
+router.include_router(voiceprint.router, prefix="/voiceprint", tags=["voiceprint"])
 router.include_router(device_ws.router, prefix="/device", tags=["device-ws"])
 router.include_router(app_ws.router, prefix="/app", tags=["app-ws"])
 router.include_router(device_commands.router, tags=["device-commands"])

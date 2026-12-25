@@ -1,5 +1,6 @@
 package com.baize.app.data.model
 
+import com.google.gson.JsonElement
 import com.google.gson.annotations.SerializedName
 
 data class ApiResponse<T>(
@@ -286,6 +287,28 @@ data class MemoryDto(
     @SerializedName("evidence") val evidence: Map<String, Any>? = null,
     @SerializedName("updated_at") val updatedAt: String? = null
 )
+
+data class MemoryTimelineDto(
+    @SerializedName("timeline_id") val id: String,
+    @SerializedName("node_count") val nodeCount: Int,
+    @SerializedName("formatted_text") val formattedText: String,
+    @SerializedName("nodes") val nodes: List<MemoryDto>
+)
+
+data class PhotoClaimDto(@SerializedName("label") val label: String)
+
+data class PhotoFieldsDto(
+    @SerializedName("scene") val scene: JsonElement?,
+    @SerializedName("objects") val objects: List<PhotoClaimDto>?
+)
+
+data class PhotoAnalysisDto(
+    @SerializedName("id") val id: String,
+    @SerializedName("status") val status: String,
+    @SerializedName("fields") val fields: PhotoFieldsDto
+)
+
+data class DiaryPhotoAnalysisDto(@SerializedName("photos") val photos: List<PhotoAnalysisDto>)
 
 data class MemoryCreateRequest(
     @SerializedName("type") val type: String,
@@ -624,11 +647,11 @@ data class HealthResponseDto(
     @SerializedName("coverage_pct") val coveragePct: Double?,
     @SerializedName("delta_task") val deltaTask: Double?,
     @SerializedName("calibration_id") val calibrationId: String?,
-    @SerializedName("descriptive_summary") val descriptiveSummary: Map<String,Any>?,
+    @SerializedName("descriptive_summary") val descriptiveSummary: Map<String, Any>?,
     @SerializedName("confidence_status") val confidenceStatus: String,
-    @SerializedName("quality_flags") val qualityFlags: List<Map<String,String?>>,
-    @SerializedName("imputed_flags") val imputedFlags: List<Map<String,String?>>,
-    @SerializedName("missing_reasons") val missingReasons: Map<String,String>,
+    @SerializedName("quality_flags") val qualityFlags: List<Map<String, String?>>,
+    @SerializedName("imputed_flags") val imputedFlags: List<Map<String, String?>>,
+    @SerializedName("missing_reasons") val missingReasons: Map<String, String>,
     @SerializedName("conflict_status") val conflictStatus: String,
     @SerializedName("reason_codes") val reasonCodes: List<String>,
     @SerializedName("evidence_ids") val evidenceIds: List<String>,
@@ -861,10 +884,65 @@ data class ReportOutDto(
     @SerializedName("created_at") val createdAt: String? = null
 )
 
-/** 后端中文语音转文字响应（POST /api/v1/asr/transcribe） */
+/** 后端声纹核验结果（嵌入 /api/v1/asr/transcribe 与 /api/v1/voiceprint/verify） */
+data class SpeakerMatchDto(
+    @SerializedName("role") val role: String = "unenrolled", // owner | uncertain | guest | unenrolled | disabled | too_short | unavailable
+    @SerializedName("verified_owner") val verifiedOwner: Boolean = false,
+    @SerializedName("is_guest") val isGuest: Boolean = false,
+    @SerializedName("confidence") val confidence: Float? = null,
+    @SerializedName("owner_name") val ownerName: String? = null,
+    @SerializedName("voiced_ms") val voicedMs: Int = 0,
+    @SerializedName("reason") val reason: String = ""
+)
+
+/** 发消息透传给 WF1 的说话人身份上下文（对齐 backend WF1Input.speaker_context） */
+data class SpeakerContextDto(
+    @SerializedName("role") val role: String = "unknown", // owner | uncertain | guest | unknown
+    @SerializedName("display_name") val displayName: String? = null,
+    @SerializedName("confidence") val confidence: Float? = null,
+    @SerializedName("verified_owner") val verifiedOwner: Boolean = false,
+    @SerializedName("reason") val reason: String? = null
+)
+
+/** 主人声纹档案状态（GET /api/v1/voiceprint/status） */
+data class VoiceprintStatusDto(
+    @SerializedName("enrolled") val enrolled: Boolean = false,
+    @SerializedName("enabled") val enabled: Boolean = true,
+    @SerializedName("sample_count") val sampleCount: Int = 0,
+    @SerializedName("recommended_samples") val recommendedSamples: Int = 3,
+    @SerializedName("display_name") val displayName: String? = null,
+    @SerializedName("sensitivity") val sensitivity: String = "balanced", // relaxed | balanced | strict
+    @SerializedName("owner_threshold") val ownerThreshold: Float = 0.60f,
+    @SerializedName("guest_threshold") val guestThreshold: Float = 0.42f,
+    @SerializedName("engine_ready") val engineReady: Boolean = false,
+    @SerializedName("model_present") val modelPresent: Boolean = false,
+    @SerializedName("model_name") val modelName: String = "3dspeaker_campplus_zh_16k",
+    @SerializedName("updated_at") val updatedAt: String? = null
+)
+
+/** 声纹单句录入结果（POST /api/v1/voiceprint/enroll） */
+data class VoiceprintEnrollResultDto(
+    @SerializedName("enrolled") val enrolled: Boolean = true,
+    @SerializedName("sample_count") val sampleCount: Int = 0,
+    @SerializedName("recommended_samples") val recommendedSamples: Int = 3,
+    @SerializedName("completed") val completed: Boolean = false,
+    @SerializedName("voiced_ms") val voicedMs: Int = 0,
+    @SerializedName("display_name") val displayName: String? = null,
+    @SerializedName("message") val message: String = ""
+)
+
+/** 声纹开关与灵敏度设置请求（PATCH /api/v1/voiceprint/settings） */
+data class VoiceprintSettingsRequest(
+    @SerializedName("enabled") val enabled: Boolean? = null,
+    @SerializedName("display_name") val displayName: String? = null,
+    @SerializedName("sensitivity") val sensitivity: String? = null
+)
+
+/** 后端中文语音转文字 + 声纹核验响应（POST /api/v1/asr/transcribe） */
 data class AsrTranscribeResultDto(
     @SerializedName("text") val text: String = "",
     @SerializedName("emotion") val emotion: String? = null,
     @SerializedName("duration_ms") val durationMs: Int = 0,
-    @SerializedName("engine") val engine: String = "sherpa-sense-voice"
+    @SerializedName("engine") val engine: String = "sherpa-sense-voice",
+    @SerializedName("speaker") val speaker: SpeakerMatchDto? = null
 )

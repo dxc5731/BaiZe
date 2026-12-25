@@ -174,15 +174,16 @@ class LocalAsrService:
             cleaned = ""
         return cleaned, emotion
 
-    def transcribe_wav_bytes(self, wav_bytes: bytes, language: str = "zh") -> AsrResult:
-        if not wav_bytes:
-            return AsrResult(text="", emotion=None, duration_ms=0)
-        if not self.ensure_loaded() or self._recognizer is None:
-            raise RuntimeError(self._init_error or "本地语音识别引擎未就绪")
-
-        samples, duration_ms = self._decode_wav_to_16k_float32(wav_bytes)
+    def transcribe_samples_16k(
+        self,
+        samples: np.ndarray,
+        duration_ms: int,
+        language: str = "zh",
+    ) -> AsrResult:
         if samples.size < 1600:  # < 100ms
             return AsrResult(text="", emotion=None, duration_ms=duration_ms)
+        if not self.ensure_loaded() or self._recognizer is None:
+            raise RuntimeError(self._init_error or "本地语音识别引擎未就绪")
 
         with self._lock:
             stream = self._recognizer.create_stream()
@@ -194,6 +195,15 @@ class LocalAsrService:
 
         text, emotion = self._clean_text_and_emotion(raw_text, raw_emotion)
         return AsrResult(text=text, emotion=emotion, duration_ms=duration_ms)
+
+    def transcribe_wav_bytes(self, wav_bytes: bytes, language: str = "zh") -> AsrResult:
+        if not wav_bytes:
+            return AsrResult(text="", emotion=None, duration_ms=0)
+        if not self.ensure_loaded() or self._recognizer is None:
+            raise RuntimeError(self._init_error or "本地语音识别引擎未就绪")
+
+        samples, duration_ms = self._decode_wav_to_16k_float32(wav_bytes)
+        return self.transcribe_samples_16k(samples, duration_ms, language=language)
 
 
 asr_service = LocalAsrService()

@@ -38,6 +38,7 @@ class SendMessageRequest(BaseModel):
     ] | None = None
     device_context: dict[str, Any] | None = None
     multimodal: dict[str, Any] | None = None
+    speaker_context: dict[str, Any] | None = None
     client_time: datetime | None = None
 
     @field_validator("trigger_source", mode="before")

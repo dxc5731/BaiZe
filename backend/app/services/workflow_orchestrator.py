@@ -17,13 +17,14 @@ from typing import Any
 from pydantic import TypeAdapter, ValidationError
 
 from app.models.base import ConversationSession
-from app.workflows import ConversationWorkflow, MemoryItem, WF1Input
+from app.workflows import ConversationWorkflow, MemoryEdgeItem, MemoryItem, WF1Input
 
 logger = logging.getLogger(__name__)
 
 FALLBACK_TEXT = "我这会儿有点卡住，先陪你缓一缓。"
 
 _MEMORY_ADAPTER = TypeAdapter(MemoryItem)
+_MEMORY_EDGE_ADAPTER = TypeAdapter(MemoryEdgeItem)
 
 
 class WorkflowOrchestrator:
@@ -56,6 +57,16 @@ class WorkflowOrchestrator:
             except ValidationError:
                 logger.warning("跳过无法通过契约校验的长期记忆：%s", item)
         return memories
+
+    @staticmethod
+    def _safe_memory_edges(items: list[dict[str, Any]] | None) -> list[MemoryEdgeItem]:
+        edges: list[MemoryEdgeItem] = []
+        for item in items or []:
+            try:
+                edges.append(_MEMORY_EDGE_ADAPTER.validate_python(item))
+            except ValidationError:
+                logger.warning("跳过无法通过契约校验的记忆关系边：%s", item)
+        return edges
 
     @staticmethod
     def _multimodal_from_attachments(
@@ -98,11 +109,13 @@ class WorkflowOrchestrator:
         is_guest: bool = False,
         trigger_source: str | None = None,
         memories: list[dict[str, Any]] | None = None,
+        memory_edges: list[dict[str, Any]] | None = None,
         config: dict[str, Any] | None = None,
         device_context: dict[str, Any] | None = None,
         star_context: dict[str, Any] | None = None,
         portrait_summary: dict[str, Any] | None = None,
         multimodal: dict[str, Any] | None = None,
+        speaker_context: dict[str, Any] | None = None,
         attachments: list[dict[str, Any]] | None = None,
         client_time: datetime | None = None,
         event_scene=None,
@@ -126,12 +139,14 @@ class WorkflowOrchestrator:
                 trigger_source=trigger_source or "chat",
                 history=history or [],
                 memories=self._safe_memories(memories),
+                memory_edges=self._safe_memory_edges(memory_edges),
                 config=config,
                 device_context=device_context,
                 star_context=star_context,
                 portrait_summary=portrait_summary,
                 multimodal=multimodal
                 or self._multimodal_from_attachments(attachments),
+                speaker_context=speaker_context,
                 client_time=client_time or datetime.now(timezone.utc),
                 event_scene=event_scene,
                 health_context=health_context or {},

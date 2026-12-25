@@ -11,12 +11,15 @@ from app.api.watch_stage import router as stage_router, ASSETS
 from app.api.v1.router import router as api_router
 from app.api.v1.uploads import static_router
 from app.core.config import settings
+from sqlalchemy import inspect, text
 from app.infrastructure.database import AsyncSessionLocal, engine
-from app.models import Base  # noqa: F401  确保模型已注册
+from app.models import Base, MemoryEdge, UserVoiceprint  # noqa: F401  确保模型已注册
 from app.services.asr_service import asr_service
 from app.services.reminder_scheduler import start_reminder_scheduler, stop_reminder_scheduler
 from app.services.seed_loader import load_action_seeds
 from app.services.session_guard import start_session_guard, stop_session_guard
+from app.services.voiceprint_service import voiceprint_service
+from app.workflows.memory_embedding import embedding_service
 
 
 @asynccontextmanager
@@ -25,10 +28,28 @@ async def lifespan(app: FastAPI):
         # 仅本地开发临时兜底；正式流程使用 Alembic 迁移
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
+    else:
+        # 幂等兜底新建声纹特征表与 THEANINE 记忆边表/向量列，保证既有本地数据库重启即可体验
+        try:
+            def _ensure_incremental_schema(sync_conn):
+                UserVoiceprint.__table__.create(sync_conn, checkfirst=True)
+                MemoryEdge.__table__.create(sync_conn, checkfirst=True)
+                cols = {c["name"] for c in inspect(sync_conn).get_columns("memories")}
+                if "embedding" not in cols:
+                    sync_conn.execute(text("ALTER TABLE memories ADD COLUMN embedding JSON"))
+
+            async with engine.begin() as conn:
+                await conn.run_sync(_ensure_incremental_schema)
+        except Exception:
+            pass
     start_reminder_scheduler()
     start_session_guard()
     if asr_service.is_model_present():
         asyncio.create_task(asyncio.to_thread(asr_service.ensure_loaded))
+    if voiceprint_service.is_model_present():
+        asyncio.create_task(asyncio.to_thread(voiceprint_service.ensure_loaded))
+    if embedding_service.is_onnx_present():
+        asyncio.create_task(asyncio.to_thread(embedding_service._ensure_onnx_loaded))
     try:
         # 动作卡种子导入：异常不得导致应用启动失败
         try:

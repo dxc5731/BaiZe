@@ -30,3 +30,23 @@ class MemoryOut(BaseModel):
     status: str
     created_at: datetime
     updated_at: datetime
+
+
+class MemoryEdgeOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    src_memory_id: str
+    dst_memory_id: str
+    relation_type: str
+    evidence_quote: str | None = None
+    created_at: datetime
+
+
+class MemoryTimelineOut(BaseModel):
+    timeline_id: str
+    node_count: int
+    latest_at: str | None = None
+    formatted_text: str
+    nodes: list[dict[str, Any]]
+    edges: list[dict[str, Any]]

@@ -93,6 +93,12 @@ interface ConversationApi {
         @Body body: StarContinueRequest
     ): ApiResponse<StarContinueResultDto>
 
+    @POST("photos/diaries/{diaryId}")
+    suspend fun analyzeDiaryPhotos(@Path("diaryId") diaryId: String): ApiResponse<DiaryPhotoAnalysisDto>
+
+    @GET("memories/timelines")
+    suspend fun memoryTimelines(): ApiResponse<List<MemoryTimelineDto>>
+
     // 长期记忆
     @GET("memories")
     suspend fun memories(
@@ -232,13 +238,39 @@ interface ConversationApi {
         @Part("kind") kind: RequestBody
     ): ApiResponse<UploadResultDto>
 
-    // 后端语音识别（AudioRecord + VAD 录制的 16kHz WAV -> 中文文字）
+    // 后端语音识别（AudioRecord + VAD 录制的 16kHz WAV -> 中文文字 + 情绪 + 声纹核验）
     @Multipart
     @POST("asr/transcribe")
     suspend fun transcribeAudio(
         @Part file: MultipartBody.Part,
         @Part("language") language: RequestBody
     ): ApiResponse<AsrTranscribeResultDto>
+
+    // 主人声纹认主管理（GET status / POST enroll / POST verify / PATCH settings / DELETE）
+    @GET("voiceprint/status")
+    suspend fun getVoiceprintStatus(): ApiResponse<VoiceprintStatusDto>
+
+    @Multipart
+    @POST("voiceprint/enroll")
+    suspend fun enrollVoiceprint(
+        @Part file: MultipartBody.Part,
+        @Part("reset") reset: RequestBody,
+        @Part("display_name") displayName: RequestBody? = null
+    ): ApiResponse<VoiceprintEnrollResultDto>
+
+    @Multipart
+    @POST("voiceprint/verify")
+    suspend fun verifyVoiceprint(
+        @Part file: MultipartBody.Part
+    ): ApiResponse<SpeakerMatchDto>
+
+    @PATCH("voiceprint/settings")
+    suspend fun updateVoiceprintSettings(
+        @Body body: VoiceprintSettingsRequest
+    ): ApiResponse<VoiceprintStatusDto>
+
+    @DELETE("voiceprint")
+    suspend fun deleteVoiceprint(): ApiResponse<VoiceprintStatusDto>
 
     // 每日白泽灵签（真实后端 GET /api/v1/fortunes/today）
     @GET("fortunes/today")

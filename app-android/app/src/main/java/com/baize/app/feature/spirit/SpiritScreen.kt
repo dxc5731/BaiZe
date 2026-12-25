@@ -80,13 +80,17 @@ import com.baize.app.core.audio.BaizeTtsManager
 import com.baize.app.core.audio.BaizeVoiceSessionController
 import com.baize.app.core.audio.BaizeVoiceTimbreSheet
 import com.baize.app.core.audio.VoiceSessionState
+import com.baize.app.core.audio.VoiceUtteranceResult
 import com.baize.app.core.audio.resolveVoiceOption
 import com.baize.app.core.auth.TokenManager
 import com.baize.app.core.network.BaizeRealtimeClient
 import com.baize.app.core.storage.LocalCacheStore
 import com.baize.app.data.model.ChatConversationMetaDto
 import com.baize.app.data.model.MessageUi
+import com.baize.app.data.model.SpeakerContextDto
+import com.baize.app.data.model.SpeakerMatchDto
 import com.baize.app.data.model.StarDto
+import com.baize.app.data.model.VoiceprintStatusDto
 import com.baize.app.data.repository.ConversationRepository
 import com.baize.app.ui.components.BaizeHeadAvatar
 import com.baize.app.ui.components.BaizeToast
@@ -141,6 +145,9 @@ fun SpiritScreen(
 
     var showVoiceTimbreSheet by remember { mutableStateOf(false) }
     var showTranscriptSheet by remember { mutableStateOf(false) }
+    var showVoiceprintSheet by remember { mutableStateOf(false) }
+    var voiceprintStatus by remember { mutableStateOf<VoiceprintStatusDto?>(null) }
+    var currentSpeaker by remember { mutableStateOf<SpeakerMatchDto?>(null) }
     var permissionRequestedOnce by remember { mutableStateOf(false) }
     var permissionDeniedExplicitly by remember { mutableStateOf(false) }
 
@@ -206,50 +213,72 @@ fun SpiritScreen(
     }
 
     // 使用可变 lambda 槽避免控制器与 sendVoiceTurn 循环引用
-    val sendTurnRef = remember { mutableStateOf<(String) -> Unit>({}) }
+    val sendTurnRef = remember { mutableStateOf<(VoiceUtteranceResult) -> Unit>({}) }
     val voiceController = remember {
         BaizeVoiceSessionController(
             context = context,
-            onUtteranceFinalized = { spoken -> sendTurnRef.value(spoken) }
+            onUtteranceFinalized = { utterance -> sendTurnRef.value(utterance) }
         )
     }
     val voiceSnap by voiceController.snapshot.collectAsState()
 
-    fun sendVoiceTurn(rawSpoken: String) {
-        val clean = rawSpoken.trim()
+    fun sendVoiceTurn(utterance: VoiceUtteranceResult) {
+        val clean = utterance.text.trim()
         if (clean.isEmpty() || streaming || condensing) {
             voiceController.onAiTurnCompleted()
             return
         }
 
-        val convId = activeConvId ?: "conv-${UUID.randomUUID().toString().take(8)}".also {
-            activeConvId = it
+        val speaker = utterance.speaker
+        if (speaker != null) {
+            currentSpeaker = speaker
         }
-        voiceMessages.add(
-            MessageUi(
-                id = UUID.randomUUID().toString(),
-                sessionId = convId,
-                role = "user",
-                content = clean,
-                createdAt = repo.nowIso(),
-                sendStatus = "sending"
+        val speakerRole = speaker?.role ?: "unknown"
+        val isGuestTurn = speakerRole == "guest"
+        val isPrivacyIsolatedTurn = isGuestTurn || speakerRole == "uncertain"
+        val speakerContextDto = speaker?.takeIf { it.role in setOf("owner", "uncertain", "guest") }?.let {
+            SpeakerContextDto(
+                role = it.role,
+                displayName = it.ownerName ?: displayNickname,
+                confidence = it.confidence,
+                verifiedOwner = it.verifiedOwner,
+                reason = it.reason
             )
-        )
-        val userIndex = voiceMessages.lastIndex
-        persistVoiceConversation()
+        }
 
+        val convId = activeConvId ?: "conv-${UUID.randomUUID().toString().take(8)}".also {
+            if (!isPrivacyIsolatedTurn) activeConvId = it
+        }
+        // 访客或声纹待确认的发言绝不写入主人本地会话历史与存星列表，杜绝记忆污染
+        var userIndex = -1
+        var aiIndex = -1
         val assistantId = UUID.randomUUID().toString()
-        voiceMessages.add(
-            MessageUi(
-                id = assistantId,
-                sessionId = convId,
-                role = "assistant",
-                content = "",
-                createdAt = repo.nowIso(),
-                sendStatus = "sending"
+        if (!isPrivacyIsolatedTurn) {
+            voiceMessages.add(
+                MessageUi(
+                    id = UUID.randomUUID().toString(),
+                    sessionId = convId,
+                    role = "user",
+                    content = clean,
+                    createdAt = repo.nowIso(),
+                    sendStatus = "sending"
+                )
             )
-        )
-        val aiIndex = voiceMessages.lastIndex
+            userIndex = voiceMessages.lastIndex
+            persistVoiceConversation()
+
+            voiceMessages.add(
+                MessageUi(
+                    id = assistantId,
+                    sessionId = convId,
+                    role = "assistant",
+                    content = "",
+                    createdAt = repo.nowIso(),
+                    sendStatus = "sending"
+                )
+            )
+            aiIndex = voiceMessages.lastIndex
+        }
 
         streaming = true
         bubbleMessageId = assistantId
@@ -270,6 +299,7 @@ fun SpiritScreen(
             var ttsStreamStarted = false
             var appliedEmotionMotion = false
             val sentenceBuf = StringBuilder()
+            val liveReplyBuf = StringBuilder()
 
             fun flushReadySentences(forceAll: Boolean) {
                 if (!TokenManager.isTtsEnabled()) {
@@ -301,7 +331,10 @@ fun SpiritScreen(
                 sessionId = remoteSessionId,
                 userText = clean,
                 uploadedImageUrls = emptyList(),
-                triggerSource = "voice_companion"
+                triggerSource = "voice_companion",
+                isGuest = isGuestTurn,
+                speakerContext = speakerContextDto,
+                voiceEmotion = utterance.emotion
             ).collect { chunk ->
                 chunk.remoteSessionId?.let {
                     remoteSessionId = it
@@ -363,6 +396,7 @@ fun SpiritScreen(
                         }
                     }
                     sentenceBuf.append(chunk.deltaText)
+                    liveReplyBuf.append(chunk.deltaText)
                     flushReadySentences(forceAll = false)
                 }
 
@@ -395,32 +429,51 @@ fun SpiritScreen(
                         bubbleMessageId = updatedMsg.id
                         bubbleIsThinking = false
                     }
+                } else {
+                    // 访客/待确认隐私隔离态：仅驱动白泽右上角气泡与安全提示，不落盘主人聊天记录
+                    if (chunk.isSafetyAlert) {
+                        bubbleIsSafetyAlert = true
+                        triggerMotion(BaizeMotionState.SAD)
+                    }
+                    val isolatedText = liveReplyBuf.toString().ifBlank { chunk.errorMessage.orEmpty() }
+                    if (isolatedText.isNotBlank()) {
+                        bubbleText = isolatedText
+                        bubbleMessageId = chunk.assistantMessageId ?: assistantId
+                        bubbleIsThinking = false
+                    }
                 }
             }
 
             bubbleIsThinking = false
-            if (!offlineFailed && aiIndex in voiceMessages.indices) {
-                val finalMsg = voiceMessages[aiIndex]
-                if (finalMsg.content.isBlank()) {
-                    voiceMessages.removeAt(aiIndex)
-                } else if (ttsStreamStarted) {
+            val finalReplyText = if (aiIndex in voiceMessages.indices) {
+                voiceMessages[aiIndex].content
+            } else {
+                liveReplyBuf.toString()
+            }
+            if (!offlineFailed && finalReplyText.isNotBlank()) {
+                if (ttsStreamStarted) {
                     flushReadySentences(forceAll = true)
                     BaizeTtsManager.finishVoiceStream()
                 } else if (TokenManager.isTtsEnabled()) {
                     voiceController.onAiSpeakingStarted()
                     BaizeTtsManager.speak(
                         context = context,
-                        rawText = finalMsg.content,
-                        messageId = finalMsg.id,
+                        rawText = finalReplyText,
+                        messageId = bubbleMessageId ?: assistantId,
                         expression = currentExpression
                     )
                 }
             } else {
+                if (aiIndex in voiceMessages.indices && voiceMessages[aiIndex].content.isBlank()) {
+                    voiceMessages.removeAt(aiIndex)
+                }
                 BaizeTtsManager.finishVoiceStream()
             }
 
             streaming = false
-            persistVoiceConversation()
+            if (!isPrivacyIsolatedTurn) {
+                persistVoiceConversation()
+            }
 
             // 等待白泽语音播报完整结束后，延迟自动恢复倾听，杜绝麦克风回采自问自答
             if (BaizeTtsManager.isSpeaking.value) {
@@ -496,6 +549,7 @@ fun SpiritScreen(
         BaizeTtsManager.init(context)
         if (!TokenManager.get().isNullOrBlank()) {
             runCatching { repo.fetchUserConfig() }
+            runCatching { voiceprintStatus = repo.fetchVoiceprintStatus() }
         }
         if (voiceController.hasMicPermission()) {
             voiceController.syncPermissionAndAutoStart(autoStartIfGranted = true)
@@ -603,9 +657,11 @@ fun SpiritScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        // 2. 极简透明顶栏（左仅轻柔问候，右仅音色 / 静音 / 存星三枚小胶囊）
+        // 2. 极简透明顶栏（左轻柔问候 + 声纹对象身份小胶囊；右音色 / 静音 / 存星）
+        val activeSpeaker = currentSpeaker ?: voiceSnap.lastSpeaker
+        val isGuestDisplay = activeSpeaker?.role == "guest"
         Row(
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -613,24 +669,76 @@ fun SpiritScreen(
                 .statusBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 12.dp)
         ) {
-            Text(
-                text = "你好，$displayNickname",
-                style = TextStyle(
-                    color = Color(0xFF214252),
-                    fontFamily = appleGreetingFontFamily,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 20.sp,
-                    letterSpacing = 0.02.em,
-                    shadow = Shadow(
-                        color = Color(0x88FFFFFF),
-                        offset = Offset(0f, 1.5f),
-                        blurRadius = 4f
+            Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                Text(
+                    text = if (isGuestDisplay) "你好，来访的朋友" else "你好，$displayNickname",
+                    style = TextStyle(
+                        color = Color(0xFF214252),
+                        fontFamily = appleGreetingFontFamily,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 20.sp,
+                        letterSpacing = 0.02.em,
+                        shadow = Shadow(
+                            color = Color(0x88FFFFFF),
+                            offset = Offset(0f, 1.5f),
+                            blurRadius = 4f
+                        )
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(5.dp))
+                val (badgeStyle, badgeColor, badgeText) = when {
+                    activeSpeaker?.role == "owner" -> {
+                        val pct = activeSpeaker.confidence?.let { " · ${(it * 100).toInt()}%" }.orEmpty()
+                        Triple(GlassStyle.Jade, Color(0xFF1F6359), "✓ 主人本人$pct")
+                    }
+                    activeSpeaker?.role == "uncertain" -> {
+                        val pct = activeSpeaker.confidence?.let { " · ${(it * 100).toInt()}%" }.orEmpty()
+                        Triple(GlassStyle.Default, Color(0xFF8C5B12), "? 待确认身份$pct")
+                    }
+                    activeSpeaker?.role == "guest" -> {
+                        Triple(GlassStyle.Strong, Color(0xFF963D35), "访客模式 · 已隔离隐私")
+                    }
+                    voiceprintStatus?.enrolled == true && voiceprintStatus?.enabled == false -> {
+                        Triple(GlassStyle.Default, BaizeColors.InkMuted, "声纹保护已暂停")
+                    }
+                    voiceprintStatus?.enrolled == true -> {
+                        Triple(GlassStyle.Teal, BaizeColors.TealAction, "声纹认主待命中")
+                    }
+                    else -> {
+                        Triple(GlassStyle.Default, BaizeColors.InkSecondary, "录入主人声纹 ▸")
+                    }
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .height(24.dp)
+                        .baizeGlass(style = badgeStyle, cornerRadius = 12.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable {
+                            BaizeTtsManager.stop()
+                            voiceController.pauseListening("正在管理声纹认主…")
+                            showVoiceprintSheet = true
+                        }
+                        .padding(horizontal = 9.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.GraphicEq,
+                        contentDescription = "声纹身份",
+                        tint = badgeColor,
+                        modifier = Modifier.size(12.dp)
                     )
-                ),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).padding(end = 10.dp)
-            )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = badgeText,
+                        color = badgeColor,
+                        fontFamily = FontFamily.Serif,
+                        fontSize = 11.sp,
+                        maxLines = 1
+                    )
+                }
+            }
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -955,6 +1063,26 @@ fun SpiritScreen(
                         val cfg = LocalCacheStore.loadConfig().copy(voiceId = newVoice)
                         LocalCacheStore.saveConfig(cfg)
                         runCatching { repo.saveUserConfig(cfg) }
+                    }
+                }
+            )
+        }
+
+        // 7. 主人声纹认主与访客隔离管理弹窗
+        if (showVoiceprintSheet) {
+            BaizeVoiceprintDialog(
+                repo = repo,
+                onDismiss = {
+                    showVoiceprintSheet = false
+                    if (voiceController.hasMicPermission() && !streaming) {
+                        voiceController.startListening()
+                    }
+                },
+                onStatusChanged = { updated ->
+                    voiceprintStatus = updated
+                    if (updated == null || !updated.enrolled || !updated.enabled) {
+                        currentSpeaker = null
+                        voiceController.clearSpeakerState()
                     }
                 }
             )

@@ -51,6 +51,7 @@ RiskLevel = Literal["low", "medium", "high"]
 
 MemoryType = Literal["repeated_event", "ongoing_stress", "explicit_preference", "ongoing_goal"]
 MemoryStatus = Literal["active", "archived"]
+MemoryRelationType = Literal["Cause", "React", "Changed", "HinderedBy", "Want", "Reason", "SameTopic"]
 
 ControlCommandType = Literal["command.display", "command.voice", "command.light"]
 ControlCommandPriority = Literal["low", "normal", "high"]
@@ -105,11 +106,14 @@ class HistoryMessage(ContractBase):
 
 
 class MemoryItem(ContractBase):
+    id: str | None = None
     type: MemoryType
     content: str = Field(min_length=1)
     importance: float = Field(default=0.5, ge=0.0, le=1.0)
     status: MemoryStatus = "active"
     evidence: dict[str, Any] | None = None
+    embedding: list[float] | None = None
+    created_at: datetime | None = None
 
     @field_validator("type", mode="before")
     @classmethod
@@ -118,6 +122,28 @@ class MemoryItem(ContractBase):
         if value == "preference":
             return "explicit_preference"
         return value
+
+
+class MemoryEdgeItem(ContractBase):
+    """THEANINE 关系感知记忆图有向边（固定由较早节点指向较晚节点）。"""
+
+    id: str | None = None
+    src_memory_id: str
+    dst_memory_id: str
+    relation_type: MemoryRelationType
+    evidence_quote: str | None = None
+    evidence_ids: list[str] = Field(default_factory=list)
+    created_at: datetime | None = None
+
+
+class MemoryTimelineItem(ContractBase):
+    """THEANINE Phase II 展开并剪枝后的单条记忆演变时间线。"""
+
+    timeline_id: str
+    nodes: list[MemoryItem] = Field(default_factory=list)
+    edges: list[MemoryEdgeItem] = Field(default_factory=list)
+    seed_score: float = 0.0
+    formatted_text: str = ""
 
 
 class UserConfigSnapshot(ContractBase):
@@ -164,6 +190,16 @@ class MultimodalInput(ContractBase):
     is_hd_capture: bool = False
 
 
+class SpeakerContext(ContractBase):
+    """声纹核验说话人上下文（主人 / 灰区待确认 / 陌生访客）。"""
+
+    role: Literal["owner", "uncertain", "guest", "unknown"] = "unknown"
+    display_name: str | None = None
+    confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+    verified_owner: bool = False
+    reason: str | None = None
+
+
 # ============================================================================
 # WF1：实时多模态陪伴与调理对话（流式 AsyncIterator[WF1Event]）
 # ============================================================================
@@ -197,6 +233,7 @@ class WF1Input(ContractBase):
     trigger_source: TriggerSource = "chat"
     history: list[HistoryMessage] = Field(default_factory=list)
     memories: list[MemoryItem] = Field(default_factory=list)
+    memory_edges: list[MemoryEdgeItem] = Field(default_factory=list)
     config: UserConfigSnapshot | None = None
     device_context: DeviceContext | None = None
     star_context: StarContext | None = None
@@ -205,6 +242,7 @@ class WF1Input(ContractBase):
     event_scene: EventSceneContext | None = None
     feedback_history: list[dict[str, Any]] = Field(default_factory=list)
     multimodal: MultimodalInput | None = None
+    speaker_context: SpeakerContext | None = None
     client_time: datetime | None = None
 
 

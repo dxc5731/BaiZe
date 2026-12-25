@@ -4,10 +4,10 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from fastapi.responses import StreamingResponse
 from pydantic import TypeAdapter, ValidationError
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_db
@@ -16,16 +16,23 @@ from app.models.base import (
     ConversationSession,
     Device,
     Memory,
+    MemoryEdge,
     Message,
     Reminder,
     Star,
     User,
     UserConfig,
-    UserProfile,
 )
 from app.schemas.common import ApiResponse
 from app.schemas.message import MessageOut, SendMessageRequest
 from app.services.device_gateway import device_gateway
+from app.services.memory_timeline_service import (
+    edge_row_to_dict,
+    load_user_memory_graph,
+    memory_row_to_dict,
+    run_async_memory_graph_update,
+)
+
 from app.services.health.context import HealthContextAssembler, prepare_images
 from app.services.health.store import demo_mode
 from app.workflows.safety import assess_safety
@@ -80,16 +87,11 @@ def _config_snapshot(config: UserConfig | None) -> dict[str, Any] | None:
 
 
 def _memory_snapshots(memories: list[Memory]) -> list[dict[str, Any]]:
-    return [
-        {
-            "type": memory.type,
-            "content": memory.content,
-            "importance": memory.importance,
-            "status": memory.status,
-            "evidence": memory.evidence,
-        }
-        for memory in memories
-    ]
+    return [memory_row_to_dict(memory) for memory in memories]
+
+
+def _edge_snapshots(edges: list[MemoryEdge]) -> list[dict[str, Any]]:
+    return [edge_row_to_dict(edge) for edge in edges]
 
 
 def _star_snapshot(star: Star | None) -> dict[str, Any] | None:
@@ -104,14 +106,8 @@ def _star_snapshot(star: Star | None) -> dict[str, Any] | None:
         "color": star.color,
         "emotion_type": star.emotion_type,
         "star_time": star.star_time,
-        "original_excerpt": star.original_excerpt,
+        "original_excerpt": getattr(star, "original_excerpt", None) or (star.original_locked[:200] if star.original_locked else None),
     }
-
-
-def _portrait_snapshot(profile: UserProfile | None) -> dict[str, Any] | None:
-    if profile is None or not isinstance(profile.portrait, dict):
-        return None
-    return profile.portrait
 
 
 async def _resolve_device_context(
@@ -178,8 +174,8 @@ async def _persist_memory_updates(
             logger.warning("跳过未通过契约校验的 memory_update：%s", raw)
             continue
 
-        exists = await db.scalar(
-            select(Memory.id).where(
+        existing_row = await db.scalar(
+            select(Memory).where(
                 Memory.user_id == user_id,
                 Memory.is_demo.is_(False),
                 Memory.type == item.type,
@@ -187,7 +183,12 @@ async def _persist_memory_updates(
                 Memory.deleted_at.is_(None),
             )
         )
-        if exists is not None:
+        if existing_row is not None:
+            # 修复历史断点：状态迁移（如 active -> archived）真实落库更新
+            if item.status != existing_row.status:
+                existing_row.status = item.status
+                if item.evidence:
+                    existing_row.evidence = item.evidence
             continue
 
         db.add(
@@ -197,7 +198,8 @@ async def _persist_memory_updates(
                 content=item.content,
                 importance=item.importance,
                 evidence=item.evidence,
-                status="active",
+                embedding=item.embedding,
+                status=item.status,
             )
         )
 
@@ -244,6 +246,7 @@ async def _apply_side_effects(
 async def send_message(
     session_id: str,
     payload: SendMessageRequest,
+    background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -253,71 +256,77 @@ async def send_message(
     if session.status != "active_draft":
         raise HTTPException(status_code=400, detail="会话已结束，请新建会话")
 
-    # 取历史消息（不含本次输入），交给编排层作为上下文
-    guest = payload.is_guest or session.source == "guest"
-    demo = False if guest else await demo_mode(db, current_user.id, payload.is_demo)
-    history_rows = await db.execute(
-        select(Message)
-        .where(Message.session_id == session_id, Message.is_demo == demo, Message.deleted_at.is_(None))
-        .order_by(Message.created_at.desc())
-        .limit(20)
-    )
-    history = [
-        {
-            "role": message.role,
-            "content": message.content,
-            "emotion_tag": message.emotion_tag,
-            "created_at": message.created_at.isoformat() if message.created_at else None,
-        }
-        for message in reversed(history_rows.scalars().all())
-    ]
+    # 说话人声纹身份判定与三道防串人隔离锁：
+    # - role == "guest" 或 payload.is_guest -> 陌生访客硬隔离；
+    # - role == "uncertain" -> 灰区待确认，同样执行隐私读写隔离（不传主人记忆、不污染主人会话与长期记忆）。
+    speaker_ctx = dict(payload.speaker_context) if isinstance(payload.speaker_context, dict) else None
+    speaker_role = str((speaker_ctx or {}).get("role") or "unknown").strip().lower()
+    if speaker_role not in {"owner", "uncertain", "guest", "unknown"}:
+        speaker_role = "unknown"
+    if speaker_ctx is not None:
+        speaker_ctx["role"] = speaker_role
+        if not speaker_ctx.get("display_name") and speaker_role == "owner":
+            speaker_ctx["display_name"] = current_user.nickname or "主人"
 
-    # WF1 上下文：配置 / 长期记忆 / 引星 / 画像 / 设备（全部只读组装，B 侧无状态）
-    config_row = await db.get(UserConfig, current_user.id)
-    memory_rows = (
-        (
-            await db.execute(
-                select(Memory)
-                .where(
-                    Memory.user_id == current_user.id,
-                    Memory.status == "active",
-                    Memory.is_demo == demo,
-                    Memory.deleted_at.is_(None),
-                )
-                .order_by(Memory.importance.desc())
-                .limit(20)
-            )
-        )
-        .scalars()
-        .all()
-    )
-    star_row = await db.get(Star, session.source_star_id) if session.source_star_id else None
-    if star_row and (
-        star_row.is_demo != demo or star_row.user_id != current_user.id or star_row.deleted_at
-    ):
+    effective_is_guest = bool(payload.is_guest or session.source == "guest" or speaker_role == "guest")
+    is_unverified_speaker = bool(effective_is_guest or speaker_role == "uncertain")
+
+    demo = False if is_unverified_speaker else await demo_mode(db, current_user.id, payload.is_demo)
+
+    # 第一道锁（读隔离）：陌生访客或声纹待确认时，物理上不查询、不传入主人历史消息/记忆图/星辰与私人配置
+    if is_unverified_speaker:
+        history: list[dict[str, Any]] = []
+        config_row = None
+        memory_rows: list[Memory] = []
+        edge_rows: list[MemoryEdge] = []
         star_row = None
-    profile_row = None if demo else await db.get(UserProfile, current_user.id)
-    device_hw_id, device_context = await _resolve_device_context(db, session, payload.device_context)
+    else:
+        history_rows = await db.execute(
+            select(Message)
+            .where(Message.session_id == session_id, Message.is_demo == demo, Message.deleted_at.is_(None))
+            .order_by(Message.created_at.desc())
+            .limit(20)
+        )
+        history = [
+            {
+                "role": message.role,
+                "content": message.content,
+                "emotion_tag": message.emotion_tag,
+                "created_at": message.created_at.isoformat() if message.created_at else None,
+                "memory_excluded": message.memory_excluded,
+            }
+            for message in reversed(history_rows.scalars().all())
+        ]
+        config_row = await db.get(UserConfig, current_user.id)
+        memory_rows, edge_rows = await load_user_memory_graph(db, current_user.id, is_demo=demo)
+        star_row = (
+            await db.get(Star, session.source_star_id) if session.source_star_id else None
+        )
 
-    multimodal, hints, sample = await prepare_images(
-        db, current_user.id, payload.attachments, payload.multimodal
+    if star_row and (star_row.is_demo != demo or star_row.user_id != current_user.id or star_row.deleted_at):
+        star_row = None
+
+    device_hw_id, device_context = await _resolve_device_context(
+        db, session, payload.device_context
     )
     scene, context, feedback = None, {}, []
     client_time = payload.client_time
-    if guest:
+    multimodal = None
+    if is_unverified_speaker:
         device_context = None
-        history = []
-        memory_rows = []
-        star_row = profile_row = config_row = None
-    elif payload.trigger_source in (None, "chat", "voice_companion", "home_voice") and not assess_safety(payload.content).intercepted:
-        scene = await orchestrator.classify_scene(payload.content, multimodal["image_urls"], hints, sample)
-        assembler = HealthContextAssembler(db, current_user.id, demo)
-        if payload.device_context:
-            device_context = {"device_id": "watch", **(device_context or {}), **payload.device_context}
-        scene, context, device_context, client_time = await assembler.assemble(
-            scene, client_time, device_context, question=payload.content
+    else:
+        multimodal, hints, sample = await prepare_images(
+            db, current_user.id, payload.attachments, payload.multimodal
         )
-        feedback = await assembler.feedback()
+        if payload.trigger_source in (None, "chat", "voice_companion", "home_voice") and not assess_safety(payload.content).intercepted:
+            scene = await orchestrator.classify_scene(payload.content, multimodal["image_urls"], hints, sample)
+            assembler = HealthContextAssembler(db, current_user.id, demo)
+            if payload.device_context:
+                device_context = {"device_id": "watch", **(device_context or {}), **payload.device_context}
+            scene, context, device_context, client_time = await assembler.assemble(
+                scene, client_time, device_context, question=payload.content
+            )
+            feedback = await assembler.feedback()
     channel = payload.channel
     if channel is None:
         if device_context and device_context.get("online"):
@@ -325,20 +334,22 @@ async def send_message(
         else:
             channel = session.source if session.source in {"app", "device"} else "app"
 
-    # 保存用户消息
-    user_message = Message(
-        is_demo=demo,
-        session_id=session_id,
-        user_id=current_user.id,
-        role="user",
-        content=payload.content,
-        attachments=payload.attachments or None,
-    )
-    db.add(user_message)
-    # 写消息即刷新会话最后活动时间，供硬件孤儿会话巡检使用
-    session.updated_at = datetime.now(timezone.utc)
-    await db.commit()
-    await db.refresh(user_message)
+    # 第三道锁（写隔离）：访客/待确认说话人消息不写入主人会话历史，避免污染主人星野与凝星
+    if not is_unverified_speaker:
+        user_message = Message(
+            is_demo=demo,
+            session_id=session_id,
+            user_id=current_user.id,
+            role="user",
+            content=payload.content,
+            memory_excluded=assess_safety(payload.content).intercepted,
+            attachments=payload.attachments or None,
+        )
+        db.add(user_message)
+        # 写消息即刷新会话最后活动时间，供硬件孤儿会话巡检使用
+        session.updated_at = datetime.now(timezone.utc)
+        await db.commit()
+        await db.refresh(user_message)
 
     # 先预留助手消息 id，再由编排层流式产出；全文生成后再落库，避免首字卡顿。
     assistant_id = str(uuid.uuid4())
@@ -355,15 +366,16 @@ async def send_message(
             history,
             user_id=current_user.id,
             channel=channel,
-            is_guest=guest,
+            is_guest=effective_is_guest,
             trigger_source=payload.trigger_source,
             memories=_memory_snapshots(list(memory_rows)),
+            memory_edges=_edge_snapshots(list(edge_rows)),
             config=_config_snapshot(config_row),
             device_context=device_context,
             star_context=_star_snapshot(star_row),
-            portrait_summary=_portrait_snapshot(profile_row),
+            speaker_context=speaker_ctx,
             multimodal=multimodal,
-            attachments=payload.attachments,
+            attachments=None if is_unverified_speaker else payload.attachments,
             client_time=client_time,
             event_scene=scene,
             health_context=context,
@@ -419,43 +431,70 @@ async def send_message(
                 ],
             }
 
-        # 全部内容推送完毕后再落库；error 为不可恢复中断，不落半截助手消息
+        # 全部内容推送完毕后再落库；访客/声纹待确认对话绝不污染主人历史、长期记忆或私人配置
         if not had_error:
-            async with AsyncSessionLocal() as session_db:
-                assistant_message = Message(
-                    is_demo=demo,
-                    id=assistant_id,
-                    session_id=session_id,
-                    user_id=current_user.id,
-                    role="assistant",
-                    content=final_text,
-                    emotion_tag=response_meta.get("emotion_tag"),
-                )
-                session_db.add(assistant_message)
-                await _persist_memory_updates(
-                    session_db,
-                    current_user.id,
-                    response_meta.get("memory_updates") or [],
-                    is_guest=guest or demo,
-                )
-                await _apply_side_effects(
-                    session_db,
-                    [] if demo or guest else response_meta.get("side_effects") or [],
-                    user_id=current_user.id,
-                    device_db_id=session.device_id,
-                    session_id=session_id,
-                )
-                target_session = await session_db.get(ConversationSession, session_id)
-                if target_session is not None:
-                    target_session.updated_at = datetime.now(timezone.utc)
-                await session_db.commit()
-                await session_db.refresh(assistant_message)
+            if not is_unverified_speaker:
+                async with AsyncSessionLocal() as session_db:
+                    assistant_message = Message(
+                        is_demo=demo,
+                        id=assistant_id,
+                        session_id=session_id,
+                        user_id=current_user.id,
+                        role="assistant",
+                        content=final_text,
+                        emotion_tag=response_meta.get("emotion_tag"),
+                        memory_excluded=bool(response_meta.get("safety_intercepted")),
+                    )
+                    if assistant_message.memory_excluded:
+                        recorded = await session_db.get(Message, user_message.id)
+                        if recorded is not None:
+                            recorded.memory_excluded = True
+                    session_db.add(assistant_message)
+                    await _persist_memory_updates(
+                        session_db,
+                        current_user.id,
+                        response_meta.get("memory_updates") or [],
+                        is_guest=demo or bool(response_meta.get("safety_intercepted")),
+                    )
+                    await _apply_side_effects(
+                        session_db,
+                        [] if demo else response_meta.get("side_effects") or [],
+                        user_id=current_user.id,
+                        device_db_id=session.device_id,
+                        session_id=session_id,
+                    )
+                    target_session = await session_db.get(ConversationSession, session_id)
+                    if target_session is not None:
+                        target_session.updated_at = datetime.now(timezone.utc)
+                    await session_db.commit()
+                    await session_db.refresh(assistant_message)
+
+                # THEANINE Phase I 异步后台触发（每满 5 轮，0 阻塞主链路；危机拦截态严禁入记忆）
+                if not demo and not response_meta.get("safety_intercepted") and final_text.strip():
+                    completed_window = [
+                        *history,
+                        {"role": "user", "content": payload.content},
+                        {"role": "assistant", "content": final_text},
+                    ]
+                    async with AsyncSessionLocal() as graph_db:
+                        turn_count = await graph_db.scalar(select(func.count(Message.id)).where(
+                            Message.session_id == session_id, Message.role == "assistant",
+                            Message.is_demo.is_(False), Message.deleted_at.is_(None),
+                            Message.memory_excluded.is_(False), Message.content != "",
+                        ))
+                    if turn_count and turn_count % 5 == 0:
+                        window = completed_window[-10:]
+                        if not any(m.get("memory_excluded") for m in window):
+                            background_tasks.add_task(
+                                run_async_memory_graph_update, current_user.id, session_id, window,
+                                trigger_source="fixed5_async",
+                            )
 
             yield sse_event("response_meta", response_meta)
 
         yield sse_event("message_end", {"assistant_message_id": assistant_id})
 
-    return StreamingResponse(event_stream(), media_type="text/event-stream")
+    return StreamingResponse(event_stream(), media_type="text/event-stream", background=background_tasks)
 
 
 @router.get("/{session_id}/messages", response_model=ApiResponse[list[MessageOut]])

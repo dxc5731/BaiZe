@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import re
@@ -49,6 +50,7 @@ from app.workflows.empathy_kernel import (
     should_trigger_fixed5,
     validate_and_apply_fixed5_memories,
 )
+from app.workflows.memory_timeline import TimelineRetrievalResult, retrieve_memory_timelines
 from app.workflows.knowledge_loader import (
     get_solar_term,
     get_valid_action_codes,
@@ -231,19 +233,46 @@ class ConversationWorkflow:
 
         return effects
 
+    @staticmethod
+    def _effective_speaker_role(req: WF1Input) -> str:
+        """统一解析说话人身份：guest | uncertain | owner | unknown。"""
+        if req.is_guest:
+            return "guest"
+        if req.speaker_context is not None and req.speaker_context.role in {"owner", "uncertain", "guest"}:
+            return req.speaker_context.role
+        return "unknown"
+
+    @classmethod
+    def _is_privacy_isolated(cls, req: WF1Input) -> bool:
+        """陌生访客或声纹灰区待确认时，强制执行隐私读写硬隔离。"""
+        return cls._effective_speaker_role(req) in {"guest", "uncertain"}
+
     async def classify_scene(self, text, images, hints, sample):
         return await extract_scene(self._llm, text, images, hints, sample)
 
     def _build_mock_chunks(self, req: WF1Input) -> tuple[list[str], str, str, str | None]:
-        """离线模式回复生成（覆盖 5 大情境并结合 12 张中医动作卡匹配）。"""
+        """离线模式回复生成（覆盖 5 大情境、声纹身份隔离并结合 12 张中医动作卡匹配）。"""
         text = (req.message or "").strip()
-        if req.is_guest:
+        speaker_role = self._effective_speaker_role(req)
+        if speaker_role == "guest":
             return (
-                ["你好呀，我是白泽。", "今天路过这里，要不要一起聊两句轻松的？"],
+                ["你好呀新朋友，我是白泽。", "今天很高兴认识你！不用拘束，我们可以聊点轻松的话题～"],
                 "happy",
                 "calm",
                 None,
             )
+        if speaker_role == "uncertain":
+            owner_call = (req.speaker_context.display_name if req.speaker_context and req.speaker_context.display_name else "主人")
+            return (
+                [
+                    "我听到你的声音啦，不过刚才声音稍微有点远或和平常不太一样。",
+                    f"先确认一下，请问是{owner_call}本人吗？",
+                ],
+                "calm",
+                "calm",
+                None,
+            )
+
         health_reply = spoken_health_reply(req)
         if health_reply:
             return re.split(r"(?<=[。！？])", health_reply), "empathetic", "calm", None
@@ -338,13 +367,16 @@ class ConversationWorkflow:
         analysis: EmpathyContextAnalysis | None,
         candidate_card: dict[str, Any] | None,
         snapshot_bundle: TurnSnapshotBundle | None = None,
+        timeline_result: TimelineRetrievalResult | None = None,
     ) -> tuple[list[dict[str, Any]], bool]:
         """组装 LLM 对话消息，返回 ``(messages, has_images)``。"""
         system_base = load_prompt("wf1_baize_system_zh_v1.txt")
         solar_term = get_solar_term(req.client_time)
 
+        speaker_role = self._effective_speaker_role(req)
+        privacy_isolated = self._is_privacy_isolated(req)
         context_lines = [
-            f"【当前通道与情境】channel={req.channel}, is_guest={req.is_guest}, trigger_source={req.trigger_source}, 节气={solar_term}",
+            f"【当前通道与情境】channel={req.channel}, is_guest={req.is_guest}, speaker_role={speaker_role}, trigger_source={req.trigger_source}, 节气={solar_term}",
         ]
         if req.trigger_source == "home_voice" or req.health_context.get("facts"):
             context_lines.append(VOICE_RULES)
@@ -356,9 +388,39 @@ class ConversationWorkflow:
         if req.client_time:
             context_lines.append(f"【当前客户端时间】{req.client_time.isoformat()}")
 
-        if req.is_guest:
-            context_lines.append("【访客态硬隔离】严禁引用任何主人记忆、星辰、画像或忌口。")
+        # 第二道防串人锁：Prompt 显式说话人身份卡
+        if speaker_role == "guest":
+            context_lines.append(
+                "【说话人声纹未匹配·陌生访客硬隔离】当前说话人不是账号主人，而是来访的新朋友/陌生访客。"
+                "请礼貌热情地以白泽身份交流，切勿把对方当成主人称呼；严禁透露或猜测任何主人的姓名、记忆、星辰、画像、日程或忌口。"
+            )
+        elif speaker_role == "uncertain":
+            owner_call = (
+                req.speaker_context.display_name
+                if req.speaker_context and req.speaker_context.display_name
+                else "主人"
+            )
+            sim_pct = (
+                f"{int(round(req.speaker_context.confidence * 100))}%"
+                if req.speaker_context and req.speaker_context.confidence is not None
+                else "待确认"
+            )
+            context_lines.append(
+                f"【说话人声纹灰区·隐私保护核实】当前声音与主人声纹处于边界区间（相似度={sim_pct}），暂未完全确认为{owner_call}本人。"
+                f"严禁透露任何主人的私密记忆、健康档案、星辰或个人习惯；请先自然友好地回应对方这句话，并在句尾温和轻声确认一句对方是否是{owner_call}本人。"
+            )
         else:
+            if speaker_role == "owner" and req.speaker_context is not None:
+                owner_call = req.speaker_context.display_name or "主人"
+                sim_pct = (
+                    f"{int(round(req.speaker_context.confidence * 100))}%"
+                    if req.speaker_context.confidence is not None
+                    else "已核验"
+                )
+                context_lines.append(
+                    f"【说话人声纹已核验·主人本人】已确认当前对话对象为主人「{owner_call}」（声纹相似度={sim_pct}），"
+                    "可自然亲切称呼对方并正常结合主人长期记忆与偏好陪伴回应。"
+                )
             if req.config:
                 context_lines.append(
                     f"【个性化设置】人设={req.config.personality_tone or 'gentle'}, "
@@ -390,8 +452,10 @@ class ConversationWorkflow:
                     context_lines.append(
                         "【情境 D · 高清定格图回传】用户刚回传高清画面，请结合画面细节给出温和日常观察与取穴/起居参考，绝不做医学诊断。"
                     )
+            if timeline_result is not None and timeline_result.prompt_block:
+                context_lines.append(timeline_result.prompt_block)
             if analysis:
-                if analysis.relevant_memories:
+                if timeline_result is None and analysis.relevant_memories:
                     mem_text = "；".join(f"[{m.type}]{m.content}" for m in analysis.relevant_memories)
                     context_lines.append(f"【召回的相关长期记忆】{mem_text}")
                 hits = analysis.guidance.get("hits") or []
@@ -414,7 +478,7 @@ class ConversationWorkflow:
             {"role": "system", "content": system_base + "\n\n" + "\n".join(context_lines)}
         ]
 
-        history_window = req.history[-6:] if req.is_guest else req.history[-12:]
+        history_window = [] if privacy_isolated else req.history[-12:]
         for item in history_window:
             if item.role == "assistant" and not item.content.lstrip().startswith("[META]"):
                 # 历史助手消息落库时已剥离 [META]，回灌上下文时补回微标签示例，防止多轮后大模型忘记输出 [META]
@@ -452,7 +516,7 @@ class ConversationWorkflow:
         analysis: EmpathyContextAnalysis,
     ) -> list[MemoryItem]:
         """当对话恰好达到 fixed_5 边界且配置了真实模型时，抽取并返回新增/变更长期记忆。"""
-        if req.is_guest or not self._llm.is_configured:
+        if self._is_privacy_isolated(req) or not self._llm.is_configured:
             return []
         if not should_trigger_fixed5(full_messages):
             return []
@@ -530,19 +594,21 @@ class ConversationWorkflow:
                 )
                 return
 
+            # 2. 组装本轮完整消息列表（访客态或声纹待确认时强制隔离主人历史记忆与画像）
+            privacy_isolated = self._is_privacy_isolated(req)
+            full_messages = [] if privacy_isolated else list(req.history)
+
             health_query = req.health_context.get("overview") or any(word in clean_text for word in ("我的心率", "我的血氧", "我的体重", "我的睡眠", "我的体征", "最近身体"))
             if health_query and (req.is_guest or not req.health_context.get("facts")):
                 yield WF1TextDeltaEvent(request_id=req.request_id, text="当前没有可引用的授权测量记录，暂时无法评估。可在佩戴稳定后重新采集。")
                 yield WF1ResponseMetaEvent(request_id=req.request_id,session_id=req.session_id,expression="calm",emotion_tag="calm",risk_level="low",side_effects=[])
                 return
 
-            # 2. 组装本轮完整消息列表（访客态强制隔离主人历史记忆与画像）
-            full_messages = list(req.history)
             if clean_text:
                 full_messages.append(HistoryMessage(role="user", content=clean_text))
 
             analysis: EmpathyContextAnalysis | None = None
-            if not req.is_guest:
+            if not privacy_isolated:
                 analysis = await analyze_conversation_context(
                     req.session_id,
                     full_messages,
@@ -602,12 +668,31 @@ class ConversationWorkflow:
             if self._llm.is_configured and not req.health_context.get("local_only"):
                 validate_speech = req.trigger_source == "home_voice" or (active_chat and bool(req.health_context.get("facts")))
                 pending_speech = []
-                ignore_foods = [] if req.is_guest or not req.config else req.config.ignore_foods
-                candidate_card = None if req.is_guest else match_action_card(
+                ignore_foods = [] if privacy_isolated or not req.config else req.config.ignore_foods
+                candidate_card = None if privacy_isolated else match_action_card(
                     clean_text, ignore_foods=ignore_foods, feedback_history=req.feedback_history
                 )
+                # Phase II（THEANINE）：毫秒级向量门控召回 + BFS 连通分量展开 + 确定性 ≤4 节点剪枝（0 额外在线 LLM 延迟）
+                timeline_result: TimelineRetrievalResult | None = None
+                if not privacy_isolated and req.memories:
+                    query_for_mem = clean_text
+                    if len(query_for_mem) <= 8:
+                        prev_user = next((m.content for m in reversed(req.history) if m.role == "user" and m.content.strip()), "")
+                        if prev_user:
+                            query_for_mem = f"{prev_user} {query_for_mem}"
+                    timeline_result = await asyncio.to_thread(
+                        retrieve_memory_timelines, query_for_mem,
+                        req.memories,
+                        req.memory_edges,
+                    )
+
+
                 llm_messages, has_images = self._compose_llm_messages(
-                    req, analysis, candidate_card, snapshot_bundle=snapshot_bundle
+                    req,
+                    analysis,
+                    candidate_card,
+                    snapshot_bundle=snapshot_bundle,
+                    timeline_result=timeline_result,
                 )
 
                 parser = ThreePartStreamParser(valid_action_codes=get_valid_action_codes())
@@ -694,24 +779,21 @@ class ConversationWorkflow:
                         priority=parsed.control_cmd.priority,  # type: ignore[arg-type]
                     )
 
-                memory_updates = (
-                    await self._maybe_extract_fixed5(req, full_messages, analysis)
-                    if analysis is not None
-                    else []
-                )
+                # 长期记忆 Phase I 建图已彻底解耦至 A 侧后台异步任务（messages.py / sessions.py），主链路 0 阻塞
+                effective_side_effects = [] if privacy_isolated else parsed.side_effects
 
                 yield WF1ResponseMetaEvent(
                     request_id=req.request_id,
                     session_id=req.session_id,
                     expression=parsed.expression,
                     action_card_id=None,
-                    action_card_code=parsed.action_card_code,
+                    action_card_code=None if privacy_isolated else parsed.action_card_code,
                     emotion_tag=parsed.emotion_tag,
                     risk_level=effective_risk,
                     safety_intercepted=False,
                     degraded=False,
-                    memory_updates=memory_updates,
-                    side_effects=parsed.side_effects,
+                    memory_updates=[],
+                    side_effects=effective_side_effects,
                     state_snapshot=snapshot_bundle.snapshot_dict if snapshot_bundle else None,
                     conflict_policy=snapshot_bundle.conflict_policy if snapshot_bundle else None,
                 )
@@ -721,7 +803,7 @@ class ConversationWorkflow:
             chunks, expression, emotion_tag, action_card_code = self._build_mock_chunks(req)
             # 若 A 侧多源冲突检出“只发问不裁决”，离线模式同样遵循温和澄清提问
             if (
-                not req.is_guest
+                not privacy_isolated
                 and snapshot_bundle is not None
                 and snapshot_bundle.conflict_policy == "ask_only_no_verdict"
                 and snapshot_bundle.suggested_questions
@@ -730,7 +812,7 @@ class ConversationWorkflow:
                 expression = "empathetic"
                 emotion_tag = "uncertain"
                 action_card_code = None
-            offline_effects = [] if req.is_guest else self._build_offline_side_effects(req, clean_text)
+            offline_effects = [] if privacy_isolated else self._build_offline_side_effects(req, clean_text)
 
             if req.device_context and req.device_context.online and req.channel == "device":
                 yield WF1ControlCmdEvent(

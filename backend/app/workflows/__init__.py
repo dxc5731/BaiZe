@@ -9,7 +9,9 @@ from app.workflows.contracts import (
     WF2_TIMEOUT_SECONDS,
     WF3_TIMEOUT_SECONDS,
     CreateReminderEffect,
+    MemoryEdgeItem,
     MemoryItem,
+    MemoryTimelineItem,
     PlayAudioEffect,
     RenameWakeWordEffect,
     RequestHdCaptureEffect,
@@ -72,6 +74,21 @@ from app.workflows.knowledge_loader import (
     score_onboarding_quiz,
 )
 from app.workflows.llm_client import AsyncLLMClient, LLMError, ProviderEndpoint
+from app.workflows.memory_embedding import (
+    MemoryEmbeddingService,
+    batch_cosine_similarity,
+    cosine_similarity,
+    embedding_service,
+)
+from app.workflows.memory_timeline import (
+    GraphUpdateResult,
+    THEANINE_RELATIONS,
+    TimelineRetrievalResult,
+    extract_theanine_graph_updates,
+    refine_timelines_with_llm,
+    retrieve_memory_timelines,
+    validate_theanine_graph_updates,
+)
 from app.workflows.profile_workflow import ProfileWorkflow, profile_workflow
 from app.workflows.protocol_parser import ThreePartStreamParser
 from app.workflows.report_sanitizer import (
@@ -97,6 +114,19 @@ __all__ = [
     "WF5_TIMEOUT_SECONDS",
     "WF6_TIMEOUT_SECONDS",
     "MemoryItem",
+    "MemoryEdgeItem",
+    "MemoryTimelineItem",
+    "MemoryEmbeddingService",
+    "embedding_service",
+    "cosine_similarity",
+    "batch_cosine_similarity",
+    "THEANINE_RELATIONS",
+    "GraphUpdateResult",
+    "TimelineRetrievalResult",
+    "extract_theanine_graph_updates",
+    "validate_theanine_graph_updates",
+    "retrieve_memory_timelines",
+    "refine_timelines_with_llm",
     "WF1Input",
     "WF1Event",
     "WF1MetaEvent",

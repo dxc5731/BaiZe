@@ -42,6 +42,7 @@ ALLOWED_EXTENSIONS: dict[str, set[str]] = {
 
 
 class UploadResult(BaseModel):
+    id: str
     kind: str
     filename: str
     original_name: str
@@ -138,17 +139,16 @@ async def upload_file(
         raise HTTPException(status_code=400, detail="文件为空")
 
     url = f"/static/{kind}/{stored_name}"
-    db.add(
-        UploadedFile(
-            user_id=user.id,
-            kind=kind,
-            filename=stored_name,
-            original_name=(file.filename or stored_name)[:255],
-            size=size,
-            content_type=file.content_type,
-            url=url,
-        )
+    record = UploadedFile(
+        user_id=user.id,
+        kind=kind,
+        filename=stored_name,
+        original_name=(file.filename or stored_name)[:255],
+        size=size,
+        content_type=file.content_type,
+        url=url,
     )
+    db.add(record)
     try:
         await db.commit()
     except Exception:
@@ -158,6 +158,7 @@ async def upload_file(
 
     return ApiResponse(
         data=UploadResult(
+            id=record.id,
             kind=kind,
             filename=stored_name,
             original_name=file.filename or stored_name,

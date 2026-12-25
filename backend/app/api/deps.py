@@ -34,3 +34,20 @@ async def get_current_user(
     if user is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="用户不存在")
     return user
+
+
+async def get_optional_current_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    db: AsyncSession = Depends(get_db),
+) -> User | None:
+    """可选登录态依赖（如 /asr/transcribe：带 Token 时同步执行声纹核验，无 Token 时向后兼容降级）。"""
+    if credentials is None:
+        return None
+    try:
+        payload = decode_access_token(credentials.credentials)
+        user_id: str | None = payload.get("sub")
+    except Exception:
+        return None
+    if not user_id:
+        return None
+    return await db.get(User, user_id)

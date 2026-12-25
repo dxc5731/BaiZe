@@ -281,8 +281,10 @@ def build_turn_state_snapshot(
                 )
             )
 
-    # 4. Empathy v15 九维 4 态与情境 JSON 桥接（访客态跳过以严格保持隔离）
-    if analysis is not None and not req.is_guest:
+    # 4. Empathy v15 九维 4 态与情境 JSON 桥接（访客态或声纹待确认时跳过以严格保持隔离）
+    speaker_role = req.speaker_context.role if req.speaker_context is not None else "unknown"
+    is_privacy_isolated = req.is_guest or speaker_role in {"guest", "uncertain"}
+    if analysis is not None and not is_privacy_isolated:
         norm_9d, catalog_map = _convert_empathy_nine_dims(analysis)
         evs.extend(
             nine_dim_to_evidences(
@@ -327,7 +329,7 @@ def build_turn_state_snapshot(
             )
         )
 
-    context = {} if req.is_guest else req.health_context
+    context = {} if is_privacy_isolated else req.health_context
     extra = [Evidence.model_validate(data) for data in context.get("evidences", [])]
     demo = bool(context.get("is_demo"))
     for ev in evs:

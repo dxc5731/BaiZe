@@ -2,7 +2,7 @@ import logging
 import uuid
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -12,6 +12,7 @@ from app.schemas.common import ApiResponse
 from app.schemas.session import SessionCreate, SessionOut
 from app.schemas.star import StarOut
 from app.services.device_gateway import device_gateway
+from app.services.memory_timeline_service import run_async_memory_graph_update
 from app.workflows import WF2Input, star_archive_workflow
 
 logger = logging.getLogger(__name__)
@@ -110,6 +111,7 @@ async def get_session(session_id: str, user=Depends(get_current_user), db: Async
 @router.post("/{session_id}/close", response_model=ApiResponse[dict])
 async def close_session(
     session_id: str,
+    background_tasks: BackgroundTasks,
     is_guest: bool = False,
     user=Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
@@ -241,6 +243,14 @@ async def close_session(
     await db.commit()
     if star is not None:
         await db.refresh(star)
+
+    # THEANINE Phase I 会话闭合异步触发（补齐 2~4 轮短对话记忆盲区，不阻塞凝星响应）
+    if not guest and archived and message_rows and not any(m.memory_excluded for m in message_rows):
+        background_tasks.add_task(
+            run_async_memory_graph_update, user.id, session.id,
+            [{"role": m.role, "content": m.content} for m in message_rows],
+            trigger_source="wf2_close", fallback_memories=result.memories,
+        )
 
     return ApiResponse(
         data=_close_payload(

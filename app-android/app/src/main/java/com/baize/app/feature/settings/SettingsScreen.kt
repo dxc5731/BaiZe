@@ -94,10 +94,13 @@ import com.baize.app.core.util.MediaCaptureHelper
 import com.baize.app.core.util.SolarTermCalculator
 import com.baize.app.data.model.DeviceDto
 import com.baize.app.data.model.MemoryDto
+import com.baize.app.data.model.MemoryTimelineDto
 import com.baize.app.data.model.PrivacyConsentDto
 import com.baize.app.data.model.ReminderDto
 import com.baize.app.data.model.UserConfigDto
+import com.baize.app.data.model.VoiceprintStatusDto
 import com.baize.app.data.repository.ConversationRepository
+import com.baize.app.feature.spirit.BaizeVoiceprintDialog
 import com.baize.app.ui.components.*
 import com.baize.app.ui.theme.BaizeColors
 import com.google.zxing.BarcodeFormat
@@ -381,6 +384,7 @@ fun SettingsScreen(
 
                 DongtianSubPage.MEMORIES -> LongTermMemorySubPage(
                     memories = memories,
+                    loadTimelines = repo::fetchMemoryTimelines,
                     onCreateMemory = { type, content ->
                         scope.launch {
                             val updated = repo.createMemory(type, content)
@@ -1182,6 +1186,7 @@ private fun PersonalProfileSubPage(
 @Composable
 private fun LongTermMemorySubPage(
     memories: List<MemoryDto>,
+    loadTimelines: suspend () -> List<MemoryTimelineDto>,
     onCreateMemory: (type: String, content: String) -> Unit,
     onEditMemory: (memoryId: String, newContent: String) -> Unit,
     onDeleteMemory: (memoryId: String) -> Unit,
@@ -1195,6 +1200,10 @@ private fun LongTermMemorySubPage(
             "explicit_preference" to "明确偏好",
             "repeated_event" to "反复事件"
         )
+    }
+    var timelines by remember { mutableStateOf(emptyList<MemoryTimelineDto>()) }
+    LaunchedEffect(memories.toList()) {
+        timelines = loadTimelines()
     }
     var selectedFilter by remember { mutableStateOf("all") }
     var showCreateModal by remember { mutableStateOf(false) }
@@ -1212,6 +1221,18 @@ private fun LongTermMemorySubPage(
         onRightAction = { showCreateModal = true },
         onBack = onBack
     ) {
+        timelines.filter { it.nodeCount > 1 }.take(6).forEach { timeline ->
+            FrostedJadeCard(
+                style = GlassStyle.Default,
+                cornerRadius = 16.dp,
+                contentPadding = PaddingValues(15.dp),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)
+            ) {
+                Text("记忆时间线", fontWeight = FontWeight.SemiBold, color = BaizeColors.InkPrimary)
+                Text(timeline.formattedText, fontSize = 13.sp, color = BaizeColors.InkSecondary)
+            }
+        }
+
         // 单行胶囊筛选
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1290,6 +1311,11 @@ private fun LongTermMemorySubPage(
                             lineHeight = 22.sp,
                             color = BaizeColors.InkPrimary
                         )
+                        (mem.evidence?.get("quotes") as? List<*>)?.filterIsInstance<String>()
+                            ?.take(2)?.forEach { quote ->
+                                Spacer(Modifier.height(4.dp))
+                                Text("原话 · $quote", fontSize = 12.sp, color = BaizeColors.InkMuted)
+                            }
                     }
                 }
             }
@@ -1569,6 +1595,12 @@ private fun DevicesAndCoOwnersSubPage(
     onBack: () -> Unit
 ) {
     var devicePendingUnbind by remember { mutableStateOf<DeviceDto?>(null) }
+    var vpStatus by remember { mutableStateOf<VoiceprintStatusDto?>(null) }
+    var showVoiceprintDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        vpStatus = repo.fetchVoiceprintStatus()
+    }
 
     DongtianSubPageScaffold(
         title = "设备与成员管理",
@@ -1703,7 +1735,11 @@ private fun DevicesAndCoOwnersSubPage(
             ) {
                 SampleStatusTile(
                     title = "声纹识别样本",
-                    status = if (!config.voiceprintSampleUri.isNullOrBlank()) "已录入" else "未录入",
+                    status = when {
+                        vpStatus?.enrolled == true -> "已录入 (${vpStatus?.sampleCount ?: 0}/3)"
+                        !config.voiceprintSampleUri.isNullOrBlank() -> "已录入"
+                        else -> "未录入"
+                    },
                     modifier = Modifier.weight(1f)
                 )
                 SampleStatusTile(
@@ -1714,21 +1750,38 @@ private fun DevicesAndCoOwnersSubPage(
             }
             Spacer(Modifier.height(12.dp))
             Text(
-                text = "用于桌搭识别你的声音与面容，其他人对话时将自动隐藏你的个人记录。",
+                text = "用于手机语音伴聊与桌搭识别你的声音与面容，陌生访客对话时将自动隐藏你的个人记忆与记录。",
                 fontSize = 12.sp,
                 color = BaizeColors.InkSecondary,
                 lineHeight = 18.sp
             )
             Spacer(Modifier.height(12.dp))
             Button(
-                onClick = onOpenVoiceFaceSampleWizard,
+                onClick = { showVoiceprintDialog = true },
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = BaizeColors.TealAction, contentColor = Color.White),
                 modifier = Modifier.fillMaxWidth().height(44.dp)
             ) {
-                Text("更新声纹与面容样本", fontFamily = FontFamily.Serif, fontSize = 14.sp)
+                Text("管理主人声纹（录入 / 试测 / 开关）", fontFamily = FontFamily.Serif, fontSize = 14.sp)
+            }
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = onOpenVoiceFaceSampleWizard,
+                shape = RoundedCornerShape(12.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x662A7A6F)),
+                modifier = Modifier.fillMaxWidth().height(40.dp)
+            ) {
+                Text("更新面容认主照片", fontFamily = FontFamily.Serif, fontSize = 13.sp, color = BaizeColors.TealAction)
             }
         }
+    }
+
+    if (showVoiceprintDialog) {
+        BaizeVoiceprintDialog(
+            repo = repo,
+            onDismiss = { showVoiceprintDialog = false },
+            onStatusChanged = { updated -> vpStatus = updated }
+        )
     }
 
     // 解除设备绑定二次确认弹窗

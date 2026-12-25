@@ -19,7 +19,10 @@ data class MessageUi(
 data class SendMessageRequest(
     @SerializedName("content") val content: String,
     @SerializedName("attachments") val attachments: List<String>? = null,
-    @SerializedName("trigger_source") val triggerSource: String? = null
+    @SerializedName("trigger_source") val triggerSource: String? = null,
+    @SerializedName("is_guest") val isGuest: Boolean = false,
+    @SerializedName("speaker_context") val speakerContext: SpeakerContextDto? = null,
+    @SerializedName("multimodal") val multimodal: Map<String, Any>? = null
 )
 
 // 兼容旧引用别名

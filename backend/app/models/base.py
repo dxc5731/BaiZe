@@ -23,6 +23,9 @@ def utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
+JSON_VARIANT = JSON().with_variant(JSONB, "postgresql")
+
+
 class Base(DeclarativeBase):
     pass
 
@@ -103,6 +106,7 @@ class ConversationSession(Base, TimestampMixin):
 
 class Message(Base, TimestampMixin):
     __tablename__ = "messages"
+    memory_excluded: Mapped[bool] = mapped_column(default=False, server_default=false())
     is_demo: Mapped[bool] = mapped_column(default=False, server_default=false())
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
@@ -167,13 +171,31 @@ class Memory(Base, TimestampMixin):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False, index=True)
-    type: Mapped[str] = mapped_column(String(32), nullable=False)  # repeated_event / ongoing_stress / preference / ongoing_goal
+    type: Mapped[str] = mapped_column(String(32), nullable=False)  # repeated_event / ongoing_stress / explicit_preference / ongoing_goal
     content: Mapped[str] = mapped_column(Text, nullable=False)
     importance: Mapped[float] = mapped_column(Float, default=0.5, nullable=False)
     evidence: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    embedding: Mapped[list[float] | None] = mapped_column(JSON_VARIANT, nullable=True)
     status: Mapped[str] = mapped_column(String(16), default="active", nullable=False)
 
     user: Mapped[User] = relationship(back_populates="memories")
+
+
+class MemoryEdge(Base):
+    """THEANINE 关系感知记忆图有向边表（src_memory_id -> dst_memory_id，保留完整演变时间线）。"""
+
+    __tablename__ = "memory_edges"
+    __table_args__ = (
+        UniqueConstraint("src_memory_id", "dst_memory_id", "relation_type", name="uq_memory_edge_src_dst_rel"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False, index=True)
+    src_memory_id: Mapped[str] = mapped_column(String(36), ForeignKey("memories.id"), nullable=False, index=True)
+    dst_memory_id: Mapped[str] = mapped_column(String(36), ForeignKey("memories.id"), nullable=False, index=True)
+    relation_type: Mapped[str] = mapped_column(String(24), nullable=False)
+    evidence_quote: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 
 class ActionCard(Base, TimestampMixin):
@@ -226,9 +248,6 @@ class UserConfig(Base, TimestampMixin):
     pending_star_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
 
     user: Mapped[User] = relationship(back_populates="config")
-
-
-JSON_VARIANT = JSON().with_variant(JSONB, "postgresql")
 
 
 class UserProfile(Base):
@@ -302,6 +321,15 @@ class UploadedFile(Base, TimestampMixin):
     url: Mapped[str] = mapped_column(String(255), nullable=False)
 
 
+class PhotoRecord(Base):
+    __tablename__ = "photo_records"
+
+    upload_id: Mapped[str] = mapped_column(ForeignKey("uploaded_files.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    analysis: Mapped[dict] = mapped_column(JSON, nullable=False)
+    diary_refs: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+
+
 class DailyFortune(Base, TimestampMixin):
     """每日白泽灵签缓存：每用户每天仅一支签。"""
 
@@ -318,3 +346,21 @@ class DailyFortune(Base, TimestampMixin):
     ji: Mapped[str | None] = mapped_column(String(255), nullable=True)
     detail: Mapped[str | None] = mapped_column(Text, nullable=True)
     source: Mapped[str] = mapped_column(String(16), default="fallback", nullable=False)
+
+
+class UserVoiceprint(Base, TimestampMixin):
+    """主人声纹特征档案（隐私红线：仅存 L2 归一化特征向量，不长期保留原始音频）。"""
+
+    __tablename__ = "user_voiceprints"
+
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), primary_key=True)
+    display_name: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    embedding: Mapped[list[float]] = mapped_column(JSON_VARIANT, nullable=False)
+    sample_embeddings: Mapped[list[list[float]]] = mapped_column(JSON_VARIANT, nullable=False, default=list)
+    sample_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    model_name: Mapped[str] = mapped_column(String(128), default="3dspeaker_campplus_zh_16k", nullable=False)
+    owner_threshold: Mapped[float] = mapped_column(Float, default=0.60, nullable=False)
+    guest_threshold: Mapped[float] = mapped_column(Float, default=0.42, nullable=False)
+
+    user: Mapped[User] = relationship()

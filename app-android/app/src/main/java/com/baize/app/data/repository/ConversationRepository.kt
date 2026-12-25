@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -196,7 +197,10 @@ class ConversationRepository(
         userText: String,
         uploadedImageUrls: List<String> = emptyList(),
         triggerSource: String = "normal",
-        config: UserConfigDto = LocalCacheStore.loadConfig()
+        config: UserConfigDto = LocalCacheStore.loadConfig(),
+        isGuest: Boolean = false,
+        speakerContext: SpeakerContextDto? = null,
+        voiceEmotion: String? = null
     ): Flow<StreamChunk> = flow {
         if (RedFlagDetector.isRedFlag(userText)) {
             val safeText = "我听到了你此刻非常沉重甚至危险的信号，你的安全比一切都重要。我现在先停下所有普通养生建议——如果你正感到躯体剧烈不适（如胸痛冷汗、呼吸困难），请立即拨打 120 或前往最近急诊；如果你正承受难以独自消化的心理痛苦，请马上联系身边信任的人或直接点击下方 24 小时心理援助热线。"
@@ -212,10 +216,16 @@ class ConversationRepository(
         if (hasToken && sessionId != "local-draft-session") {
             var receivedAnyContent = false
             try {
+                val multimodalMap = voiceEmotion?.takeIf { it.isNotBlank() }?.let {
+                    mapOf<String, Any>("paralinguistic_tag" to it)
+                }
                 val reqBody = SendMessageRequest(
                     content = userText,
                     attachments = uploadedImageUrls.takeIf { it.isNotEmpty() },
-                    triggerSource = triggerSource
+                    triggerSource = triggerSource,
+                    isGuest = isGuest || speakerContext?.role == "guest",
+                    speakerContext = speakerContext,
+                    multimodal = multimodalMap
                 )
                 val body = try {
                     api.sendMessageStream(sessionId, reqBody)
@@ -1255,6 +1265,12 @@ class ConversationRepository(
         return matched.sortedByDescending { weights[it.id] ?: weights[it.code] ?: 0 }
     }
 
+    suspend fun analyzeDiaryPhotos(starId: String): DiaryPhotoAnalysisDto? =
+        runCatching { api.analyzeDiaryPhotos(starId).data }.getOrNull()
+
+    suspend fun fetchMemoryTimelines(): List<MemoryTimelineDto> =
+        runCatching { api.memoryTimelines().data }.getOrNull().orEmpty()
+
     // ==================== 长期记忆 CRUD ====================
     suspend fun fetchMemories(): List<MemoryDto> = withContext(Dispatchers.IO) {
         if (!TokenManager.get().isNullOrBlank()) {
@@ -1968,6 +1984,79 @@ class ConversationRepository(
         when (vote) {
             "up" -> submitFeedback(code, "better")
             "down" -> submitFeedback(code, "skipped")
+        }
+    }
+
+    // ==================== 主人声纹认主与访客保护 ====================
+
+    suspend fun fetchVoiceprintStatus(): VoiceprintStatusDto? = withContext(Dispatchers.IO) {
+        if (TokenManager.get().isNullOrBlank()) return@withContext null
+        runCatching { api.getVoiceprintStatus().data }.getOrNull()
+    }
+
+    suspend fun enrollVoiceprintWav(
+        wavBytes: ByteArray,
+        reset: Boolean = false,
+        displayName: String? = null
+    ): Result<VoiceprintEnrollResultDto> = withContext(Dispatchers.IO) {
+        if (TokenManager.get().isNullOrBlank()) {
+            return@withContext Result.failure(IllegalStateException("请先登录账号后再录入主人声纹"))
+        }
+        runCatching {
+            val part = MultipartBody.Part.createFormData(
+                "file",
+                "voiceprint_enroll.wav",
+                wavBytes.toRequestBody("audio/wav".toMediaType())
+            )
+            val resetBody = reset.toString().toRequestBody("text/plain".toMediaType())
+            val nameBody = displayName?.takeIf { it.isNotBlank() }?.toRequestBody("text/plain".toMediaType())
+            val resp = api.enrollVoiceprint(part, resetBody, nameBody)
+            resp.data ?: error(resp.msg.ifBlank { "声纹录入失败" })
+        }
+    }
+
+    suspend fun verifyVoiceprintWav(wavBytes: ByteArray): Result<SpeakerMatchDto> = withContext(Dispatchers.IO) {
+        if (TokenManager.get().isNullOrBlank()) {
+            return@withContext Result.failure(IllegalStateException("请先登录账号后再校验声纹"))
+        }
+        runCatching {
+            val part = MultipartBody.Part.createFormData(
+                "file",
+                "voiceprint_verify.wav",
+                wavBytes.toRequestBody("audio/wav".toMediaType())
+            )
+            val resp = api.verifyVoiceprint(part)
+            resp.data ?: error(resp.msg.ifBlank { "声纹校验失败" })
+        }
+    }
+
+    suspend fun updateVoiceprintSettings(
+        enabled: Boolean? = null,
+        displayName: String? = null,
+        sensitivity: String? = null
+    ): Result<VoiceprintStatusDto> = withContext(Dispatchers.IO) {
+        if (TokenManager.get().isNullOrBlank()) {
+            return@withContext Result.failure(IllegalStateException("请先登录账号"))
+        }
+        runCatching {
+            val resp = api.updateVoiceprintSettings(
+                VoiceprintSettingsRequest(
+                    enabled = enabled,
+                    displayName = displayName,
+                    sensitivity = sensitivity
+                )
+            )
+            resp.data ?: error(resp.msg.ifBlank { "更新声纹设置失败" })
+        }
+    }
+
+    suspend fun deleteVoiceprint(): Result<VoiceprintStatusDto> = withContext(Dispatchers.IO) {
+        if (TokenManager.get().isNullOrBlank()) {
+            return@withContext Result.failure(IllegalStateException("请先登录账号"))
+        }
+        runCatching {
+            val resp = api.deleteVoiceprint()
+            resp.data ?: VoiceprintStatusDto(enrolled = false)
         }
     }
 }

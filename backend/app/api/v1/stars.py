@@ -127,9 +127,26 @@ async def patch_star(
     return ApiResponse(data=StarOut.model_validate(star))
 
 
+async def _forget_diary_photos(db, star):
+    from app.models.base import PhotoRecord
+    from app.services.evidence import _lock_owner
+
+    await _lock_owner(db, star.user_id)
+    rows = await db.scalars(select(PhotoRecord).where(PhotoRecord.user_id == star.user_id))
+    for row in rows:
+        if star.id in row.diary_refs:
+            refs = {key: value for key, value in row.diary_refs.items() if key != star.id}
+            if refs:
+                row.diary_refs = refs
+            else:
+                await db.delete(row)
+
+
 @router.delete("/{star_id}", response_model=ApiResponse[dict])
 async def delete_star(star_id: str, user=Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     star = await _get_owned_star(star_id, user.id, db)
+    if star.source == "diary":
+        await _forget_diary_photos(db, star)
     star.deleted_at = datetime.now(timezone.utc)
     await db.commit()
     return ApiResponse(data={"id": star_id, "status": "deleted"})
