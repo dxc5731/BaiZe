@@ -5,9 +5,11 @@ from app.models.base import (
     ConversationSession,
     DailyFortune,
     Device,
+    DeviceSnapshot,
     Memory,
     MemoryEdge,
     Message,
+    PhotoRecord,
     Reminder,
     Report,
     Star,
@@ -18,6 +20,7 @@ from app.models.base import (
     UserDevice,
     UserProfile,
     UserVoiceprint,
+    WearableSnapshot,
 )
 from app.models.evidence import EvidenceLedger, EvidenceLink, StateSnapshot
 from app.models.health import (
@@ -40,6 +43,7 @@ __all__ = [
     "Base",
     "User",
     "Device",
+    "DeviceSnapshot",
     "UserDevice",
     "ConversationSession",
     "Message",
@@ -54,6 +58,8 @@ __all__ = [
     "Report",
     "Reminder",
     "UploadedFile",
+    "PhotoRecord",
     "DailyFortune",
     "UserVoiceprint",
+    "WearableSnapshot",
 ]

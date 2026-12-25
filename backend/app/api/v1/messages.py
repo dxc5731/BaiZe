@@ -25,26 +25,26 @@ from app.models.base import (
 )
 from app.schemas.common import ApiResponse
 from app.schemas.message import MessageOut, SendMessageRequest
+from app.services.app_gateway import app_gateway
 from app.services.device_gateway import device_gateway
+from app.services.health.context import HealthContextAssembler, prepare_images
+from app.services.health.store import demo_mode
+from app.services.memory_service import persist_memory_updates
 from app.services.memory_timeline_service import (
     edge_row_to_dict,
     load_user_memory_graph,
     memory_row_to_dict,
     run_async_memory_graph_update,
 )
-
-from app.services.health.context import HealthContextAssembler, prepare_images
-from app.services.health.store import demo_mode
 from app.workflows.safety import assess_safety
 from app.services.workflow_orchestrator import orchestrator
-from app.workflows import MemoryItem, WF1SideEffect
+from app.workflows import WF1SideEffect
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
 _SIDE_EFFECT_ADAPTER = TypeAdapter(WF1SideEffect)
-_MEMORY_ITEM_ADAPTER = TypeAdapter(MemoryItem)
 
 
 def sse_event(event: str, data: Any) -> str:
@@ -151,59 +151,6 @@ async def _get_or_create_config(db: AsyncSession, user_id: str) -> UserConfig:
     return config
 
 
-async def _persist_memory_updates(
-    db: AsyncSession,
-    user_id: str,
-    raw_updates: list[Any],
-    *,
-    is_guest: bool,
-) -> None:
-    """将 WF1 response_meta.memory_updates 中通过契约校验的记忆落库。
-
-    - 访客不落库；
-    - 按 (user_id, type, content) 去重，已存在则跳过；
-    - 脏数据仅 warning 跳过，不影响助手消息落库。
-    """
-    if is_guest:
-        return
-
-    for raw in raw_updates or []:
-        try:
-            item = _MEMORY_ITEM_ADAPTER.validate_python(raw)
-        except ValidationError:
-            logger.warning("跳过未通过契约校验的 memory_update：%s", raw)
-            continue
-
-        existing_row = await db.scalar(
-            select(Memory).where(
-                Memory.user_id == user_id,
-                Memory.is_demo.is_(False),
-                Memory.type == item.type,
-                Memory.content == item.content,
-                Memory.deleted_at.is_(None),
-            )
-        )
-        if existing_row is not None:
-            # 修复历史断点：状态迁移（如 active -> archived）真实落库更新
-            if item.status != existing_row.status:
-                existing_row.status = item.status
-                if item.evidence:
-                    existing_row.evidence = item.evidence
-            continue
-
-        db.add(
-            Memory(
-                user_id=user_id,
-                type=item.type,
-                content=item.content,
-                importance=item.importance,
-                evidence=item.evidence,
-                embedding=item.embedding,
-                status=item.status,
-            )
-        )
-
-
 async def _apply_side_effects(
     db: AsyncSession,
     raw_effects: list[Any],
@@ -211,8 +158,17 @@ async def _apply_side_effects(
     user_id: str,
     device_db_id: str | None,
     session_id: str,
-) -> None:
-    """契约校验通过的 side_effects 落库；播放/高清拍照类仅透传客户端，不写库。"""
+    is_guest: bool,
+) -> dict[str, Any] | None:
+    """契约校验通过的 side_effects 落库；播放/高清拍照类仅透传客户端，不写库。
+
+    - 访客态一律不写库（避免访客篡改主人配置 / 创建提醒）；
+    - 当 wake_word 或 vision_privacy 变更时，返回最新配置快照，供调用方广播设备与 App 同步。
+    """
+    if is_guest:
+        return None
+
+    config_touched = False
     for raw in raw_effects or []:
         try:
             effect = _SIDE_EFFECT_ADAPTER.validate_python(raw)
@@ -223,9 +179,12 @@ async def _apply_side_effects(
         if effect.type == "rename_wake_word":
             config = await _get_or_create_config(db, user_id)
             config.wake_word = effect.wake_word
+            config_touched = True
         elif effect.type == "set_vision_privacy":
             config = await _get_or_create_config(db, user_id)
-            config.vision_privacy = effect.action == "close"
+            # True=开启灵眸可见，False=闭眼隐私态；仅 action=="open" 才应为 True
+            config.vision_privacy = effect.action == "open"
+            config_touched = True
         elif effect.type == "create_reminder":
             db.add(
                 Reminder(
@@ -240,6 +199,11 @@ async def _apply_side_effects(
             )
         else:
             logger.debug("side_effect 仅透传客户端，无需落库：type=%s", effect.type)
+
+    if not config_touched:
+        return None
+    config = await _get_or_create_config(db, user_id)
+    return _config_snapshot(config)
 
 
 @router.post("/{session_id}/messages")
@@ -433,6 +397,7 @@ async def send_message(
 
         # 全部内容推送完毕后再落库；访客/声纹待确认对话绝不污染主人历史、长期记忆或私人配置
         if not had_error:
+            changed_config: dict[str, Any] | None = None
             if not is_unverified_speaker:
                 async with AsyncSessionLocal() as session_db:
                     assistant_message = Message(
@@ -450,18 +415,19 @@ async def send_message(
                         if recorded is not None:
                             recorded.memory_excluded = True
                     session_db.add(assistant_message)
-                    await _persist_memory_updates(
+                    await persist_memory_updates(
                         session_db,
                         current_user.id,
                         response_meta.get("memory_updates") or [],
                         is_guest=demo or bool(response_meta.get("safety_intercepted")),
                     )
-                    await _apply_side_effects(
+                    changed_config = await _apply_side_effects(
                         session_db,
                         [] if demo else response_meta.get("side_effects") or [],
                         user_id=current_user.id,
                         device_db_id=session.device_id,
                         session_id=session_id,
+                        is_guest=demo or is_unverified_speaker,
                     )
                     target_session = await session_db.get(ConversationSession, session_id)
                     if target_session is not None:
@@ -489,6 +455,19 @@ async def send_message(
                                 run_async_memory_graph_update, current_user.id, session_id, window,
                                 trigger_source="fixed5_async",
                             )
+
+            # 配置变更落库后，广播设备与 App 同步（尽力而为，异常不影响 SSE 收尾）
+            if changed_config is not None:
+                try:
+                    await app_gateway.send_to_user(
+                        current_user.id, "config.updated", changed_config
+                    )
+                    if device_hw_id:
+                        await device_gateway.dispatch_control_cmd(
+                            device_hw_id, "command.config_sync", changed_config, 30, "normal"
+                        )
+                except Exception:
+                    logger.exception("配置变更广播失败：user_id=%s", current_user.id)
 
             yield sse_event("response_meta", response_meta)
 

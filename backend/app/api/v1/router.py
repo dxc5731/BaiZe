@@ -25,6 +25,9 @@ from app.api.v1 import (
     voiceprint,
     wearables,
 )
+from app.api.v1.fortunes import get_today_fortune
+from app.schemas.common import ApiResponse
+from app.schemas.fortune import FortuneOut
 
 router = APIRouter()
 router.include_router(wearables.router, tags=["wearables"])
@@ -49,6 +52,16 @@ router.include_router(actions.router, prefix="/actions", tags=["actions"])
 router.include_router(uploads.router, prefix="/uploads", tags=["uploads"])
 router.include_router(asr.router, prefix="/asr", tags=["asr"])
 router.include_router(voiceprint.router, prefix="/voiceprint", tags=["voiceprint"])
+
+# 兼容旧客户端的顶层路径 GET /api/v1/daily-lot，与 /fortunes/today 等价
+router.add_api_route(
+    "/daily-lot",
+    get_today_fortune,
+    methods=["GET"],
+    response_model=ApiResponse[FortuneOut],
+    tags=["fortunes"],
+    name="get_daily_lot_legacy",
+)
 router.include_router(device_ws.router, prefix="/device", tags=["device-ws"])
 router.include_router(app_ws.router, prefix="/app", tags=["app-ws"])
 router.include_router(device_commands.router, tags=["device-commands"])

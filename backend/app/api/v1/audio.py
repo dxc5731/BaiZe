@@ -16,7 +16,7 @@ from app.services.device_gateway import device_gateway
 
 router = APIRouter()
 
-# 五音内置曲目：先给占位 audio_url，B 后续替换真实元数据
+# 五音内置曲目：audio_url 为占位，部署时替换为可访问的真实音频文件 URL。
 TRACKS: list[AudioTrackOut] = [
     AudioTrackOut(
         id="wu-jiao",
@@ -24,7 +24,7 @@ TRACKS: list[AudioTrackOut] = [
         element="角",
         description="木音，清越如春风过山",
         duration_seconds=300,
-        audio_url=None,
+        audio_url="/static/audio/placeholder-jiao.mp3",
     ),
     AudioTrackOut(
         id="wu-zhi",
@@ -32,7 +32,7 @@ TRACKS: list[AudioTrackOut] = [
         element="徵",
         description="火音，热烈明快",
         duration_seconds=300,
-        audio_url=None,
+        audio_url="/static/audio/placeholder-zhi.mp3",
     ),
     AudioTrackOut(
         id="wu-gong",
@@ -40,7 +40,7 @@ TRACKS: list[AudioTrackOut] = [
         element="宫",
         description="土音，沉稳安神",
         duration_seconds=300,
-        audio_url=None,
+        audio_url="/static/audio/placeholder-gong.mp3",
     ),
     AudioTrackOut(
         id="wu-shang",
@@ -48,7 +48,7 @@ TRACKS: list[AudioTrackOut] = [
         element="商",
         description="金音，肃而不杀",
         duration_seconds=300,
-        audio_url=None,
+        audio_url="/static/audio/placeholder-shang.mp3",
     ),
     AudioTrackOut(
         id="wu-yu",
@@ -56,7 +56,7 @@ TRACKS: list[AudioTrackOut] = [
         element="羽",
         description="水音，澄澈入寐",
         duration_seconds=300,
-        audio_url=None,
+        audio_url="/static/audio/placeholder-yu.mp3",
     ),
 ]
 

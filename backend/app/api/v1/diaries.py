@@ -1,3 +1,14 @@
+"""多模态手札归档：把手账（图文）首次保存时落成一颗星。
+
+对应 App「执笔随记」保存时调用的 ``POST /api/v1/diaries``：
+
+* 幂等：以 ``client_diary_id`` 作为星 id，重复提交返回既有星，不再重复落库；
+* 归属校验：附件必须是本人上传的 ``image`` / ``voice``，否则拒绝；
+* 心情一致：``mood_color`` 必须与 ``emotion_type`` 对应的星色一致；
+* 首次归档不可变：写一条 closed 会话 + 一条 user 消息 + 一颗 ``source="diary"`` 的星。
+
+模型（Star/Message/ConversationSession/UploadedFile）A 侧已具备，无需额外迁移。
+"""
 from datetime import datetime, timezone
 from typing import Literal
 from urllib.parse import urlsplit
@@ -82,6 +93,7 @@ async def archive_diary(
         id=star_id, user_id=user.id, session_id=session.id, source="diary",
         title=title or text[:64], summary=(text or title)[:150], original_locked=text or title,
         color=payload.mood_color, emotion_type=payload.emotion_type, star_time=now,
+        scene_images=sorted(media_paths) or None,
         tags=list(dict.fromkeys(tag.strip()[:32] for tag in payload.tags if tag.strip())),
     )
     db.add(star)
