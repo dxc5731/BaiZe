@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>灵兽白泽 · 实机投屏演示台</title>
+<style>
+  :root {
+    --paper: #f6efe2;
+    --paper-2: #efe4d0;
+    --ink: #4a3b36;
+    --ink-soft: #8a7673;
+    --coral: #d67a84;
+    --jade: #6bae92;
+    --gold: #b9965a;
+    --frame: #e8dcc6;
+    --frame-edge: #cdb894;
+    --shadow: rgba(74, 59, 54, 0.18);
+    --stage-bg: radial-gradient(1200px 700px at 50% 35%, #fbf6ec 0%, #f2e7d4 60%, #eadcc3 100%);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --paper: #1d2230;
+      --paper-2: #252b3b;
+      --ink: #efe6d6;
+      --ink-soft: #a9a2a0;
+      --frame: #2b3244;
+      --frame-edge: #4a5570;
+      --shadow: rgba(0, 0, 0, 0.45);
+      --stage-bg: radial-gradient(1200px 700px at 50% 35%, #273047 0%, #1a1f2c 65%, #121620 100%);
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--stage-bg);
+    color: var(--ink);
+    font-family: "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC", "SimSun", serif;
+    display: flex; flex-direction: column; align-items: center;
+  }
+  header, footer {
+    width: min(1100px, 96vw);
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 6px; font-size: 14px; color: var(--ink-soft); letter-spacing: 1px;
+  }
+  header .brand { font-size: 20px; color: var(--ink); letter-spacing: 4px; }
+  header .brand small { font-size: 12px; color: var(--ink-soft); letter-spacing: 2px; margin-left: 10px; }
+  .status { display: inline-flex; align-items: center; gap: 8px; }
+  .dot { width: 9px; height: 9px; border-radius: 2px; background: #b9b0a8; box-shadow: 0 0 0 2px rgba(255,255,255,.25); }
+  .dot.live { background: var(--coral); animation: breathe 1.6s ease-in-out infinite; }
+  .dot.wait { background: var(--gold); }
+  @keyframes breathe { 0%,100% { opacity: 1 } 50% { opacity: .45 } }
+  main { flex: 1; display: flex; align-items: center; justify-content: center; width: 100%; }
+  .desk {
+    position: relative; padding: 34px 34px 46px; border-radius: 34px;
+    background: linear-gradient(160deg, var(--frame) 0%, var(--paper-2) 100%);
+    border: 2px solid var(--frame-edge);
+    box-shadow: 0 26px 60px var(--shadow), inset 0 2px 0 rgba(255,255,255,.35);
+    transition: all .25s ease;
+  }
+  .desk::after {
+    content: "白 泽"; position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%);
+    font-size: 12px; letter-spacing: 8px; color: var(--ink-soft); opacity: .8;
+  }
+  .bezel { padding: 10px; border-radius: 16px; background: #141414; box-shadow: inset 0 0 0 2px #2a2a2a; }
+  canvas#screen {
+    display: block; width: 960px; height: 720px; max-width: 86vw; max-height: 64.5vw;
+    image-rendering: pixelated; image-rendering: crisp-edges; background: #0b1018; border-radius: 4px;
+  }
+  .pure .desk { padding: 0; border: none; background: none; box-shadow: none; }
+  .pure .desk::after { display: none; }
+  .pure .bezel { padding: 0; background: none; box-shadow: 0 18px 50px var(--shadow); }
+  .placeholder {
+    position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    pointer-events: none; color: #e9dfcc; font-size: 22px; letter-spacing: 4px; text-shadow: 0 2px 8px rgba(0,0,0,.6);
+  }
+  .placeholder small { font-size: 14px; letter-spacing: 2px; opacity: .8; margin-top: 12px; }
+  .hidden { display: none !important; }
+  .btns { display: inline-flex; gap: 10px; }
+  button {
+    font-family: inherit; font-size: 14px; letter-spacing: 2px; cursor: pointer;
+    padding: 8px 16px; border-radius: 999px; border: 1px solid var(--frame-edge);
+    background: var(--paper); color: var(--ink); box-shadow: 0 4px 12px var(--shadow);
+  }
+  button:hover { border-color: var(--coral); color: var(--coral); }
+  button.primary { background: var(--coral); color: #fff8f4; border-color: var(--coral); }
+  button.primary:hover { filter: brightness(1.06); color: #fff; }
+  .meta { font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">灵兽白泽 · 实机投屏<small>ESP32-S3 320×240 · 3× 像素点对点</small></div>
+  <div class="status"><span id="dot" class="dot"></span><span id="statusText">正在连接网关…</span></div>
+</header>
+<main>
+  <div class="desk" id="desk">
+    <div class="bezel" style="position:relative">
+      <canvas id="screen" width="320" height="240"></canvas>
+      <div class="placeholder" id="placeholder">等待按 KEY3 开启投屏<small>在开发板上短按 KEY3 即可一键同步实机画面</small></div>
+    </div>
+  </div>
+</main>
+<footer>
+  <div class="meta" id="metaText">FPS -- · 帧 0 · 观众 0</div>
+  <div class="btns">
+    <button id="frameBtn">切换：纯净全屏画布</button>
+    <button id="shotBtn" class="primary">保存高清截图 PNG</button>
+  </div>
+</footer>
+<script>
+(() => {
+  const W = 320, H = 240;
+  const canvas = document.getElementById("screen");
+  const ctx = canvas.getContext("2d", { alpha: false });
+  ctx.imageSmoothingEnabled = false;
+  const dot = document.getElementById("dot");
+  const statusText = document.getElementById("statusText");
+  const metaText = document.getElementById("metaText");
+  const placeholder = document.getElementById("placeholder");
+  let hasFrame = false, state = "connecting", fps = 0, frames = 0, viewers = 0, rects = 0;
+
+  function setState(s, extra) {
+    state = s;
+    dot.className = "dot" + (s === "live" ? " live" : (s === "waiting" || s === "stopped") ? " wait" : "");
+    if (s === "live") {
+      statusText.textContent = `实时同步中 · ${fps.toFixed(1)} FPS`;
+      placeholder.classList.add("hidden");
+    } else if (s === "stopped") {
+      statusText.textContent = extra === "viewer_closed" ? "投屏已结束" : "设备端已停止共享 · 再按 KEY3 可重新开启";
+      if (!hasFrame) placeholder.classList.remove("hidden");
+    } else if (s === "waiting") {
+      statusText.textContent = "等待按 KEY3 开启投屏";
+      if (!hasFrame) placeholder.classList.remove("hidden");
+    } else {
+      statusText.textContent = "正在连接网关…";
+    }
+  }
+
+  const LUT565 = new Uint32Array(65536);
+  {
+    const probe = new Uint8Array(new Uint32Array([0x11223344]).buffer);
+    const isLE = probe[0] === 0x44;
+    for (let v = 0; v < 65536; v++) {
+      const r5 = (v >> 11) & 0x1f, g6 = (v >> 5) & 0x3f, b5 = v & 0x1f;
+      const r = (r5 << 3) | (r5 >> 2);
+      const g = (g6 << 2) | (g6 >> 4);
+      const b = (b5 << 3) | (b5 >> 2);
+      LUT565[v] = isLE ? ((0xff << 24) | (b << 16) | (g << 8) | r) : ((r << 24) | (g << 16) | (b << 8) | 0xff);
+    }
+  }
+  const frameImg = ctx.createImageData(W, H);
+  const frameU32 = new Uint32Array(frameImg.data.buffer);
+  let rafScheduled = false;
+  let dirtyX0 = W, dirtyY0 = H, dirtyX1 = -1, dirtyY1 = -1;
+
+  function flushCanvas() {
+    rafScheduled = false;
+    if (dirtyX0 <= dirtyX1 && dirtyY0 <= dirtyY1) {
+      ctx.putImageData(frameImg, 0, 0, dirtyX0, dirtyY0, dirtyX1 - dirtyX0 + 1, dirtyY1 - dirtyY0 + 1);
+      dirtyX0 = W; dirtyY0 = H; dirtyX1 = -1; dirtyY1 = -1;
+    }
+  }
+
+  function blit(buf) {
+    const dv = new DataView(buf);
+    if (buf.byteLength < 10 || dv.getUint8(0) !== 0x42 || dv.getUint8(1) !== 0x52) return; // 'BR'
+    const x = dv.getUint16(2, true), y = dv.getUint16(4, true);
+    const w = dv.getUint16(6, true), h = dv.getUint16(8, true);
+    if (w === 0 || h === 0 || x + w > W || y + h > H || buf.byteLength < 10 + w * h * 2) return;
+    let srcOff = 10;
+    for (let row = 0; row < h; row++) {
+      let dstIdx = (y + row) * W + x;
+      for (let col = 0; col < w; col++, srcOff += 2) {
+        frameU32[dstIdx + col] = LUT565[dv.getUint16(srcOff, true)];
+      }
+    }
+    if (x < dirtyX0) dirtyX0 = x;
+    if (y < dirtyY0) dirtyY0 = y;
+    if (x + w - 1 > dirtyX1) dirtyX1 = x + w - 1;
+    if (y + h - 1 > dirtyY1) dirtyY1 = y + h - 1;
+    rects++;
+    if (!hasFrame) {
+      hasFrame = true;
+      placeholder.classList.add("hidden");
+      flushCanvas();
+    } else if (!rafScheduled) {
+      rafScheduled = true;
+      requestAnimationFrame(flushCanvas);
+    }
+  }
+
+  function connect() {
+    const proto = location.protocol === "https:" ? "wss" : "ws";
+    const ws = new WebSocket(`${proto}://${location.host}/ws/screen-viewer`);
+    ws.binaryType = "arraybuffer";
+    ws.onopen = () => setState("waiting");
+    ws.onmessage = (ev) => {
+      if (typeof ev.data === "string") {
+        try {
+          const m = JSON.parse(ev.data);
+          if (typeof m.fps === "number") fps = m.fps;
+          if (typeof m.viewers === "number") viewers = m.viewers;
+          if (typeof m.frames === "number") frames = m.frames;
+          if (m.type === "mirror_state" || m.type === "mirror_stats") setState(m.state, m.reason);
+          metaText.textContent = `FPS ${fps.toFixed(1)} · 帧 ${frames} · 观众 ${viewers}`;
+        } catch (e) {}
+      } else {
+        blit(ev.data);
+      }
+    };
+    ws.onclose = () => { setState("connecting"); setTimeout(connect, 1500); };
+    ws.onerror = () => { try { ws.close(); } catch (e) {} };
+  }
+
+  document.getElementById("frameBtn").onclick = (e) => {
+    const pure = document.body.classList.toggle("pure");
+    e.target.textContent = pure ? "切换：圆角桌搭外框" : "切换：纯净全屏画布";
+  };
+  document.getElementById("shotBtn").onclick = () => {
+    const out = document.createElement("canvas");
+    out.width = W * 3; out.height = H * 3;
+    const o = out.getContext("2d");
+    o.imageSmoothingEnabled = false;
+    o.drawImage(canvas, 0, 0, W * 3, H * 3);
+    const t = new Date(), p = (n) => String(n).padStart(2, "0");
+    const name = `baize_screen_${t.getFullYear()}${p(t.getMonth() + 1)}${p(t.getDate())}_${p(t.getHours())}${p(t.getMinutes())}${p(t.getSeconds())}.png`;
+    out.toBlob((blob) => {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob); a.download = name; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    }, "image/png");
+  };
+  connect();
+})();
+</script>
+</body>
+</html>
