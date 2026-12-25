@@ -1,0 +1,12 @@
+{
+  "code": 0,
+  "data": {
+    "event_id": "b8c833fd-678b-5656-955f-0b96712ccfdf",
+    "status": "accepted",
+    "hr_delta_bpm": null,
+    "weight_delta": null,
+    "duration_sec": null,
+    "feedback_result": null
+  },
+  "msg": ""
+}

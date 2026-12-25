@@ -1,0 +1,70 @@
+{
+  "version": "baize-onboarding-quiz-v1",
+  "disclaimer": "本轻问卷仅用于初始化日常养生倾向参考与白泽陪伴风格，不作为任何医学诊断依据。",
+  "questions": [
+    {
+      "id": "q1_temp_feeling",
+      "title": "秋雨微凉的午后，你的身体通常更像哪种状态？",
+      "options": [
+        {"value": "cold_limbs", "label": "手脚偏凉，更偏爱热饮暖水", "constitution_delta": {"yangxu": 12, "qixu": 5}},
+        {"value": "dry_warm", "label": "手心或咽喉偏干，晚间容易烦热", "constitution_delta": {"yinxu": 12, "shire": 4}},
+        {"value": "balanced", "label": "不冷不燥，大多时候挺舒适", "constitution_delta": {"pinghe": 10}}
+      ]
+    },
+    {
+      "id": "q2_energy",
+      "title": "连续忙碌几天后，你最明显的疲惫信号是？",
+      "options": [
+        {"value": "low_energy", "label": "容易乏力气短，只想躺平回血", "constitution_delta": {"qixu": 12}},
+        {"value": "heavy_drowsy", "label": "头身沉重发困，午后尤其昏沉", "constitution_delta": {"tanshi": 12}},
+        {"value": "tense_sigh", "label": "胸口发闷爱叹气，思绪停不下来", "constitution_delta": {"qiyu": 12}},
+        {"value": "recover_fast", "label": "睡一觉大多能很快恢复元气", "constitution_delta": {"pinghe": 10}}
+      ]
+    },
+    {
+      "id": "q3_sleep",
+      "title": "最近两周，你的夜间作息与睡眠更接近哪一种？",
+      "options": [
+        {"value": "late_and_light", "label": "经常 23:30 后才睡，且容易多梦浅眠", "constitution_delta": {"yinxu": 8, "qiyu": 8}},
+        {"value": "hard_to_fall", "label": "躺下容易反复回想白天的事，入睡偏慢", "constitution_delta": {"qiyu": 10}},
+        {"value": "regular", "label": "作息大体规律，沾枕头比较安心", "constitution_delta": {"pinghe": 8}}
+      ]
+    },
+    {
+      "id": "q4_digestion",
+      "title": "三餐饮食后，你的肠胃日常感受如何？",
+      "options": [
+        {"value": "cold_sensitive", "label": "喝冷饮或吃生冷后容易腹胀不舒服", "constitution_delta": {"yangxu": 8, "qixu": 6}},
+        {"value": "oily_bitter", "label": "吃辛辣油腻后容易口苦长痘", "constitution_delta": {"shire": 12}},
+        {"value": "normal", "label": "胃口和消化大多比较平稳", "constitution_delta": {"pinghe": 8}}
+      ]
+    },
+    {
+      "id": "q5_sensitivity",
+      "title": "换季起风或温差大时，你是否容易敏感？",
+      "options": [
+        {"value": "allergic", "label": "容易鼻塞喷嚏或皮肤轻微泛红敏感", "constitution_delta": {"tebing": 14}},
+        {"value": "stiff_ache", "label": "肩颈容易发紧发沉，偶有局部酸胀", "constitution_delta": {"xueyu": 10}},
+        {"value": "stable", "label": "换季适应得还算顺利", "constitution_delta": {"pinghe": 6}}
+      ]
+    },
+    {
+      "id": "q6_comfort_style",
+      "title": "遇到棘手烦心事时，你更希望白泽先怎么陪你？",
+      "options": [
+        {"value": "empathy_first", "label": "先抱抱接住情绪，安静听我吐槽完", "empathy_ratio": 80, "personality_tone": "gentle"},
+        {"value": "balanced", "label": "先懂我一点，再给 1~2 条轻巧可行的建议", "empathy_ratio": 60, "personality_tone": "wise_healer"},
+        {"value": "rational_first", "label": "直奔重点帮我拆解思路、列行动小步", "empathy_ratio": 30, "personality_tone": "playful_beast"}
+      ]
+    },
+    {
+      "id": "q7_persona",
+      "title": "你更喜欢白泽平时用哪种口吻跟你说话？",
+      "options": [
+        {"value": "gentle", "label": "温柔树洞 · 轻声细语、细腻共情", "personality_tone": "gentle"},
+        {"value": "wise_healer", "label": "温润小医仙 · 善用节气与起居巧思", "personality_tone": "wise_healer"},
+        {"value": "playful_beast", "label": "傲娇小瑞兽 · 鲜活俏皮、嘴硬心软", "personality_tone": "playful_beast"}
+      ]
+    }
+  ]
+}

@@ -1,31 +1,341 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>白泽 · 识人卷</title>
-  <style>
-    html, body { margin: 0; height: 100%; background: #f5efe7; color: #4a3c31; font-family: system-ui, sans-serif; }
-    .wrap { max-width: 420px; margin: 24px auto; padding: 20px; background: #ffffffcc; border-radius: 20px; box-shadow: 0 8px 24px rgba(0,0,0,.06); }
-    h1 { font-size: 26px; margin: 0 0 12px; }
-    .chip { display: inline-block; padding: 6px 12px; border-radius: 20px; background: #e8e0d6; margin-right: 8px; font-size: 14px; }
-    .note { margin-top: 16px; opacity: .75; font-size: 14px; }
-  </style>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+<title>白泽识人卷</title>
+<style>
+  :root {
+    --ink: #45465E;
+    --ink-soft: #4E5870;
+    --mist: #5F6D82;
+    --accent: #2D6B7E;
+    --accent-icon: #3A8DA5;
+    --btn: #2F7F96;
+    --rose: #B5546A;
+    --seal: #D80835;
+    --biqing: 92 181 206;
+    --shiqing: 123 207 166;
+    --jin: 244 172 172;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  ::-webkit-scrollbar { display: none; }
+  body {
+    min-height: 100vh;
+    background: #F4F7F5 url('img/bg_lingjing.jpg') center center / cover fixed no-repeat;
+    font-family: 'Noto Serif SC', 'Songti SC', serif;
+    color: var(--ink);
+    padding: 46px 20px 116px;
+  }
+
+  /* 核心清透毛玻璃规范（1:1 复刻设计参数） */
+  .glass {
+    border: 1px solid rgb(255 255 255 / .72);
+    background: rgb(255 255 255 / .40);
+    backdrop-filter: blur(18px) saturate(1.25);
+    -webkit-backdrop-filter: blur(18px) saturate(1.25);
+    box-shadow: 0 8px 28px rgb(54 94 120 / .08),
+                inset 0 1px 0 rgb(255 255 255 / .70);
+    border-radius: 16px;
+    padding: 16px;
+    margin-bottom: 14px;
+  }
+  .glass-strong {
+    border: 1px solid rgb(255 255 255 / .80);
+    background: rgb(255 255 255 / .76);
+    backdrop-filter: blur(24px) saturate(1.2);
+    -webkit-backdrop-filter: blur(24px) saturate(1.2);
+    box-shadow: 0 16px 40px rgb(54 94 120 / .16);
+  }
+  .glass-teal {
+    border: 1px solid rgb(var(--biqing) / .34);
+    background: rgb(var(--biqing) / .14);
+    backdrop-filter: blur(16px) saturate(1.2);
+    -webkit-backdrop-filter: blur(16px) saturate(1.2);
+    border-radius: 16px;
+    padding: 16px;
+    margin-bottom: 14px;
+  }
+  .glass-jade {
+    border: 1px solid rgb(var(--shiqing) / .42);
+    background: rgb(var(--shiqing) / .17);
+    backdrop-filter: blur(16px) saturate(1.2);
+    -webkit-backdrop-filter: blur(16px) saturate(1.2);
+    border-radius: 16px;
+    padding: 18px;
+    margin-bottom: 14px;
+  }
+  .glass-pink {
+    border: 1px solid rgb(var(--jin) / .52);
+    background: rgb(var(--jin) / .20);
+    backdrop-filter: blur(16px) saturate(1.2);
+    -webkit-backdrop-filter: blur(16px) saturate(1.2);
+  }
+
+  .header-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 22px; }
+  .page-title { font-size: 24px; font-weight: 600; letter-spacing: 0.10em; line-height: 32px; color: var(--ink); }
+  .page-sub { font-size: 12px; font-weight: 400; letter-spacing: 0.15em; color: var(--mist); margin-top: 4px; }
+  .seal {
+    width: 38px; height: 38px; border: 1px solid #EBA1AE;
+    border-radius: 10px; color: var(--seal);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 15px; background: rgb(255 255 255 / .40);
+    backdrop-filter: blur(14px) saturate(1.2);
+  }
+
+  .card-tag { font-size: 12px; color: var(--rose); letter-spacing: 0.08em; margin-bottom: 6px; }
+  .card-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+  .card-title { font-size: 18px; font-weight: 400; letter-spacing: 0.05em; color: var(--ink); }
+  .link-btn { font-size: 12px; color: var(--accent); cursor: pointer; }
+  .hairline { height: 1px; background: rgb(var(--biqing) / .20); margin: 12px 0; }
+
+  /* 九维养生倾向条（冷碧青色阶） */
+  .bar-row { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; font-size: 12.5px; }
+  .bar-name { width: 56px; color: var(--ink-soft); }
+  .bar-bg { flex: 1; height: 6px; background: rgb(var(--biqing) / .18); border-radius: 999px; overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #5CB5CE, #2F7F96); }
+  .bar-val { width: 28px; text-align: right; color: var(--accent); font-size: 12.5px; }
+
+  /* 词云胶囊（分散呼应十样锦、碧青、石青，禁止叠实心底） */
+  .cloud-wrap { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  .word-pill {
+    padding: 8px 14px; border-radius: 999px; cursor: pointer;
+    font-size: 12px; color: var(--ink); min-height: 38px;
+    display: inline-flex; align-items: center;
+  }
+
+  /* 四栏调理笺（单层细线分隔，不嵌套半透明盒子） */
+  .care-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 10px; }
+  .care-tag { font-size: 12px; color: var(--accent); margin-bottom: 3px; }
+  .care-txt { font-size: 12.5px; color: var(--ink-soft); line-height: 20px; }
+
+  /* 唯一实心按钮 #2F7F96 配白字 */
+  .report-cta {
+    width: 100%; min-height: 46px; padding: 12px 16px; border: none; border-radius: 12px;
+    background: var(--btn); color: #FFFFFF;
+    font-family: 'Noto Serif SC', 'Songti SC', serif;
+    font-size: 14px; letter-spacing: 0.04em; cursor: pointer;
+    box-shadow: 0 8px 24px rgb(54 94 120 / .14);
+  }
+
+  /* 双风格报告弹窗（遮罩 rgba(69,70,94,.25) + 轻模糊） */
+  .modal {
+    position: fixed; inset: 0; background: rgb(69 70 94 / .28); z-index: 60;
+    display: none; flex-direction: column; padding: 42px 16px 106px;
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  }
+  .modal.open { display: flex; }
+  .modal-card {
+    flex: 1; display: flex; flex-direction: column; border-radius: 24px; padding: 18px; overflow: hidden;
+  }
+  .style-tabs { display: flex; gap: 8px; margin: 10px 0; }
+  .st-btn {
+    flex: 1; padding: 9px; border-radius: 10px;
+    border: 1px solid rgb(var(--biqing) / .34);
+    background: rgb(255 255 255 / .45); color: var(--ink-soft);
+    font-family: inherit; font-size: 12.5px; cursor: pointer;
+  }
+  .st-btn.active { background: var(--btn); color: #fff; border-color: var(--btn); }
+  .report-body { flex: 1; overflow-y: auto; border-radius: 14px; padding: 16px; }
+
+  .report-medical { background: rgba(255,255,255,0.92); color: #2D3648; border: 1px solid rgb(var(--biqing) / .30); }
+  .med-table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 12px; }
+  .med-table th, .med-table td { border: 1px solid rgba(92,181,206,0.28); padding: 7px 8px; text-align: left; }
+  .med-table th { background: rgba(92,181,206,0.10); color: var(--ink); font-weight: 600; }
+
+  .report-guofeng {
+    background: rgba(255,255,255,0.68);
+    color: var(--ink); border: 1px solid rgba(255,255,255,0.85);
+  }
+</style>
 </head>
 <body>
-  <div class="wrap">
-    <h1>识人卷</h1>
-    <div>
-      <span class="chip">平和质</span>
-      <span class="chip">气郁质（兼夹）</span>
-      <span class="chip">思重</span>
-    </div>
-    <p class="note">WebView 特色页骨架：身心画像、体质雷达图与调理笺待补</p>
-    <script>
-      window.__baize_onNative = function (event, payload) {
-        console.log('native -> web', event, payload);
-      };
-    </script>
+
+<div class="header-row">
+  <div>
+    <h1 class="page-title">白泽识人卷</h1>
+    <p class="page-sub">PORTRAIT · 动态身心节律与养生倾向参考</p>
   </div>
+  <div class="seal">卷</div>
+</div>
+
+<!-- 模块 1：日常养生倾向参考 (.glass 通用清透玻璃) -->
+<div class="glass">
+  <div class="card-tag">今日本卷 · 节律基线</div>
+  <div class="card-head">
+    <span class="card-title">九维身心养生倾向</span>
+    <span class="link-btn" onclick="postAct('retake_quiz')">重测轻问卷 ▸</span>
+  </div>
+  <p style="font-size:13px;color:var(--accent);margin-bottom:12px;">
+    主导倾向：气郁轻滞 74 · 兼夹脾虚温养 66 ｜ 平和基底 68
+  </p>
+  <div id="bars-box"></div>
+  <div class="hairline"></div>
+  <p style="font-size:12px;color:var(--mist);line-height:18px;">
+    依据来源：初见轻问卷基线 + 近 15 颗归档星辰平滑校准（日常参考，非临床医学诊断）
+  </p>
+</div>
+
+<!-- 模块 2：近期五志气象流转 (.glass-teal 碧青染色玻璃) -->
+<div class="glass-teal">
+  <div class="card-head">
+    <span class="card-title">近七日五志气象流转</span>
+    <span style="font-size:12px;color:var(--accent);" id="star-count-label">已凝 12 颗星</span>
+  </div>
+  <p style="font-size:13.5px;color:var(--ink-soft);line-height:24px;margin-bottom:8px;">
+    近七日东方苍龙求索琥珀星偏多，阶段任务落定后渐化丹朱与温玉澄明，整体节律稳中有升。
+  </p>
+  <svg viewBox="0 0 320 92" style="width:100%;height:84px;">
+    <defs>
+      <linearGradient id="lineGrad" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0%" stop-color="#3A8DA5"/><stop offset="55%" stop-color="#7BCFA6"/><stop offset="100%" stop-color="#F4ACAC"/>
+      </linearGradient>
+    </defs>
+    <line x1="16" y1="72" x2="304" y2="72" stroke="rgba(92,181,206,0.25)" stroke-dasharray="3 3"/>
+    <polyline points="24,60 72,46 120,54 168,36 216,40 264,20 300,24" fill="none" stroke="url(#lineGrad)" stroke-width="2.5" stroke-linecap="round"/>
+    <circle cx="24" cy="60" r="4" fill="#3A8DA5"/><circle cx="120" cy="54" r="4" fill="#5CB5CE"/>
+    <circle cx="216" cy="40" r="4" fill="#7BCFA6"/><circle cx="264" cy="20" r="4.5" fill="#F4ACAC" stroke="#fff" stroke-width="1"/>
+    <circle cx="300" cy="24" r="4.5" fill="#7BCFA6"/>
+    <text x="16" y="87" font-size="11" fill="#5F6D82">11/25</text>
+    <text x="150" y="87" font-size="11" fill="#5F6D82">11/28</text>
+    <text x="282" y="87" font-size="11" fill="#5F6D82">今日</text>
+  </svg>
+</div>
+
+<!-- 模块 3：核心挂怀星尘词云（分散点缀十样锦/碧青/石青） -->
+<div class="glass">
+  <div class="card-head">
+    <span class="card-title">核心挂怀星尘词云</span>
+    <span class="link-btn" onclick="postAct('jump_starfield')">入星野寻迹 ▸</span>
+  </div>
+  <div class="cloud-wrap">
+    <span class="word-pill glass-pink" onclick="postAct('jump_starfield')">软创赛冲刺 · 92</span>
+    <span class="word-pill glass-teal" style="margin:0;padding:8px 14px;border-radius:999px;" onclick="postAct('jump_starfield')">深夜晚睡 · 76</span>
+    <span class="word-pill glass-jade" style="margin:0;padding:8px 14px;border-radius:999px;" onclick="postAct('jump_starfield')">肩颈久坐 · 64</span>
+    <span class="word-pill glass-pink" onclick="postAct('jump_starfield')">团队接口对齐 · 58</span>
+    <span class="word-pill glass-teal" style="margin:0;padding:8px 14px;border-radius:999px;" onclick="postAct('jump_starfield')">温饮护脾 · 49</span>
+  </div>
+</div>
+
+<!-- 模块 4：探脉平复对比 & 四栏调理笺 (.glass-jade 石青染色玻璃) -->
+<div class="glass-jade">
+  <div class="card-head">
+    <span class="card-title">探脉平复与专属调理笺</span>
+    <span style="font-size:13px;color:var(--accent);">节律 82 分</span>
+  </div>
+  <p style="font-size:13px;color:var(--ink-soft);line-height:22px;">
+    4-7-8 正念共呼吸干预成效（演示标注）：引导前平均 <span style="color:var(--accent);font-size:16px;">94</span> BPM → 平复至 <span style="color:var(--accent);font-size:16px;">75</span> BPM
+  </p>
+  <div class="hairline"></div>
+  <div class="care-grid">
+    <div><div class="care-tag">宜饮茶方（已避冰饮）</div><div class="care-txt">温陈皮红枣茶，午后小口慢饮理气</div></div>
+    <div><div class="care-tag">日常食养</div><div class="care-txt">山药小米暖胃粥，少食生冷油腻</div></div>
+    <div><div class="care-tag">经络舒缓穴位</div><div class="care-txt">睡前轻揉神门穴、闷气推太冲穴</div></div>
+    <div><div class="care-tag">起居微习惯</div><div class="care-txt">23:15 前开启五音羽调，早卧养阴</div></div>
+  </div>
+</div>
+
+<button class="report-cta" onclick="openReportModal()">生成阶段双风格身心报告（医学版 / 典藏长卷）</button>
+<p style="font-size:12px;color:var(--mist);text-align:center;margin-top:12px;">温柔陪伴，不替代专业医疗建议</p>
+
+<!-- 双风格报告预览导出弹窗 (.glass-strong) -->
+<div class="modal" id="rep-modal">
+  <div class="modal-card glass-strong">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <span style="font-size:17px;font-weight:600;letter-spacing:0.06em;">阶段身心报告预览</span>
+      <span style="font-size:18px;color:var(--mist);cursor:pointer;padding:2px 8px;" onclick="document.getElementById('rep-modal').classList.remove('open')">✕</span>
+    </div>
+    <div class="style-tabs">
+      <button class="st-btn active" id="btn-gf" onclick="switchReportStyle('guofeng')">风格 B · 国风意象典藏长卷</button>
+      <button class="st-btn" id="btn-med" onclick="switchReportStyle('medical')">风格 A · 严谨医学客观记录</button>
+    </div>
+    <div class="report-body report-guofeng" id="rep-content"></div>
+    <button class="report-cta" style="margin-top:12px;" onclick="exportCurrentReport()">
+      导出 PDF 与高清长图分享
+    </button>
+  </div>
+</div>
+
+<script>
+const bars = [
+  ['气郁倾向', 74], ['平和基底', 68], ['脾虚倾向', 66], ['阴虚熬夜', 58], ['阳虚畏寒', 42], ['湿热痰湿', 31]
+];
+document.getElementById('bars-box').innerHTML = bars.map(([n, v]) => `
+  <div class="bar-row">
+    <span class="bar-name">${n}</span>
+    <div class="bar-bg"><div class="bar-fill" style="width:${v}%"></div></div>
+    <span class="bar-val">${v}</span>
+  </div>`).join('');
+
+let curStyle = 'guofeng';
+let nickname = '若竹';
+let starTotal = 12;
+
+window.__baize_onNative = function(ev, data) {
+  if (ev === 'setStarData' && Array.isArray(data)) {
+    starTotal = data.length;
+    document.getElementById('star-count-label').textContent = `已凝 ${starTotal} 颗星`;
+  }
+  if (ev === 'setUserConfig' && data && data.nickname) nickname = data.nickname;
+};
+
+function postAct(action, extra) {
+  if (window.BaiZeBridge && window.BaiZeBridge.postMessage) {
+    window.BaiZeBridge.postMessage(JSON.stringify({ event: 'onUserAction', payload: Object.assign({ action }, extra || {}) }));
+  }
+}
+
+function openReportModal() {
+  document.getElementById('rep-modal').classList.add('open');
+  switchReportStyle('guofeng');
+}
+
+function switchReportStyle(style) {
+  curStyle = style;
+  document.getElementById('btn-gf').classList.toggle('active', style === 'guofeng');
+  document.getElementById('btn-med').classList.toggle('active', style === 'medical');
+  const box = document.getElementById('rep-content');
+  if (style === 'guofeng') {
+    box.className = 'report-body report-guofeng';
+    box.innerHTML = `
+      <div style="text-align:center;border-bottom:1px solid rgba(92,181,206,0.25);padding-bottom:12px;margin-bottom:12px;">
+        <span style="border:1px solid #EBA1AE;color:#D80835;padding:2px 10px;font-size:11.5px;border-radius:6px;">仲冬 · 温玉生辉卷</span>
+        <h2 style="margin-top:8px;font-size:18px;font-weight:600;letter-spacing:0.08em;">白泽灵犀手札 · ${nickname}星象长卷</h2>
+        <img src="img/baize_calm.png" style="width:92px;height:92px;margin-top:8px;object-fit:contain;" onerror="this.style.display='none'"/>
+      </div>
+      <p style="font-size:14px;line-height:25px;color:var(--ink-soft);margin-bottom:12px;">
+        <strong style="color:var(--ink);font-weight:600;">星空巡礼意象</strong><br/>
+        本周期共凝结 ${starTotal} 颗记忆星辰。东方苍龙心宿与角宿连珠生辉，星色由月初玄冥微蓝渐化丹朱与温玉澄明，紧绷之心渐得舒展。
+      </p>
+      <p style="font-size:14px;line-height:25px;color:var(--ink-soft);margin-bottom:12px;">
+        <strong style="color:var(--ink);font-weight:600;">当季本草与经络守护</strong><br/>
+        小雪未深，宜温饮陈皮红枣茶暖脾理气，睡前轻揉腕侧神门穴三十下，引浮阳归舍。
+      </p>
+      <div class="hairline"></div>
+      <p style="font-size:13.5px;line-height:24px;color:var(--ink);">
+        “${nickname}，案头的灯亮了一晚又一晚，你攒下的每一颗琥珀星与丹朱星，我都替你守在星野里啦。愿你既有乘风破浪的锋芒，也有随时停下来喝杯热茶的从容。”
+      </p>`;
+  } else {
+    box.className = 'report-body report-medical';
+    box.innerHTML = `
+      <h3 style="font-size:15.5px;font-weight:600;border-bottom:1px solid rgba(92,181,206,0.35);padding-bottom:6px;">阶段性身心状态与日常倾向客观记录表</h3>
+      <p style="font-size:12px;color:var(--mist);margin-top:6px;">统计对象：${nickname} ｜ 周期：2026-11-24 至 12-01 ｜ 归档记录：${starTotal} 次</p>
+      <table class="med-table">
+        <tr><th>评估维度</th><th>量化结果 / 客观统计</th><th>来源标注</th></tr>
+        <tr><td>主导养生倾向</td><td>气郁倾向 74 / 脾虚倾向 66 / 平和质 68</td><td>轻问卷 + 对话平滑推断</td></tr>
+        <tr><td>五志情绪分布</td><td>喜 28% · 和 32% · 思虑紧绷 40%</td><td>自述与重评校准</td></tr>
+        <tr><td>夜间迟睡交互</td><td>23:30 后交互 3 次（环比下降 25%）</td><td>会话时间戳客观统计</td></tr>
+        <tr><td>探脉与呼吸干预</td><td>静息 68–81 BPM；引导后平均回落 19 BPM</td><td>光电传感/演示标注</td></tr>
+      </table>
+      <p style="font-size:11.5px;color:var(--rose);line-height:18px;margin-top:8px;">
+        临床免责声明：本记录基于日常对话自述及非医疗级传感数据自动汇总，仅作个人健康管理及校医院/心理咨询沟通辅助参考，不作为任何临床医学诊断或处方依据。
+      </p>`;
+  }
+}
+
+function exportCurrentReport() {
+  postAct('export_report', { style: curStyle === 'guofeng' ? '白泽灵犀手札·国风典藏长卷' : '阶段身心客观参考记录表' });
+}
+</script>
 </body>
 </html>

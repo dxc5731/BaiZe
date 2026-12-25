@@ -1,0 +1,17 @@
+#pragma once
+
+// Copy this file to `esp32_intervention_config.local.h` (git-ignored) and fill
+// in the 4 pairing values copied from http://127.0.0.1:8000/demo/watch-stage :
+//
+//   SERVER_IP=<电脑在该热点下的 IPv4>
+//   PORT=8000
+//   X-Device-Id=<整行等号后的设备 ID>
+//   X-Device-Key=<整行等号后的设备密钥>
+
+#define BAIZE_IV_WIFI_SSID      ""
+#define BAIZE_IV_WIFI_PASSWORD  ""
+#define BAIZE_IV_SERVER_IP      "192.168.137.1"
+#define BAIZE_IV_SERVER_PORT    8000
+#define BAIZE_IV_DEVICE_ID      ""
+#define BAIZE_IV_DEVICE_KEY     "replace-with-your-x-device-key"
+#define BAIZE_IV_BOOT_INTO_WATCH 1

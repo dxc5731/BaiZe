@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>白泽 · 穿戴联调台</title>
+    <link rel="stylesheet" href="/demo/watch-assets/stage.css" />
+    <script src="/demo/watch-assets/stage.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <div class="brand"><i class="logo"></i>白泽<span>穿戴联调台</span></div>
+      <div class="tools">
+        <span id="connection">正在连接</span><button id="pairing">ESP32 硬件配网凭证</button
+        ><button id="connect">连接账户</button>
+      </div>
+    </header>
+    <main>
+      <section class="lab" aria-label="手表模拟器">
+        <div class="labtop"><strong>ESP32</strong><span>240 × 280 PX</span></div>
+        <div class="rings"></div>
+        <div class="strap"></div>
+        <div class="watch">
+          <div id="screen" tabindex="0" aria-label="手表屏幕">
+            <div class="face">
+              <div class="hr">HR 114 | HRV 19ms</div>
+              <h2>会前先稳一下</h2>
+              <p>快到九点组会了吧？看你静息心跳升得有点急，先跟我慢呼吸一分钟稳稳神。</p>
+              <div class="keys">
+                <button id="preview">呼吸1分钟</button><button id="later">稍后</button>
+              </div>
+              <small>滑动查看依据</small>
+            </div>
+            <div class="face">
+              <h2>提醒依据</h2>
+              <p>[演示数据]静息心率114高于晨间基线66，结合周一9点组会记忆触发。</p>
+              <button class="back">返回</button>
+            </div>
+          </div>
+        </div>
+        <div class="labfoot"><span class="lamp"></span><span id="watchState">组会提醒预览</span></div>
+      </section>
+      <section class="director">
+        <div class="intro">
+          <div>
+            <div class="eyebrow">研二学生　/　演示数据</div>
+            <h1>林澈的 14 天</h1>
+          </div>
+          <button class="primary" id="seed">一键灌库</button>
+        </div>
+        <div class="metrics">
+          <div><span>L0 分钟采样</span><b id="minutes">20,160</b></div>
+          <div class="funnel" aria-hidden="true"></div>
+          <div><span>L1 节律分档</span><b id="segments">138</b></div>
+          <div><span id="metricLabel">预计压缩率</span><b id="compression">99.32%</b></div>
+        </div>
+        <div class="sectionhead">
+          <h3>即时与图文事件 → ESP32 手表全屏弹窗</h3>
+        </div>
+        <div class="stages">
+          <button data-scene="1">
+            <div class="thumb run"><i></i></div>
+            <span><small>周六　19:15</small><strong>操场慢跑 · 静默</strong></span>
+          </button>
+          <button data-scene="2" class="chosen">
+            <div class="thumb meet"><i></i></div>
+            <span><small>周一　08:50</small><strong>组会前心率骤升</strong></span>
+          </button>
+          <button data-scene="3">
+            <img alt="" src="/demo/watch-assets/samples/demo_assets/milktea_cake.png" /><span
+              ><small>周三　15:30</small><strong>晒奶茶蛋糕图文</strong></span
+            >
+          </button>
+          <button data-scene="4">
+            <img alt="" src="/demo/watch-assets/samples/demo_assets/latenight_gaming.png" /><span
+              ><small>周五　01:45</small><strong>晒深夜排位图文</strong></span
+            >
+          </button>
+        </div>
+        <div id="practice">
+          <button id="normal">呼吸1分钟（60s标准）</button><button id="fast">6s演示快进</button>
+        </div>
+        <div class="inline">
+          <input
+            type="text"
+            id="caption"
+            maxlength="500"
+            placeholder="写一句配文（选填）"
+            aria-label="图文配文"
+          /><button id="upload">上传自定义图文测手表弹窗</button
+          ><input type="file" id="file" hidden accept="image/*" />
+        </div>
+        <p role="status" id="status">选择场景后自动准备演示数据。</p>
+        <details id="details">
+          <summary>查看弹窗算法与证据依据</summary>
+          <div id="facts"></div>
+          <pre id="evidence">选择场景后显示判定结果。</pre>
+        </details>
+        <div class="voice-panel">
+          <div class="sectionhead">
+            <h3>长期体征沉淀 → 首页主动语音伴聊</h3>
+            <label><input type="checkbox" id="speak" />语音播报回复</label>
+          </div>
+          <div class="capsules">
+            <button data-time="2026-12-14T08:50:00+08:00">
+              刚在手表呼完气好点儿了，但马上上台汇报还是心里发虚…</button
+            ><button data-time="2026-12-17T15:30:00+08:00">
+              今天下午困得脑子转不动，好想点杯全糖奶茶提提神啊。</button
+            ><button data-time="2026-12-18T01:45:00+08:00">
+              感觉这一阵子过得挺紧绷的，我最近身体状态怎么样？
+            </button>
+          </div>
+          <div class="inline">
+            <button id="record">开始说话</button
+            ><textarea
+              id="voiceText"
+              rows="1"
+              placeholder="也可以打字聊聊"
+              aria-label="主动伴聊内容"
+            ></textarea
+            ><button class="primary" id="voiceSend">发送</button>
+          </div>
+          <p id="voiceStatus" role="status"></p>
+          <p id="voiceReply" aria-live="polite"></p>
+          <details id="voiceDetails">
+            <summary>查看长期体征与记忆召回链</summary>
+            <pre id="basis">主动提问后显示召回结果。</pre>
+          </details>
+        </div>
+      </section>
+    </main>
+    <dialog id="account">
+      <form method="dialog">
+        <h3>连接调试账户</h3>
+        <p>默认使用独立演示账户。联调已绑定的硬件时，可填写该账户的登录令牌。</p>
+        <input type="password" id="token" autocomplete="off" placeholder="Bearer Token" />
+        <div class="tools">
+          <button value="cancel">取消</button><button class="primary" value="link">连接</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="pairingDialog">
+      <form method="dialog">
+        <h3>ESP32 硬件配网凭证</h3>
+        <p>让电脑和 ESP32 连接同一热点，然后把下面参数填入固件。</p>
+        <pre id="pairingText">点击一键灌库后获取</pre>
+        <div class="tools">
+          <button type="button" id="copy" class="primary">一键复制</button
+          ><button value="close">关闭</button>
+        </div>
+      </form>
+    </dialog>
+  </body>
+</html>

@@ -1,0 +1,7 @@
+{
+  "action": "breathing_completed",
+  "duration_sec": 60,
+  "pre_hr_bpm": 114,
+  "post_hr_bpm": 82,
+  "feedback_result": "helpful"
+}

@@ -1,0 +1,374 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>白泽 · 林澈的 14 天</title>
+    <link rel="icon" href="/demo/watch-assets/baize.png" />
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: radial-gradient(ellipse at top, #fffdf5, transparent 72%), #ebf5f1;
+        color: #074f45;
+        font:
+          18px "Microsoft YaHei",
+          sans-serif;
+        min-height: 100dvh;
+        display: grid;
+        grid-template-rows: 1fr auto;
+      }
+      main,
+      nav,
+      .actions {
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 24px;
+      }
+      main {
+        align-content: center;
+        padding: 30px 0;
+      }
+      nav {
+        padding: 0 10px 28px;
+        gap: 10px;
+      }
+      button {
+        font: inherit;
+        cursor: pointer;
+        color: inherit;
+        background: white;
+        border: 0;
+        border-radius: 28px;
+        padding: 12px 24px;
+      }
+      button[aria-pressed="true"] {
+        background: #075b4d;
+        color: white;
+      }
+      button:disabled {
+        cursor: wait;
+        opacity: 0.76;
+      }
+      .dial {
+        --tint: #84ead1;
+        width: min(440px, 94vw);
+        aspect-ratio: 1;
+        container-type: inline-size;
+        border-radius: 50%;
+        background: radial-gradient(ellipse at top, #17312f, #071314 65%);
+        box-shadow:
+          inset 0 0 0 3px var(--tint),
+          inset 0 0 0 8px #102b28;
+        text-align: center;
+        color: white;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        gap: min(3vw, 13px);
+        overflow: hidden;
+      }
+      .dial > * {
+        margin: 0;
+      }
+      .dial header {
+        color: var(--tint);
+        font-weight: 650;
+        font-size: 5.5cqw;
+        letter-spacing: 0.05cqw;
+      }
+      h1 {
+        font-size: 8cqw;
+        line-height: 1.24;
+      }
+      .dial p {
+        width: 82%;
+        font-size: 5.95cqw;
+        font-weight: 500;
+        line-height: 1.41;
+        text-wrap: balance;
+        overflow-wrap: anywhere;
+      }
+      .dial .actions {
+        gap: 2cqw;
+      }
+      .dial button {
+        padding: 1.9cqw 4cqw;
+        background: #2b393a;
+        color: white;
+        font-size: 5.3cqw;
+        font-weight: bold;
+      }
+      .dial button:first-child {
+        background: var(--tint);
+        color: #102120;
+      }
+      .dial strong {
+        font:
+          700 19cqw/1.05 Arial,
+          sans-serif;
+        font-variant-numeric: tabular-nums;
+      }
+      .dial small {
+        font-size: 5cqw;
+        color: #e2f6ee;
+      }
+      .dial .pulse {
+        font-size: 7.2cqw;
+      }
+      .dial .result {
+        font-size: 13cqw;
+        color: var(--tint);
+      }
+      #chat {
+        width: min(690px, 96vw);
+        color: #173f3a;
+        background: linear-gradient(120deg, #e9f5ef, #edf5f8 70%, #f8efed);
+        padding: 14px 18px;
+        border-radius: 20px;
+        font-size: clamp(17px, 3vw, 21px);
+        line-height: 1.48;
+        display: grid;
+        gap: 11px;
+      }
+      #question {
+        justify-self: end;
+        background: #096655;
+        color: white;
+        padding: 9px 16px;
+        border-radius: 20px 3px 20px 20px;
+        max-width: 96%;
+      }
+      #answer {
+        display: flex;
+        gap: 10px;
+        align-items: start;
+      }
+      #answer img {
+        width: 50px;
+        height: 50px;
+        object-fit: contain;
+      }
+      #response {
+        padding: 10px 15px;
+        border-radius: 3px 19px 19px;
+        background: white;
+      }
+      @media (max-width: 600px) {
+        nav button {
+          font-size: 15px;
+          padding: 10px 14px;
+        }
+        #answer img {
+          width: 34px;
+          height: 34px;
+        }
+        #chat {
+          padding: 12px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main aria-live="polite"></main>
+    <nav aria-label="林澈的演示场景">
+      <button>场景 1</button><button>场景 2</button
+      ><button title="再次点击切换奶茶和游戏图文">场景 3</button><button>场景 4</button>
+    </nav>
+    <script>
+      "use strict";
+      const main = document.querySelector("main");
+      const tabs = [...document.querySelectorAll("nav button")];
+      const storageKey = "baize-showcase-demo";
+      let token = sessionStorage.getItem(storageKey);
+      let busy = false;
+      function element(tag, text, cls) {
+        const el = document.createElement(tag);
+        el.textContent = text;
+        if (cls) el.className = cls;
+        return el;
+      }
+      async function post(path, body, stream = false) {
+        const headers = { "Content-Type": "application/json" };
+        if (token) headers.Authorization = "Bearer " + token;
+        const response = await fetch("/api/v1/" + path, {
+          method: "POST",
+          headers,
+          body: JSON.stringify(body),
+        });
+        if (response.status === 401) {
+          sessionStorage.removeItem(storageKey);
+          token = null;
+        }
+        if (!response.ok) throw Error("服务暂时不可用，请重新选择场景。");
+        if (stream) return response.body;
+        return (await response.json()).data;
+      }
+      async function stage(key) {
+        return post("interventions/demo/linche/" + key, {});
+      }
+      async function initialize() {
+        if (token) return;
+        const random = () => Array.from(crypto.getRandomValues(new Uint32Array(4))).join("");
+        const auth = await post("auth/register", {
+          phone: "demo-" + random().slice(0, 20),
+          password: random(),
+          nickname: "林澈",
+        });
+        token = auth.token;
+        sessionStorage.setItem(storageKey, token);
+      }
+      function dial(id) {
+        const face = element("section", "", "dial");
+        face.id = id;
+        return face;
+      }
+      async function run(job) {
+        if (busy) return;
+        busy = true;
+        tabs.forEach((t) => (t.disabled = true));
+        try {
+          await job();
+        } catch (error) {
+          main.textContent = error.message;
+        } finally {
+          busy = false;
+          tabs.forEach((t) => (t.disabled = false));
+        }
+      }
+      async function choose(face, event, action) {
+        const send = (body) => post("interventions/" + event.event_id + "/action", body);
+        const status = await send({ action });
+        if (status.status === "dismissed") {
+          face.replaceChildren(element("h1", "已收到"), element("small", "稍后再见"));
+          return;
+        }
+        if (status.status !== "accepted" || !event.is_demo) return;
+        const guide = event.popup_payload.breathing_guide;
+        const phase = element("h1", "吸气");
+        const clock = element("strong", "4");
+        const hr = element("header", "");
+        face.replaceChildren(hr, phase, clock);
+        const start = performance.now();
+        const cycle = guide.duration_sec / guide.cycles;
+        const ends = [guide.inhale_sec, guide.inhale_sec + guide.hold_sec, cycle];
+        while (true) {
+          const elapsed = (performance.now() - start) / 1000;
+          if (elapsed >= guide.duration_sec) break;
+          const second = elapsed % cycle;
+          const step = ends.findIndex((end) => end > second);
+          hr.textContent = "HR " + Math.round(114 - (32 * elapsed) / guide.duration_sec) + " bpm";
+          phase.textContent = guide.phase_texts[step].split(" ")[0];
+          clock.textContent = Math.ceil(ends[step] - second);
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+        const result = await send({
+          action: "breathing_completed",
+          duration_sec: guide.duration_sec,
+          pre_hr_bpm: 114,
+          post_hr_bpm: 82,
+          feedback_result: "helpful",
+        });
+        face.style.setProperty("--tint", "#89edd0");
+        face.replaceChildren(
+          element("header", "呼吸练习完成"),
+          element("strong", "82 bpm", "result"),
+          element("p", result.completion_text),
+        );
+      }
+      function popup(event, id) {
+        const face = dial(id);
+        const p = event.popup_payload;
+        if (!p || !event.is_demo) throw Error("当前没有提醒，请重新选择场景。");
+        face.style.setProperty("--tint", p.star_color_hex === "#D9822B" ? "#ffd08b" : "#89edd0");
+        const actions = element("div", "", "actions");
+        for (const b of p.buttons) {
+          const btn = element("button", b.label);
+          btn.onclick = () => run(() => choose(face, event, b.action));
+          actions.append(btn);
+        }
+        face.append(
+          element("header", p.top_status_line),
+          element("h1", p.title),
+          element("p", p.primary_text),
+          actions,
+        );
+        return face;
+      }
+      async function voice() {
+        const text = "下午困得脑子转不动，好想点杯全糖奶茶提提神啊…";
+        const chat = element("section", "");
+        chat.id = "chat";
+        const question = element("div", text);
+        question.id = "question";
+        const answer = element("div", "");
+        answer.id = "answer";
+        const avatar = new Image();
+        avatar.alt = "白泽";
+        avatar.src = "/demo/watch-assets/baize.png";
+        const reply = element("div", "");
+        reply.id = "response";
+        answer.append(avatar, reply);
+        chat.append(question, answer);
+        main.replaceChildren(chat);
+        await stage("seed");
+        const session = await post("sessions/", { source: "app" });
+        const stream = await post(
+          "sessions/" + session.id + "/messages",
+          {
+            content: text,
+            trigger_source: "home_voice",
+            is_demo: true,
+            client_time: "2026-12-17T15:30:00+08:00",
+          },
+          true,
+        );
+        const reader = stream.pipeThrough(new TextDecoderStream()).getReader();
+        let buffer = "";
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          const frames = (buffer + value).split(/\r?\n\r?\n/);
+          buffer = frames.pop();
+          for (const frame of frames) {
+            const [kind, line] = frame.split(/\r?\n/);
+            if (kind === "event: error") throw Error("请稍后再试。");
+            if (kind === "event: text_delta") reply.textContent += JSON.parse(line.slice(5)).text;
+          }
+        }
+      }
+      let gaming = false;
+      async function show(i) {
+        tabs.forEach((b, k) => b.setAttribute("aria-pressed", k === i));
+        main.textContent = "正在读取林澈的演示数据…";
+        await initialize();
+        if (i === 0) {
+          const { latest, should_popup } = await stage("stage_1_jogging");
+          if (should_popup || latest.activity_state !== "exercise") throw Error("等待慢跑数据");
+          const face = dial("jog");
+          face.append(
+            element("strong", latest.measured_at.slice(11, 16)),
+            element("header", "HR " + latest.hr + " | 慢跑中", "pulse"),
+            element("small", "运动习惯时段 · 静默免打扰"),
+          );
+          main.replaceChildren(face);
+        } else if (i === 1) main.replaceChildren(popup(await stage("stage_2_meeting"), "meeting"));
+        else if (i === 2) {
+          const event = await stage(gaming ? "stage_4_gaming" : "stage_3_milktea");
+          main.replaceChildren(popup(event, gaming ? "game" : "sweet"));
+          gaming = !gaming;
+        } else await voice();
+      }
+      tabs.forEach((tab, i) => (tab.onclick = () => run(() => show(i))));
+      document.onkeydown = (e) => {
+        if (/^[1-4]$/.test(e.key) && !e.repeat) tabs[Number(e.key) - 1].click();
+      };
+      tabs[0].click();
+    </script>
+  </body>
+</html>

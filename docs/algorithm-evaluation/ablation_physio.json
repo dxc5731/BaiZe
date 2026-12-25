@@ -1,0 +1,299 @@
+{
+  "weights": [
+    0.635419324270146,
+    0.36458067572985414
+  ],
+  "freshness_seconds": 90,
+  "conflict_cutoff": 2.5,
+  "scenarios": {
+    "normal": {
+      "n": 140,
+      "methods": {
+        "current_only": {
+          "outputs": 140,
+          "coverage": 1.0,
+          "error_over_3_bpm": 4,
+          "mae_on_outputs": 0.8745173745173757,
+          "mae_on_shared": 0.5997677364864875,
+          "shared_n": 128
+        },
+        "history_only": {
+          "outputs": 140,
+          "coverage": 1.0,
+          "error_over_3_bpm": 18,
+          "mae_on_outputs": 1.4141891891891893,
+          "mae_on_shared": 1.0493032094594597,
+          "shared_n": 128
+        },
+        "equal_no_gate": {
+          "outputs": 140,
+          "coverage": 1.0,
+          "error_over_3_bpm": 7,
+          "mae_on_outputs": 0.9662644787644796,
+          "mae_on_shared": 0.7013830236486496,
+          "shared_n": 128
+        },
+        "weighted_no_gate": {
+          "outputs": 140,
+          "coverage": 1.0,
+          "error_over_3_bpm": 4,
+          "mae_on_outputs": 0.8812294659453634,
+          "mae_on_shared": 0.621803899615486,
+          "shared_n": 128
+        },
+        "weighted_with_gate": {
+          "outputs": 128,
+          "coverage": 0.9142857142857143,
+          "error_over_3_bpm": 2,
+          "mae_on_outputs": 0.621803899615486,
+          "mae_on_shared": 0.621803899615486,
+          "shared_n": 128
+        }
+      },
+      "gated_reasons": {
+        "validated_pattern": 128,
+        "incompatible_target_estimates": 12
+      }
+    },
+    "pulse_dropout": {
+      "n": 140,
+      "methods": {
+        "current_only": {
+          "outputs": 0,
+          "coverage": 0.0,
+          "error_over_3_bpm": 0,
+          "mae_on_outputs": null,
+          "mae_on_shared": null,
+          "shared_n": 0
+        },
+        "history_only": {
+          "outputs": 140,
+          "coverage": 1.0,
+          "error_over_3_bpm": 18,
+          "mae_on_outputs": 1.4141891891891893,
+          "mae_on_shared": 1.4141891891891893,
+          "shared_n": 140
+        },
+        "equal_no_gate": {
+          "outputs": 140,
+          "coverage": 1.0,
+          "error_over_3_bpm": 18,
+          "mae_on_outputs": 1.4141891891891893,
+          "mae_on_shared": 1.4141891891891893,
+          "shared_n": 140
+        },
+        "weighted_no_gate": {
+          "outputs": 140,
+          "coverage": 1.0,
+          "error_over_3_bpm": 18,
+          "mae_on_outputs": 1.4141891891891893,
+          "mae_on_shared": 1.4141891891891893,
+          "shared_n": 140
+        },
+        "weighted_with_gate": {
+          "outputs": 140,
+          "coverage": 1.0,
+          "error_over_3_bpm": 18,
+          "mae_on_outputs": 1.4141891891891893,
+          "mae_on_shared": 1.4141891891891893,
+          "shared_n": 140
+        }
+      },
+      "gated_reasons": {
+        "validated_pattern": 140
+      }
+    },
+    "history_stale": {
+      "n": 140,
+      "methods": {
+        "current_only": {
+          "outputs": 140,
+          "coverage": 1.0,
+          "error_over_3_bpm": 4,
+          "mae_on_outputs": 0.8745173745173757,
+          "mae_on_shared": 0.8745173745173757,
+          "shared_n": 140
+        },
+        "history_only": {
+          "outputs": 0,
+          "coverage": 0.0,
+          "error_over_3_bpm": 0,
+          "mae_on_outputs": null,
+          "mae_on_shared": null,
+          "shared_n": 0
+        },
+        "equal_no_gate": {
+          "outputs": 140,
+          "coverage": 1.0,
+          "error_over_3_bpm": 4,
+          "mae_on_outputs": 0.8745173745173757,
+          "mae_on_shared": 0.8745173745173757,
+          "shared_n": 140
+        },
+        "weighted_no_gate": {
+          "outputs": 140,
+          "coverage": 1.0,
+          "error_over_3_bpm": 4,
+          "mae_on_outputs": 0.8745173745173757,
+          "mae_on_shared": 0.8745173745173757,
+          "shared_n": 140
+        },
+        "weighted_with_gate": {
+          "outputs": 140,
+          "coverage": 1.0,
+          "error_over_3_bpm": 4,
+          "mae_on_outputs": 0.8745173745173757,
+          "mae_on_shared": 0.8745173745173757,
+          "shared_n": 140
+        }
+      },
+      "gated_reasons": {
+        "validated_pattern": 140
+      }
+    },
+    "history_bias_15": {
+      "n": 140,
+      "methods": {
+        "current_only": {
+          "outputs": 140,
+          "coverage": 1.0,
+          "error_over_3_bpm": 4,
+          "mae_on_outputs": 0.8745173745173757,
+          "mae_on_shared": null,
+          "shared_n": 0
+        },
+        "history_only": {
+          "outputs": 140,
+          "coverage": 1.0,
+          "error_over_3_bpm": 140,
+          "mae_on_outputs": 15.086969111969113,
+          "mae_on_shared": null,
+          "shared_n": 0
+        },
+        "equal_no_gate": {
+          "outputs": 140,
+          "coverage": 1.0,
+          "error_over_3_bpm": 140,
+          "mae_on_outputs": 7.748696911196911,
+          "mae_on_shared": null,
+          "shared_n": 0
+        },
+        "weighted_no_gate": {
+          "outputs": 140,
+          "coverage": 1.0,
+          "error_over_3_bpm": 139,
+          "mae_on_outputs": 5.761209185718976,
+          "mae_on_shared": null,
+          "shared_n": 0
+        },
+        "weighted_with_gate": {
+          "outputs": 0,
+          "coverage": 0.0,
+          "error_over_3_bpm": 0,
+          "mae_on_outputs": null,
+          "mae_on_shared": null,
+          "shared_n": 0
+        }
+      },
+      "gated_reasons": {
+        "incompatible_target_estimates": 140
+      }
+    },
+    "both_unavailable": {
+      "n": 140,
+      "methods": {
+        "current_only": {
+          "outputs": 0,
+          "coverage": 0.0,
+          "error_over_3_bpm": 0,
+          "mae_on_outputs": null,
+          "mae_on_shared": null,
+          "shared_n": 0
+        },
+        "history_only": {
+          "outputs": 0,
+          "coverage": 0.0,
+          "error_over_3_bpm": 0,
+          "mae_on_outputs": null,
+          "mae_on_shared": null,
+          "shared_n": 0
+        },
+        "equal_no_gate": {
+          "outputs": 0,
+          "coverage": 0.0,
+          "error_over_3_bpm": 0,
+          "mae_on_outputs": null,
+          "mae_on_shared": null,
+          "shared_n": 0
+        },
+        "weighted_no_gate": {
+          "outputs": 0,
+          "coverage": 0.0,
+          "error_over_3_bpm": 0,
+          "mae_on_outputs": null,
+          "mae_on_shared": null,
+          "shared_n": 0
+        },
+        "weighted_with_gate": {
+          "outputs": 0,
+          "coverage": 0.0,
+          "error_over_3_bpm": 0,
+          "mae_on_outputs": null,
+          "mae_on_shared": null,
+          "shared_n": 0
+        }
+      },
+      "gated_reasons": {
+        "no_eligible_estimates": 140
+      }
+    },
+    "same_source": {
+      "n": 140,
+      "methods": {
+        "current_only": {
+          "outputs": 140,
+          "coverage": 1.0,
+          "error_over_3_bpm": 4,
+          "mae_on_outputs": 0.8745173745173757,
+          "mae_on_shared": 0.8745173745173757,
+          "shared_n": 140
+        },
+        "history_only": {
+          "outputs": 140,
+          "coverage": 1.0,
+          "error_over_3_bpm": 18,
+          "mae_on_outputs": 1.4141891891891893,
+          "mae_on_shared": 1.4141891891891893,
+          "shared_n": 140
+        },
+        "equal_no_gate": {
+          "outputs": 140,
+          "coverage": 1.0,
+          "error_over_3_bpm": 4,
+          "mae_on_outputs": 0.8745173745173757,
+          "mae_on_shared": 0.8745173745173757,
+          "shared_n": 140
+        },
+        "weighted_no_gate": {
+          "outputs": 140,
+          "coverage": 1.0,
+          "error_over_3_bpm": 4,
+          "mae_on_outputs": 0.8745173745173757,
+          "mae_on_shared": 0.8745173745173757,
+          "shared_n": 140
+        },
+        "weighted_with_gate": {
+          "outputs": 140,
+          "coverage": 1.0,
+          "error_over_3_bpm": 4,
+          "mae_on_outputs": 0.8745173745173757,
+          "mae_on_shared": 0.8745173745173757,
+          "shared_n": 140
+        }
+      },
+      "gated_reasons": {
+        "validated_pattern": 140
+      }
+    }
+  }
+}

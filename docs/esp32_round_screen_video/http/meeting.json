@@ -1,0 +1,45 @@
+{
+  "code": 0,
+  "data": {
+    "event_id": "b8c833fd-678b-5656-955f-0b96712ccfdf",
+    "popup_payload": {
+      "popup_id": "b8c833fd-678b-5656-955f-0b96712ccfdf",
+      "fullscreen": true,
+      "priority": "normal",
+      "vibrate_mode": "gentle_double",
+      "star_color_hex": "#D9822B",
+      "top_status_line": "HR 114 | HRV 19ms",
+      "title": "会前先稳一下",
+      "primary_text": "快到九点组会了吧？看你静息心跳升得有点急，先跟我慢呼吸一分钟稳稳神。",
+      "scroll_detail_text": "[演示数据]静息心率114高于晨间基线66，结合周一9点组会记忆触发。",
+      "buttons": [
+        {
+          "button_id": "start_breathing",
+          "label": "呼吸1分钟",
+          "role": "primary",
+          "action": "start_breathing"
+        },
+        {
+          "button_id": "snooze",
+          "label": "稍后",
+          "role": "secondary",
+          "action": "snooze"
+        }
+      ],
+      "breathing_guide": {
+        "duration_sec": 60,
+        "inhale_sec": 4,
+        "hold_sec": 2,
+        "exhale_sec": 4,
+        "cycles": 6,
+        "phase_texts": [
+          "吸气 4秒",
+          "屏息 2秒",
+          "慢呼 4秒"
+        ]
+      }
+    },
+    "is_demo": true
+  },
+  "msg": ""
+}

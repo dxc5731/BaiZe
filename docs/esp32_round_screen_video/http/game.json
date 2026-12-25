@@ -1,0 +1,34 @@
+{
+  "code": 0,
+  "data": {
+    "event_id": "5138b956-6ed3-5503-bddc-4297e1f2f803",
+    "popup_payload": {
+      "popup_id": "5138b956-6ed3-5503-bddc-4297e1f2f803",
+      "fullscreen": true,
+      "priority": "normal",
+      "vibrate_mode": "gentle_double",
+      "star_color_hex": "#4A7C59",
+      "top_status_line": "HR 108 | 均睡4.8h",
+      "title": "夜深早点睡啦",
+      "primary_text": "这局打得心跳都到108了，你连熬三天平均才睡不到5小时，赢完快去睡吧。",
+      "scroll_detail_text": "[演示数据]深夜发游戏图文确认未眠，静息心率108且近3日均睡4.8小时。",
+      "buttons": [
+        {
+          "button_id": "acknowledge",
+          "label": "这就睡",
+          "role": "primary",
+          "action": "acknowledge"
+        },
+        {
+          "button_id": "snooze",
+          "label": "稍后",
+          "role": "secondary",
+          "action": "snooze"
+        }
+      ],
+      "breathing_guide": null
+    },
+    "is_demo": true
+  },
+  "msg": ""
+}

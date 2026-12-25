@@ -1,0 +1,8 @@
+# 算法协作包：本地生成/隐私文件（不入库）
+__pycache__/
+*.pyc
+samples/_generated_evidence.json
+samples/photos/*.jpg
+samples/photos/*.jpeg
+samples/photos/*.png
+samples/photos/*.webp
