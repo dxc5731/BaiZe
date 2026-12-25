@@ -1,0 +1,1320 @@
+{
+  "dialogue_ids": {
+    "dev": [
+      "conv-26",
+      "conv-41",
+      "conv-43",
+      "conv-47",
+      "conv-49"
+    ],
+    "test": [
+      "conv-30",
+      "conv-42",
+      "conv-44",
+      "conv-48",
+      "conv-50"
+    ]
+  },
+  "retrieval": {
+    "dev": {
+      "3": {
+        "all": {
+          "n": 782,
+          "recall": {
+            "dense": 0.40642701163236744,
+            "timeline": 0.34477889970217335,
+            "two_seeds_then_graph": 0.37211113694489656,
+            "neighbor_rerank": 0.40909112075427706
+          }
+        },
+        "temporal": {
+          "n": 157,
+          "recall": {
+            "dense": 0.5345010615711252,
+            "timeline": 0.46125265392781317,
+            "two_seeds_then_graph": 0.493099787685775,
+            "neighbor_rerank": 0.5376857749469214
+          }
+        },
+        "cross_session": {
+          "n": 171,
+          "recall": {
+            "dense": 0.19196446255269783,
+            "timeline": 0.18489531910584542,
+            "two_seeds_then_graph": 0.18415736310473152,
+            "neighbor_rerank": 0.19927440407316568
+          }
+        }
+      },
+      "5": {
+        "all": {
+          "n": 782,
+          "recall": {
+            "dense": 0.4953786834182026,
+            "timeline": 0.426599019054262,
+            "two_seeds_then_graph": 0.42723840524352036,
+            "neighbor_rerank": 0.4936736535801805
+          }
+        },
+        "temporal": {
+          "n": 157,
+          "recall": {
+            "dense": 0.6247346072186836,
+            "timeline": 0.5398089171974523,
+            "two_seeds_then_graph": 0.5366242038216561,
+            "neighbor_rerank": 0.615180467091295
+          }
+        },
+        "cross_session": {
+          "n": 171,
+          "recall": {
+            "dense": 0.2761372150079988,
+            "timeline": 0.23645477329687853,
+            "two_seeds_then_graph": 0.2335307966886914,
+            "neighbor_rerank": 0.2780865327467902
+          }
+        }
+      }
+    },
+    "test": {
+      "3": {
+        "all": {
+          "n": 749,
+          "recall": {
+            "dense": 0.3656319537160659,
+            "timeline": 0.302466251298027,
+            "two_seeds_then_graph": 0.3310154279780448,
+            "neighbor_rerank": 0.36407432131731204
+          }
+        },
+        "temporal": {
+          "n": 163,
+          "recall": {
+            "dense": 0.46319018404907975,
+            "timeline": 0.39059304703476483,
+            "two_seeds_then_graph": 0.4325153374233129,
+            "neighbor_rerank": 0.4570552147239264
+          }
+        },
+        "cross_session": {
+          "n": 157,
+          "recall": {
+            "dense": 0.17531847133757963,
+            "timeline": 0.1414897381457891,
+            "two_seeds_then_graph": 0.15348549186128804,
+            "neighbor_rerank": 0.1806263269639066
+          }
+        }
+      },
+      "5": {
+        "all": {
+          "n": 749,
+          "recall": {
+            "dense": 0.44436762243838346,
+            "timeline": 0.37752929832369087,
+            "two_seeds_then_graph": 0.37930944963655244,
+            "neighbor_rerank": 0.44703784940767577
+          }
+        },
+        "temporal": {
+          "n": 163,
+          "recall": {
+            "dense": 0.5613496932515337,
+            "timeline": 0.4795501022494888,
+            "two_seeds_then_graph": 0.4815950920245399,
+            "neighbor_rerank": 0.5552147239263804
+          }
+        },
+        "cross_session": {
+          "n": 157,
+          "recall": {
+            "dense": 0.23247143868162976,
+            "timeline": 0.1906758669497523,
+            "two_seeds_then_graph": 0.1927990092002831,
+            "neighbor_rerank": 0.23247143868162976
+          }
+        }
+      }
+    }
+  },
+  "gate": {
+    "selected_threshold": 0.63,
+    "dev_min_answerable_coverage": 0.9,
+    "default": {
+      "dev": {
+        "answerable": {
+          "n": 782,
+          "retrieval_rate": 0.9987212276214834
+        },
+        "adversarial": {
+          "n": 232,
+          "retrieval_rate": 0.9956896551724138
+        },
+        "entity_swap": {
+          "n": 774,
+          "retrieval_rate": 0.7829457364341085
+        }
+      },
+      "test": {
+        "answerable": {
+          "n": 749,
+          "retrieval_rate": 0.9986648865153538
+        },
+        "adversarial": {
+          "n": 214,
+          "retrieval_rate": 1.0
+        },
+        "entity_swap": {
+          "n": 746,
+          "retrieval_rate": 0.8485254691689008
+        }
+      }
+    },
+    "selected": {
+      "dev": {
+        "answerable": {
+          "n": 782,
+          "retrieval_rate": 0.90153452685422
+        },
+        "adversarial": {
+          "n": 232,
+          "retrieval_rate": 0.8577586206896551
+        },
+        "entity_swap": {
+          "n": 774,
+          "retrieval_rate": 0.22868217054263565
+        }
+      },
+      "test": {
+        "answerable": {
+          "n": 749,
+          "retrieval_rate": 0.9719626168224299
+        },
+        "adversarial": {
+          "n": 214,
+          "retrieval_rate": 0.9439252336448598
+        },
+        "entity_swap": {
+          "n": 746,
+          "retrieval_rate": 0.27882037533512066
+        }
+      }
+    },
+    "curve": {
+      "dev": [
+        {
+          "threshold": 0.54,
+          "answerable": {
+            "n": 782,
+            "retrieval_rate": 0.9987212276214834
+          },
+          "adversarial": {
+            "n": 232,
+            "retrieval_rate": 0.9956896551724138
+          },
+          "entity_swap": {
+            "n": 774,
+            "retrieval_rate": 0.7829457364341085
+          }
+        },
+        {
+          "threshold": 0.55,
+          "answerable": {
+            "n": 782,
+            "retrieval_rate": 0.9987212276214834
+          },
+          "adversarial": {
+            "n": 232,
+            "retrieval_rate": 0.9956896551724138
+          },
+          "entity_swap": {
+            "n": 774,
+            "retrieval_rate": 0.7338501291989664
+          }
+        },
+        {
+          "threshold": 0.56,
+          "answerable": {
+            "n": 782,
+            "retrieval_rate": 0.9974424552429667
+          },
+          "adversarial": {
+            "n": 232,
+            "retrieval_rate": 0.9956896551724138
+          },
+          "entity_swap": {
+            "n": 774,
+            "retrieval_rate": 0.6757105943152455
+          }
+        },
+        {
+          "threshold": 0.57,
+          "answerable": {
+            "n": 782,
+            "retrieval_rate": 0.9948849104859335
+          },
+          "adversarial": {
+            "n": 232,
+            "retrieval_rate": 0.9956896551724138
+          },
+          "entity_swap": {
+            "n": 774,
+            "retrieval_rate": 0.5956072351421189
+          }
+        },
+        {
+          "threshold": 0.58,
+          "answerable": {
+            "n": 782,
+            "retrieval_rate": 0.989769820971867
+          },
+          "adversarial": {
+            "n": 232,
+            "retrieval_rate": 0.9913793103448276
+          },
+          "entity_swap": {
+            "n": 774,
+            "retrieval_rate": 0.537467700258398
+          }
+        },
+        {
+          "threshold": 0.59,
+          "answerable": {
+            "n": 782,
+            "retrieval_rate": 0.9846547314578005
+          },
+          "adversarial": {
+            "n": 232,
+            "retrieval_rate": 0.978448275862069
+          },
+          "entity_swap": {
+            "n": 774,
+            "retrieval_rate": 0.479328165374677
+          }
+        },
+        {
+          "threshold": 0.6,
+          "answerable": {
+            "n": 782,
+            "retrieval_rate": 0.9705882352941176
+          },
+          "adversarial": {
+            "n": 232,
+            "retrieval_rate": 0.9525862068965517
+          },
+          "entity_swap": {
+            "n": 774,
+            "retrieval_rate": 0.4082687338501292
+          }
+        },
+        {
+          "threshold": 0.61,
+          "answerable": {
+            "n": 782,
+            "retrieval_rate": 0.9641943734015346
+          },
+          "adversarial": {
+            "n": 232,
+            "retrieval_rate": 0.9310344827586207
+          },
+          "entity_swap": {
+            "n": 774,
+            "retrieval_rate": 0.3475452196382429
+          }
+        },
+        {
+          "threshold": 0.62,
+          "answerable": {
+            "n": 782,
+            "retrieval_rate": 0.9347826086956522
+          },
+          "adversarial": {
+            "n": 232,
+            "retrieval_rate": 0.9094827586206896
+          },
+          "entity_swap": {
+            "n": 774,
+            "retrieval_rate": 0.27906976744186046
+          }
+        },
+        {
+          "threshold": 0.63,
+          "answerable": {
+            "n": 782,
+            "retrieval_rate": 0.90153452685422
+          },
+          "adversarial": {
+            "n": 232,
+            "retrieval_rate": 0.8577586206896551
+          },
+          "entity_swap": {
+            "n": 774,
+            "retrieval_rate": 0.22868217054263565
+          }
+        },
+        {
+          "threshold": 0.64,
+          "answerable": {
+            "n": 782,
+            "retrieval_rate": 0.8618925831202046
+          },
+          "adversarial": {
+            "n": 232,
+            "retrieval_rate": 0.8146551724137931
+          },
+          "entity_swap": {
+            "n": 774,
+            "retrieval_rate": 0.16925064599483206
+          }
+        },
+        {
+          "threshold": 0.65,
+          "answerable": {
+            "n": 782,
+            "retrieval_rate": 0.8312020460358056
+          },
+          "adversarial": {
+            "n": 232,
+            "retrieval_rate": 0.7758620689655172
+          },
+          "entity_swap": {
+            "n": 774,
+            "retrieval_rate": 0.13953488372093023
+          }
+        },
+        {
+          "threshold": 0.66,
+          "answerable": {
+            "n": 782,
+            "retrieval_rate": 0.7710997442455243
+          },
+          "adversarial": {
+            "n": 232,
+            "retrieval_rate": 0.7198275862068966
+          },
+          "entity_swap": {
+            "n": 774,
+            "retrieval_rate": 0.10077519379844961
+          }
+        },
+        {
+          "threshold": 0.67,
+          "answerable": {
+            "n": 782,
+            "retrieval_rate": 0.7199488491048593
+          },
+          "adversarial": {
+            "n": 232,
+            "retrieval_rate": 0.6724137931034483
+          },
+          "entity_swap": {
+            "n": 774,
+            "retrieval_rate": 0.07622739018087855
+          }
+        },
+        {
+          "threshold": 0.68,
+          "answerable": {
+            "n": 782,
+            "retrieval_rate": 0.670076726342711
+          },
+          "adversarial": {
+            "n": 232,
+            "retrieval_rate": 0.5991379310344828
+          },
+          "entity_swap": {
+            "n": 774,
+            "retrieval_rate": 0.04909560723514212
+          }
+        },
+        {
+          "threshold": 0.69,
+          "answerable": {
+            "n": 782,
+            "retrieval_rate": 0.5856777493606138
+          },
+          "adversarial": {
+            "n": 232,
+            "retrieval_rate": 0.5646551724137931
+          },
+          "entity_swap": {
+            "n": 774,
+            "retrieval_rate": 0.028423772609819122
+          }
+        },
+        {
+          "threshold": 0.7,
+          "answerable": {
+            "n": 782,
+            "retrieval_rate": 0.5179028132992327
+          },
+          "adversarial": {
+            "n": 232,
+            "retrieval_rate": 0.5043103448275862
+          },
+          "entity_swap": {
+            "n": 774,
+            "retrieval_rate": 0.020671834625323
+          }
+        },
+        {
+          "threshold": 0.71,
+          "answerable": {
+            "n": 782,
+            "retrieval_rate": 0.4578005115089514
+          },
+          "adversarial": {
+            "n": 232,
+            "retrieval_rate": 0.40948275862068967
+          },
+          "entity_swap": {
+            "n": 774,
+            "retrieval_rate": 0.014211886304909561
+          }
+        },
+        {
+          "threshold": 0.72,
+          "answerable": {
+            "n": 782,
+            "retrieval_rate": 0.3836317135549872
+          },
+          "adversarial": {
+            "n": 232,
+            "retrieval_rate": 0.35344827586206895
+          },
+          "entity_swap": {
+            "n": 774,
+            "retrieval_rate": 0.0103359173126615
+          }
+        },
+        {
+          "threshold": 0.73,
+          "answerable": {
+            "n": 782,
+            "retrieval_rate": 0.3030690537084399
+          },
+          "adversarial": {
+            "n": 232,
+            "retrieval_rate": 0.30603448275862066
+          },
+          "entity_swap": {
+            "n": 774,
+            "retrieval_rate": 0.007751937984496124
+          }
+        },
+        {
+          "threshold": 0.74,
+          "answerable": {
+            "n": 782,
+            "retrieval_rate": 0.2391304347826087
+          },
+          "adversarial": {
+            "n": 232,
+            "retrieval_rate": 0.21982758620689655
+          },
+          "entity_swap": {
+            "n": 774,
+            "retrieval_rate": 0.00516795865633075
+          }
+        },
+        {
+          "threshold": 0.75,
+          "answerable": {
+            "n": 782,
+            "retrieval_rate": 0.19053708439897699
+          },
+          "adversarial": {
+            "n": 232,
+            "retrieval_rate": 0.17672413793103448
+          },
+          "entity_swap": {
+            "n": 774,
+            "retrieval_rate": 0.003875968992248062
+          }
+        },
+        {
+          "threshold": 0.76,
+          "answerable": {
+            "n": 782,
+            "retrieval_rate": 0.14066496163682865
+          },
+          "adversarial": {
+            "n": 232,
+            "retrieval_rate": 0.13793103448275862
+          },
+          "entity_swap": {
+            "n": 774,
+            "retrieval_rate": 0.0012919896640826874
+          }
+        },
+        {
+          "threshold": 0.77,
+          "answerable": {
+            "n": 782,
+            "retrieval_rate": 0.09974424552429667
+          },
+          "adversarial": {
+            "n": 232,
+            "retrieval_rate": 0.09051724137931035
+          },
+          "entity_swap": {
+            "n": 774,
+            "retrieval_rate": 0.0012919896640826874
+          }
+        },
+        {
+          "threshold": 0.78,
+          "answerable": {
+            "n": 782,
+            "retrieval_rate": 0.07033248081841433
+          },
+          "adversarial": {
+            "n": 232,
+            "retrieval_rate": 0.06465517241379311
+          },
+          "entity_swap": {
+            "n": 774,
+            "retrieval_rate": 0.0012919896640826874
+          }
+        },
+        {
+          "threshold": 0.79,
+          "answerable": {
+            "n": 782,
+            "retrieval_rate": 0.04219948849104859
+          },
+          "adversarial": {
+            "n": 232,
+            "retrieval_rate": 0.05603448275862069
+          },
+          "entity_swap": {
+            "n": 774,
+            "retrieval_rate": 0.0
+          }
+        },
+        {
+          "threshold": 0.8,
+          "answerable": {
+            "n": 782,
+            "retrieval_rate": 0.029411764705882353
+          },
+          "adversarial": {
+            "n": 232,
+            "retrieval_rate": 0.04741379310344827
+          },
+          "entity_swap": {
+            "n": 774,
+            "retrieval_rate": 0.0
+          }
+        },
+        {
+          "threshold": 0.81,
+          "answerable": {
+            "n": 782,
+            "retrieval_rate": 0.015345268542199489
+          },
+          "adversarial": {
+            "n": 232,
+            "retrieval_rate": 0.03879310344827586
+          },
+          "entity_swap": {
+            "n": 774,
+            "retrieval_rate": 0.0
+          }
+        },
+        {
+          "threshold": 0.82,
+          "answerable": {
+            "n": 782,
+            "retrieval_rate": 0.010230179028132993
+          },
+          "adversarial": {
+            "n": 232,
+            "retrieval_rate": 0.03879310344827586
+          },
+          "entity_swap": {
+            "n": 774,
+            "retrieval_rate": 0.0
+          }
+        },
+        {
+          "threshold": 0.83,
+          "answerable": {
+            "n": 782,
+            "retrieval_rate": 0.0076726342710997444
+          },
+          "adversarial": {
+            "n": 232,
+            "retrieval_rate": 0.03017241379310345
+          },
+          "entity_swap": {
+            "n": 774,
+            "retrieval_rate": 0.0
+          }
+        },
+        {
+          "threshold": 0.84,
+          "answerable": {
+            "n": 782,
+            "retrieval_rate": 0.00639386189258312
+          },
+          "adversarial": {
+            "n": 232,
+            "retrieval_rate": 0.017241379310344827
+          },
+          "entity_swap": {
+            "n": 774,
+            "retrieval_rate": 0.0
+          }
+        },
+        {
+          "threshold": 0.85,
+          "answerable": {
+            "n": 782,
+            "retrieval_rate": 0.0025575447570332483
+          },
+          "adversarial": {
+            "n": 232,
+            "retrieval_rate": 0.008620689655172414
+          },
+          "entity_swap": {
+            "n": 774,
+            "retrieval_rate": 0.0
+          }
+        },
+        {
+          "threshold": 0.86,
+          "answerable": {
+            "n": 782,
+            "retrieval_rate": 0.0025575447570332483
+          },
+          "adversarial": {
+            "n": 232,
+            "retrieval_rate": 0.008620689655172414
+          },
+          "entity_swap": {
+            "n": 774,
+            "retrieval_rate": 0.0
+          }
+        },
+        {
+          "threshold": 0.87,
+          "answerable": {
+            "n": 782,
+            "retrieval_rate": 0.0
+          },
+          "adversarial": {
+            "n": 232,
+            "retrieval_rate": 0.0
+          },
+          "entity_swap": {
+            "n": 774,
+            "retrieval_rate": 0.0
+          }
+        },
+        {
+          "threshold": 0.88,
+          "answerable": {
+            "n": 782,
+            "retrieval_rate": 0.0
+          },
+          "adversarial": {
+            "n": 232,
+            "retrieval_rate": 0.0
+          },
+          "entity_swap": {
+            "n": 774,
+            "retrieval_rate": 0.0
+          }
+        },
+        {
+          "threshold": 0.89,
+          "answerable": {
+            "n": 782,
+            "retrieval_rate": 0.0
+          },
+          "adversarial": {
+            "n": 232,
+            "retrieval_rate": 0.0
+          },
+          "entity_swap": {
+            "n": 774,
+            "retrieval_rate": 0.0
+          }
+        },
+        {
+          "threshold": 0.9,
+          "answerable": {
+            "n": 782,
+            "retrieval_rate": 0.0
+          },
+          "adversarial": {
+            "n": 232,
+            "retrieval_rate": 0.0
+          },
+          "entity_swap": {
+            "n": 774,
+            "retrieval_rate": 0.0
+          }
+        }
+      ],
+      "test": [
+        {
+          "threshold": 0.54,
+          "answerable": {
+            "n": 749,
+            "retrieval_rate": 0.9986648865153538
+          },
+          "adversarial": {
+            "n": 214,
+            "retrieval_rate": 1.0
+          },
+          "entity_swap": {
+            "n": 746,
+            "retrieval_rate": 0.8485254691689008
+          }
+        },
+        {
+          "threshold": 0.55,
+          "answerable": {
+            "n": 749,
+            "retrieval_rate": 0.9986648865153538
+          },
+          "adversarial": {
+            "n": 214,
+            "retrieval_rate": 1.0
+          },
+          "entity_swap": {
+            "n": 746,
+            "retrieval_rate": 0.8096514745308311
+          }
+        },
+        {
+          "threshold": 0.56,
+          "answerable": {
+            "n": 749,
+            "retrieval_rate": 0.9986648865153538
+          },
+          "adversarial": {
+            "n": 214,
+            "retrieval_rate": 1.0
+          },
+          "entity_swap": {
+            "n": 746,
+            "retrieval_rate": 0.7426273458445041
+          }
+        },
+        {
+          "threshold": 0.57,
+          "answerable": {
+            "n": 749,
+            "retrieval_rate": 0.9986648865153538
+          },
+          "adversarial": {
+            "n": 214,
+            "retrieval_rate": 1.0
+          },
+          "entity_swap": {
+            "n": 746,
+            "retrieval_rate": 0.6702412868632708
+          }
+        },
+        {
+          "threshold": 0.58,
+          "answerable": {
+            "n": 749,
+            "retrieval_rate": 0.9986648865153538
+          },
+          "adversarial": {
+            "n": 214,
+            "retrieval_rate": 1.0
+          },
+          "entity_swap": {
+            "n": 746,
+            "retrieval_rate": 0.6112600536193029
+          }
+        },
+        {
+          "threshold": 0.59,
+          "answerable": {
+            "n": 749,
+            "retrieval_rate": 0.9986648865153538
+          },
+          "adversarial": {
+            "n": 214,
+            "retrieval_rate": 0.9953271028037384
+          },
+          "entity_swap": {
+            "n": 746,
+            "retrieval_rate": 0.5348525469168901
+          }
+        },
+        {
+          "threshold": 0.6,
+          "answerable": {
+            "n": 749,
+            "retrieval_rate": 0.9986648865153538
+          },
+          "adversarial": {
+            "n": 214,
+            "retrieval_rate": 0.985981308411215
+          },
+          "entity_swap": {
+            "n": 746,
+            "retrieval_rate": 0.4879356568364611
+          }
+        },
+        {
+          "threshold": 0.61,
+          "answerable": {
+            "n": 749,
+            "retrieval_rate": 0.9906542056074766
+          },
+          "adversarial": {
+            "n": 214,
+            "retrieval_rate": 0.9766355140186916
+          },
+          "entity_swap": {
+            "n": 746,
+            "retrieval_rate": 0.40884718498659517
+          }
+        },
+        {
+          "threshold": 0.62,
+          "answerable": {
+            "n": 749,
+            "retrieval_rate": 0.9839786381842457
+          },
+          "adversarial": {
+            "n": 214,
+            "retrieval_rate": 0.9672897196261683
+          },
+          "entity_swap": {
+            "n": 746,
+            "retrieval_rate": 0.34316353887399464
+          }
+        },
+        {
+          "threshold": 0.63,
+          "answerable": {
+            "n": 749,
+            "retrieval_rate": 0.9719626168224299
+          },
+          "adversarial": {
+            "n": 214,
+            "retrieval_rate": 0.9439252336448598
+          },
+          "entity_swap": {
+            "n": 746,
+            "retrieval_rate": 0.27882037533512066
+          }
+        },
+        {
+          "threshold": 0.64,
+          "answerable": {
+            "n": 749,
+            "retrieval_rate": 0.9586114819759679
+          },
+          "adversarial": {
+            "n": 214,
+            "retrieval_rate": 0.9299065420560748
+          },
+          "entity_swap": {
+            "n": 746,
+            "retrieval_rate": 0.22117962466487937
+          }
+        },
+        {
+          "threshold": 0.65,
+          "answerable": {
+            "n": 749,
+            "retrieval_rate": 0.945260347129506
+          },
+          "adversarial": {
+            "n": 214,
+            "retrieval_rate": 0.9018691588785047
+          },
+          "entity_swap": {
+            "n": 746,
+            "retrieval_rate": 0.16353887399463807
+          }
+        },
+        {
+          "threshold": 0.66,
+          "answerable": {
+            "n": 749,
+            "retrieval_rate": 0.9185580774365821
+          },
+          "adversarial": {
+            "n": 214,
+            "retrieval_rate": 0.8598130841121495
+          },
+          "entity_swap": {
+            "n": 746,
+            "retrieval_rate": 0.13270777479892762
+          }
+        },
+        {
+          "threshold": 0.67,
+          "answerable": {
+            "n": 749,
+            "retrieval_rate": 0.8691588785046729
+          },
+          "adversarial": {
+            "n": 214,
+            "retrieval_rate": 0.8037383177570093
+          },
+          "entity_swap": {
+            "n": 746,
+            "retrieval_rate": 0.10455764075067024
+          }
+        },
+        {
+          "threshold": 0.68,
+          "answerable": {
+            "n": 749,
+            "retrieval_rate": 0.8184245660881175
+          },
+          "adversarial": {
+            "n": 214,
+            "retrieval_rate": 0.7476635514018691
+          },
+          "entity_swap": {
+            "n": 746,
+            "retrieval_rate": 0.07372654155495978
+          }
+        },
+        {
+          "threshold": 0.69,
+          "answerable": {
+            "n": 749,
+            "retrieval_rate": 0.7556742323097463
+          },
+          "adversarial": {
+            "n": 214,
+            "retrieval_rate": 0.6915887850467289
+          },
+          "entity_swap": {
+            "n": 746,
+            "retrieval_rate": 0.05630026809651475
+          }
+        },
+        {
+          "threshold": 0.7,
+          "answerable": {
+            "n": 749,
+            "retrieval_rate": 0.6809078771695594
+          },
+          "adversarial": {
+            "n": 214,
+            "retrieval_rate": 0.5841121495327103
+          },
+          "entity_swap": {
+            "n": 746,
+            "retrieval_rate": 0.03753351206434316
+          }
+        },
+        {
+          "threshold": 0.71,
+          "answerable": {
+            "n": 749,
+            "retrieval_rate": 0.6021361815754339
+          },
+          "adversarial": {
+            "n": 214,
+            "retrieval_rate": 0.4953271028037383
+          },
+          "entity_swap": {
+            "n": 746,
+            "retrieval_rate": 0.024128686327077747
+          }
+        },
+        {
+          "threshold": 0.72,
+          "answerable": {
+            "n": 749,
+            "retrieval_rate": 0.5086782376502003
+          },
+          "adversarial": {
+            "n": 214,
+            "retrieval_rate": 0.411214953271028
+          },
+          "entity_swap": {
+            "n": 746,
+            "retrieval_rate": 0.01876675603217158
+          }
+        },
+        {
+          "threshold": 0.73,
+          "answerable": {
+            "n": 749,
+            "retrieval_rate": 0.4205607476635514
+          },
+          "adversarial": {
+            "n": 214,
+            "retrieval_rate": 0.35046728971962615
+          },
+          "entity_swap": {
+            "n": 746,
+            "retrieval_rate": 0.010723860589812333
+          }
+        },
+        {
+          "threshold": 0.74,
+          "answerable": {
+            "n": 749,
+            "retrieval_rate": 0.3471295060080107
+          },
+          "adversarial": {
+            "n": 214,
+            "retrieval_rate": 0.3130841121495327
+          },
+          "entity_swap": {
+            "n": 746,
+            "retrieval_rate": 0.00804289544235925
+          }
+        },
+        {
+          "threshold": 0.75,
+          "answerable": {
+            "n": 749,
+            "retrieval_rate": 0.2696929238985314
+          },
+          "adversarial": {
+            "n": 214,
+            "retrieval_rate": 0.24299065420560748
+          },
+          "entity_swap": {
+            "n": 746,
+            "retrieval_rate": 0.006702412868632708
+          }
+        },
+        {
+          "threshold": 0.76,
+          "answerable": {
+            "n": 749,
+            "retrieval_rate": 0.21228304405874499
+          },
+          "adversarial": {
+            "n": 214,
+            "retrieval_rate": 0.205607476635514
+          },
+          "entity_swap": {
+            "n": 746,
+            "retrieval_rate": 0.005361930294906166
+          }
+        },
+        {
+          "threshold": 0.77,
+          "answerable": {
+            "n": 749,
+            "retrieval_rate": 0.1548731642189586
+          },
+          "adversarial": {
+            "n": 214,
+            "retrieval_rate": 0.13551401869158877
+          },
+          "entity_swap": {
+            "n": 746,
+            "retrieval_rate": 0.0013404825737265416
+          }
+        },
+        {
+          "threshold": 0.78,
+          "answerable": {
+            "n": 749,
+            "retrieval_rate": 0.10947930574098798
+          },
+          "adversarial": {
+            "n": 214,
+            "retrieval_rate": 0.08878504672897196
+          },
+          "entity_swap": {
+            "n": 746,
+            "retrieval_rate": 0.0
+          }
+        },
+        {
+          "threshold": 0.79,
+          "answerable": {
+            "n": 749,
+            "retrieval_rate": 0.0774365821094793
+          },
+          "adversarial": {
+            "n": 214,
+            "retrieval_rate": 0.0794392523364486
+          },
+          "entity_swap": {
+            "n": 746,
+            "retrieval_rate": 0.0
+          }
+        },
+        {
+          "threshold": 0.8,
+          "answerable": {
+            "n": 749,
+            "retrieval_rate": 0.06275033377837116
+          },
+          "adversarial": {
+            "n": 214,
+            "retrieval_rate": 0.04672897196261682
+          },
+          "entity_swap": {
+            "n": 746,
+            "retrieval_rate": 0.0
+          }
+        },
+        {
+          "threshold": 0.81,
+          "answerable": {
+            "n": 749,
+            "retrieval_rate": 0.036048064085447265
+          },
+          "adversarial": {
+            "n": 214,
+            "retrieval_rate": 0.028037383177570093
+          },
+          "entity_swap": {
+            "n": 746,
+            "retrieval_rate": 0.0
+          }
+        },
+        {
+          "threshold": 0.82,
+          "answerable": {
+            "n": 749,
+            "retrieval_rate": 0.025367156208277702
+          },
+          "adversarial": {
+            "n": 214,
+            "retrieval_rate": 0.028037383177570093
+          },
+          "entity_swap": {
+            "n": 746,
+            "retrieval_rate": 0.0
+          }
+        },
+        {
+          "threshold": 0.83,
+          "answerable": {
+            "n": 749,
+            "retrieval_rate": 0.017356475300400534
+          },
+          "adversarial": {
+            "n": 214,
+            "retrieval_rate": 0.02336448598130841
+          },
+          "entity_swap": {
+            "n": 746,
+            "retrieval_rate": 0.0
+          }
+        },
+        {
+          "threshold": 0.84,
+          "answerable": {
+            "n": 749,
+            "retrieval_rate": 0.012016021361815754
+          },
+          "adversarial": {
+            "n": 214,
+            "retrieval_rate": 0.018691588785046728
+          },
+          "entity_swap": {
+            "n": 746,
+            "retrieval_rate": 0.0
+          }
+        },
+        {
+          "threshold": 0.85,
+          "answerable": {
+            "n": 749,
+            "retrieval_rate": 0.006675567423230975
+          },
+          "adversarial": {
+            "n": 214,
+            "retrieval_rate": 0.014018691588785047
+          },
+          "entity_swap": {
+            "n": 746,
+            "retrieval_rate": 0.0
+          }
+        },
+        {
+          "threshold": 0.86,
+          "answerable": {
+            "n": 749,
+            "retrieval_rate": 0.0013351134846461949
+          },
+          "adversarial": {
+            "n": 214,
+            "retrieval_rate": 0.009345794392523364
+          },
+          "entity_swap": {
+            "n": 746,
+            "retrieval_rate": 0.0
+          }
+        },
+        {
+          "threshold": 0.87,
+          "answerable": {
+            "n": 749,
+            "retrieval_rate": 0.0
+          },
+          "adversarial": {
+            "n": 214,
+            "retrieval_rate": 0.009345794392523364
+          },
+          "entity_swap": {
+            "n": 746,
+            "retrieval_rate": 0.0
+          }
+        },
+        {
+          "threshold": 0.88,
+          "answerable": {
+            "n": 749,
+            "retrieval_rate": 0.0
+          },
+          "adversarial": {
+            "n": 214,
+            "retrieval_rate": 0.004672897196261682
+          },
+          "entity_swap": {
+            "n": 746,
+            "retrieval_rate": 0.0
+          }
+        },
+        {
+          "threshold": 0.89,
+          "answerable": {
+            "n": 749,
+            "retrieval_rate": 0.0
+          },
+          "adversarial": {
+            "n": 214,
+            "retrieval_rate": 0.0
+          },
+          "entity_swap": {
+            "n": 746,
+            "retrieval_rate": 0.0
+          }
+        },
+        {
+          "threshold": 0.9,
+          "answerable": {
+            "n": 749,
+            "retrieval_rate": 0.0
+          },
+          "adversarial": {
+            "n": 214,
+            "retrieval_rate": 0.0
+          },
+          "entity_swap": {
+            "n": 746,
+            "retrieval_rate": 0.0
+          }
+        }
+      ]
+    }
+  }
+}
